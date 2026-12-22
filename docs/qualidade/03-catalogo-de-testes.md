@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-146) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-147) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -245,6 +245,12 @@ Convenções:
 | TC-114 | Bloqueio e gasto depois do reinício | Nova instância lê o mesmo arquivo | CT-145 | Alta | 1. Bloquear Bruno, 1 tentativa errada da Carla e gastar US$ 0,35; subir outra instância. Esperado: Bruno bloqueado, Carla com 1 tentativa restante após mais um erro, gasto 0,35.<br>2. Pelo app: 3 confirmações erradas, fechar e subir de novo. Esperado: estadoSessao "bloqueado".<br>3. Bloqueio vencido no arquivo. Esperado: descartado, tentativas zeradas.<br>4. Bloqueio que vence depois do reinício. Esperado: bloqueado aos 29 min, liberado aos 31.<br>5. Gasto de ontem. Esperado: 0.<br>6. 22:00 de Brasília (UTC já no dia seguinte). Esperado: gasto mantido, dia salvo no fuso de São Paulo.<br>7. 23:59 → 00:00 de Brasília (03:00 UTC). Esperado: gasto zerado. | Automatizado | `storage.test.ts` › describes "reinício do servidor", "carga do arquivo", "virada de dia no fuso de São Paulo" |
 | TC-115 | Arquivo atômico e tolerante a falhas | Não corrompe nem derruba a API | CT-146 | Alta | 1. 20 gastos seguidos. Esperado: só `estado.json` na pasta (sem `.tmp`), com o total.<br>2. Arquivo ausente. Esperado: vazio, sem aviso.<br>3. JSON inválido, duas vezes. Esperado: vazio, aviso "JSON inválido" e um único `.corrompido` com o conteúdo mais recente.<br>4. JSON fora do formato. Esperado: aviso "fora do formato".<br>5. Armazenamento que falha ao gravar. Esperado: aviso no log, gasto mantido em memória. | Automatizado | `storage.test.ts` › "gravação atômica …", "arquivo ausente …", "arquivo corrompido …", "JSON fora do formato …", describe "falha ao gravar" |
 
+### 1.24 Embeddings locais
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-116 | Embeddings com o Transformers.js | Mesmo comportamento do adaptador substituído | CT-147 | Alta | 1. Com um pipeline falso, gerar o vetor de uma pergunta e de um documento. Esperado: "feature-extraction" com o modelo pedido, pooling "mean" e normalização.<br>2. Textos com quebra de linha. Esperado: cada quebra vira um espaço.<br>3. 1025 documentos. Esperado: lotes de 512, 512 e 1.<br>4. 513 documentos, com o 1º lote terminando por último. Esperado: vetores na ordem dos textos.<br>5. Chamadas simultâneas. Esperado: um só carregamento.<br>6. Falha no carregamento. Esperado: erro nas chamadas em espera; a próxima carrega de novo.<br>7. `createEmbeddings`. Esperado: prefixos "query: " e "passage: " e pasta `.cache`. | Automatizado | `transformers-embeddings.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -285,7 +291,7 @@ Convenções:
 | CT-133 | TC-102 | CT-134 | TC-103 | CT-135 | TC-104 | CT-136 | TC-105 |
 | CT-137 | TC-106 | CT-138 | TC-107 | CT-139 | TC-108 | CT-140 | TC-109 |
 | CT-141 | TC-110 | CT-142 | TC-111 | CT-143 | TC-112 | CT-144 | TC-113 |
-| CT-145 | TC-114 | CT-146 | TC-115 | | | | |
+| CT-145 | TC-114 | CT-146 | TC-115 | CT-147 | TC-116 | | |
 
 ## 3. Condições sem caso de teste
 
@@ -295,9 +301,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 146 |
-| Casos de teste | 115 |
-| Automatizados | 94 |
+| Condições de teste | 147 |
+| Casos de teste | 116 |
+| Automatizados | 95 |
 | Manuais | 21 |
-| Prioridade Alta | 70 |
+| Prioridade Alta | 71 |
 | Condições sem caso | 0 |
