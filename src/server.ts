@@ -1,5 +1,5 @@
 import { buildApp } from './app.js';
-import { itens, perfis } from './data/loader.js';
+import { knowledgeItems, employees } from './data/loader.js';
 import { env } from './env.js';
 
 // Inicializa o servidor HTTP
@@ -29,8 +29,8 @@ async function main() {
       llm: comClaude ? 'claude' : 'roteirizado',
       modelo: comClaude ? env.ANTHROPIC_MODEL : undefined,
       orcamentoDiarioUsd: env.LLM_ORCAMENTO_DIARIO_USD,
-      itensNaBase: itens.length,
-      perfis: perfis.length,
+      itensNaBase: knowledgeItems.length,
+      perfis: employees.length,
     },
     'API pronta',
   );

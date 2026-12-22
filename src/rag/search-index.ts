@@ -1,7 +1,7 @@
 import { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import { Document } from '@langchain/core/documents';
 import type { Embeddings } from '@langchain/core/embeddings';
-import type { ItemBase, Publico } from '../domain/types.js';
+import type { Audience, KnowledgeItem } from '../domain/types.js';
 
 // Índice vetorial em memória: cada item do base.json vira um Document para a pergunta principal
 // e um por variação, todos com o id do item na metadata. A resposta aprovada fica fora do índice:
@@ -10,11 +10,11 @@ import type { ItemBase, Publico } from '../domain/types.js';
 export interface ItemMetadata {
   itemId: string;
   topic: string;
-  audience: Publico;
+  audience: Audience;
   source: 'pergunta' | 'variacao';
 }
 
-export function documentsFor(item: ItemBase): Document<ItemMetadata>[] {
+export function documentsFor(item: KnowledgeItem): Document<ItemMetadata>[] {
   const metadata = (source: ItemMetadata['source']): ItemMetadata => ({
     itemId: item.id,
     topic: item.tema,
@@ -33,7 +33,7 @@ export interface SearchIndex {
   durationMs: number;
 }
 
-export async function createSearchIndex(items: ItemBase[], embeddings: Embeddings): Promise<SearchIndex> {
+export async function createSearchIndex(items: KnowledgeItem[], embeddings: Embeddings): Promise<SearchIndex> {
   const start = performance.now();
   const documents = items.flatMap(documentsFor);
   const store = await MemoryVectorStore.fromDocuments(documents, embeddings);

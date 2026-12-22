@@ -6,18 +6,18 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buscarPerfil, itens } from '../data/loader.js';
+import { findEmployee, knowledgeItems } from '../data/loader.js';
 import { env } from '../env.js';
-import { criarGerador, type GeradorResposta } from '../pipeline/generator.js';
-import { passaAprovada, passaGerada } from '../pipeline/search.js';
+import { createGenerator, type AnswerGenerator } from '../pipeline/generator.js';
+import { passesApproved, passesGenerated } from '../pipeline/search.js';
 import {
-  CONTINUACAO,
-  ehAssuntoSemConteudo,
-  ehCasoEspecifico,
-  ehPerguntaComposta,
-  mencionaTema,
+  FOLLOW_UP,
+  isUncoveredSubject,
+  isSpecificCase,
+  isCompoundQuestion,
+  mentionsTopic,
 } from '../pipeline/conversation.js';
-import { normalizarTexto } from '../pipeline/normalize.js';
+import { normalizeText } from '../pipeline/normalize.js';
 import { createRetriever, type Retriever, type SearchResult } from '../rag/retriever.js';
 import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
 
@@ -86,9 +86,9 @@ const perguntas = todasAsPerguntas.filter(
 const tratadasAntes = todasAsPerguntas.length - perguntas.length;
 
 /** Mesmas decisões da esteira: no híbrido, as marcações do buscador; nos outros, o score contra os limiares */
-const comoItem = (r?: SearchResult) => r && { item: r.item, similaridade: r.score, aprovado: r.approved, relevante: r.relevant };
-const relevante = (buscador: Retriever, r?: SearchResult) => passaGerada(comoItem(r), buscador.thresholds);
-const aprovado = (buscador: Retriever, r?: SearchResult) => passaAprovada(comoItem(r), buscador.thresholds);
+const comoItem = (r?: SearchResult) => r && { ...r, similarity: r.score };
+const relevante = (buscador: Retriever, r?: SearchResult) => passesGenerated(comoItem(r), buscador.thresholds);
+const aprovado = (buscador: Retriever, r?: SearchResult) => passesApproved(comoItem(r), buscador.thresholds);
 
 interface Busca {
   top: SearchResult[];
@@ -101,16 +101,16 @@ interface Busca {
  * Mesma regra do pipeline: em continuações, com gerador (Claude), a busca usa a pergunta reescrita;
  * sem ele, com similaridade baixa, tenta de novo juntando a pergunta anterior.
  */
-async function buscar(buscador: Retriever, { pergunta, anterior, perfilId }: Pergunta, gerador?: GeradorResposta): Promise<Busca> {
-  const perfil = buscarPerfil(perfilId);
+async function buscar(buscador: Retriever, { pergunta, anterior, perfilId }: Pergunta, gerador?: AnswerGenerator): Promise<Busca> {
+  const perfil = findEmployee(perfilId);
   if (!perfil) throw new Error(`Perfil "${perfilId}" não existe`);
   const direto = await buscador.search(pergunta, perfil, 3);
   // Reescrita descartada (abaixo do limiar) continua no relatório e no custo
   let descartada: { reescrita?: string; custoUsd?: number } = {};
-  if (gerador && anterior && needsRewrite(normalizarTexto(pergunta), relevante(buscador, direto[0]))) {
+  if (gerador && anterior && needsRewrite(normalizeText(pergunta), relevante(buscador, direto[0]))) {
     // A troca anterior simula a camada 6: a resposta aprovada do item mais parecido com a pergunta anterior
     const [doAnterior] = await buscador.search(anterior, perfil, 1);
-    const historico = [{ pergunta: anterior, respostas: [doAnterior?.item.respostaAprovada ?? ''] }];
+    const historico = [{ question: anterior, replies: [doAnterior?.item.respostaAprovada ?? ''] }];
     const reescrita = await rewriteQuestion(gerador, pergunta, historico);
     if (reescrita?.question) {
       const top = await buscador.search(reescrita.question, perfil, 3);
@@ -130,11 +130,11 @@ async function buscar(buscador: Retriever, { pergunta, anterior, perfilId }: Per
   return { top: juntando, usouAnterior: true, ...descartada };
 }
 
-async function avaliar(buscador: Retriever, rotulo: string = buscador.name, gerador?: GeradorResposta): Promise<Avaliacao> {
+async function avaliar(buscador: Retriever, rotulo: string = buscador.name, gerador?: AnswerGenerator): Promise<Avaliacao> {
   const resultados: Resultado[] = [];
   let custoUsd = 0;
   for (const pergunta of perguntas) {
-    if (pergunta.esperado && !itens.some((item) => item.id === pergunta.esperado)) {
+    if (pergunta.esperado && !knowledgeItems.some((item) => item.id === pergunta.esperado)) {
       throw new Error(`${pergunta.id}: item "${pergunta.esperado}" não existe no base.json`);
     }
     const { top, usouAnterior, reescrita, custoUsd: custoBusca = 0 } = await buscar(buscador, pergunta, gerador);
@@ -145,15 +145,15 @@ async function avaliar(buscador: Retriever, rotulo: string = buscador.name, gera
     const abaixoDoLimiar = !relevante(buscador, top[0]);
     // Mesmas regras da camada 6: sem resposta pronta para caso específico, continuação, busca com a pergunta anterior,
     // pergunta composta (2 temas ou conta) e assunto de Pessoas sem conteúdo na base
-    const texto = normalizarTexto(pergunta.pergunta);
+    const texto = normalizeText(pergunta.pergunta);
     const respostaPronta =
       aprovado(buscador, top[0]) &&
       !usouAnterior &&
-      !ehCasoEspecifico(texto) &&
-      !CONTINUACAO.test(texto) &&
-      !ehPerguntaComposta(texto) &&
-      !ehAssuntoSemConteudo(texto) &&
-      mencionaTema(texto, top[0]?.item.tema);
+      !isSpecificCase(texto) &&
+      !FOLLOW_UP.test(texto) &&
+      !isCompoundQuestion(texto) &&
+      !isUncoveredSubject(texto) &&
+      mentionsTopic(texto, top[0]?.item.tema);
     const enviado = top.some((r) => r.item.id === pergunta.esperado && relevante(buscador, r));
     resultados.push({
       pergunta,
@@ -310,8 +310,8 @@ let avaliacaoPrincipal: Avaliacao;
 const primeiroLugar = (r: Resultado) => (r.top[0] ? `${r.top[0].item.id} (${fmt(r.top[0].score)})` : '-');
 
 if (comReescrita) {
-  const gerador = criarGerador();
-  if (gerador.modo !== 'claude') throw new Error('--reescrita precisa de ANTHROPIC_API_KEY no .env');
+  const gerador = createGenerator();
+  if (gerador.mode !== 'claude') throw new Error('--reescrita precisa de ANTHROPIC_API_KEY no .env');
   const concatenacao = await avaliar(principal, 'concatenação');
   avaliacaoPrincipal = await avaliar(principal, 'reescrita (Claude)', gerador);
   const filtro = categoriaFiltro ? ` (categoria ${categoriaFiltro})` : '';

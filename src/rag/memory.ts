@@ -1,10 +1,10 @@
 import { InMemoryChatMessageHistory } from '@langchain/core/chat_history';
 import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messages';
-import { TEMAS_SEM_LACUNA } from '../pipeline/conversation.js';
-import type { Resultado } from '../pipeline/context.js';
-import type { RespostaAuxiliar } from '../pipeline/generator.js';
-import { pareceConteudo } from '../pipeline/normalize.js';
-import type { Troca } from '../pipeline/sessions.js';
+import { INTERNAL_TOPICS } from '../pipeline/conversation.js';
+import type { LayerResult } from '../pipeline/context.js';
+import type { AuxiliaryResponse } from '../pipeline/generator.js';
+import { looksLikeContent } from '../pipeline/normalize.js';
+import type { Turn } from '../pipeline/sessions.js';
 
 // Memória da conversa da camada 7: um InMemoryChatMessageHistory do LangChain por sessão.
 // Guarda só trocas de conteúdo (camadas 6 a 8): nunca identificação (data e dígitos do CPF), comandos,
@@ -13,12 +13,12 @@ import type { Troca } from '../pipeline/sessions.js';
 /** Trocas mantidas na íntegra; as mais antigas viram resumo (com chave) ou são descartadas */
 export const TURN_WINDOW = 6;
 
-export type Summarizer = (turns: Troca[], previousSummary?: string) => Promise<RespostaAuxiliar | null>;
+export type Summarizer = (turns: Turn[], previousSummary?: string) => Promise<AuxiliaryResponse | null>;
 
-function toTurns(messages: BaseMessage[]): Troca[] {
-  const turns: Troca[] = [];
+function toTurns(messages: BaseMessage[]): Turn[] {
+  const turns: Turn[] = [];
   for (let i = 0; i + 1 < messages.length; i += 2) {
-    turns.push({ pergunta: String(messages[i].content), respostas: [String(messages[i + 1].content)] });
+    turns.push({ question: String(messages[i].content), replies: [String(messages[i + 1].content)] });
   }
   return turns;
 }
@@ -28,13 +28,13 @@ export class ConversationMemory {
   /** Resumo das trocas que saíram da janela */
   summary?: string;
 
-  async turns(): Promise<Troca[]> {
+  async turns(): Promise<Turn[]> {
     return toTurns(await this.history.getMessages());
   }
 
   /** Guarda a troca; acima da janela, resume as antigas (se houver resumidor) ou as descarta. Devolve o custo. */
-  async add(turn: Troca, summarize?: Summarizer): Promise<number> {
-    await this.history.addMessages([new HumanMessage(turn.pergunta), new AIMessage(turn.respostas.join(' '))]);
+  async add(turn: Turn, summarize?: Summarizer): Promise<number> {
+    await this.history.addMessages([new HumanMessage(turn.question), new AIMessage(turn.replies.join(' '))]);
     const messages = await this.history.getMessages();
     const excess = messages.length / 2 - TURN_WINDOW;
     if (excess <= 0) return 0;
@@ -44,17 +44,17 @@ export class ConversationMemory {
     await this.history.addMessages(messages.slice(excess * 2));
     if (!summarize) return 0;
     const summary = await summarize(older, this.summary);
-    if (summary?.texto) this.summary = summary.texto;
-    return summary?.custoUsd ?? 0;
+    if (summary?.text) this.summary = summary.text;
+    return summary?.costUsd ?? 0;
   }
 }
 
 /** Troca que entra na memória: respostas de conteúdo das camadas 6 a 8 */
-export function isContentTurn(layer: number, result: Resultado, question: string): boolean {
-  if (result.tema && TEMAS_SEM_LACUNA.has(result.tema)) return false;
-  if (layer === 6 || layer === 7) return result.respostas.length > 0;
+export function isContentTurn(layer: number, result: LayerResult, question: string): boolean {
+  if (result.topic && INTERNAL_TOPICS.has(result.topic)) return false;
+  if (layer === 6 || layer === 7) return result.replies.length > 0;
   // Na camada 8, só perguntas de conteúdo (as curtas só recebem "não entendi")
-  return layer === 8 && pareceConteudo(question);
+  return layer === 8 && looksLikeContent(question);
 }
 
 const memories = new Map<string, ConversationMemory>();

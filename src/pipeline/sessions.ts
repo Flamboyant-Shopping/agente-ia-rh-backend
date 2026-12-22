@@ -1,99 +1,99 @@
 import { randomUUID } from 'node:crypto';
-import type { ItemBase } from '../domain/types.js';
+import type { KnowledgeItem } from '../domain/types.js';
 import { clearMemories, deleteMemory } from '../rag/memory.js';
 
 // Sessões do simulador, só em memória
 
-export type EstadoSessao = 'aguardando-confirmacao' | 'identificado' | 'bloqueado' | 'com-atendente';
+export type SessionState = 'aguardando-confirmacao' | 'identificado' | 'bloqueado' | 'com-atendente';
 
-export interface Troca {
-  pergunta: string;
-  respostas: string[];
+export interface Turn {
+  question: string;
+  replies: string[];
 }
 
 /** Mensagem do atendente humano (simulado na demonstração) */
-export interface MensagemAtendente {
+export interface HumanAgentMessage {
   autor: 'atendente';
   texto: string;
   horario: string;
 }
 
-export interface Sessao {
+export interface Session {
   id: string;
-  perfilId: string;
-  estado: EstadoSessao;
-  semCertezaSeguidas: number;
+  employeeId: string;
+  state: SessionState;
+  consecutiveUncertain: number;
   /** Últimas 10 trocas */
-  historico: Troca[];
-  criadaEm: Date;
-  ultimoUso: Date;
+  history: Turn[];
+  createdAt: Date;
+  lastUsedAt: Date;
   /** Já pediu a confirmação de identidade */
-  confirmacaoPedida: boolean;
+  verificationRequested: boolean;
   /** Dúvidas enviadas antes da identificação (até 3, em ordem); a mais recente é respondida logo depois dela */
-  perguntasPendentes: string[];
+  pendingQuestions: string[];
   /** Respostas do atendente durante o transbordo */
-  mensagensAtendente: MensagemAtendente[];
+  humanAgentMessages: HumanAgentMessage[];
   /** Tema e itens da última resposta resolvida nas camadas 6 ou 7, para entender continuações */
-  ultimaResposta?: { tema: string; itensUsados: ItemBase[]; confianca: number };
+  lastAnswer?: { topic: string; usedItems: KnowledgeItem[]; confidence: number };
 }
 
-const EXPIRACAO_MS = 2 * 60 * 60 * 1000;
-const MAX_HISTORICO = 10;
+const EXPIRATION_MS = 2 * 60 * 60 * 1000;
+const MAX_HISTORY = 10;
 
-const sessoes = new Map<string, Sessao>();
+const sessions = new Map<string, Session>();
 
-function limparExpiradas(agora: number) {
-  for (const [id, sessao] of sessoes) {
-    if (agora - sessao.ultimoUso.getTime() > EXPIRACAO_MS) {
-      sessoes.delete(id);
+function clearExpired(now: number) {
+  for (const [id, session] of sessions) {
+    if (now - session.lastUsedAt.getTime() > EXPIRATION_MS) {
+      sessions.delete(id);
       deleteMemory(id);
     }
   }
 }
 
 /** Devolve a sessão existente do perfil ou cria uma nova */
-export function obterOuCriarSessao(perfilId: string, sessaoId?: string): Sessao {
-  const agora = new Date();
-  limparExpiradas(agora.getTime());
+export function getOrCreateSession(employeeId: string, sessionId?: string): Session {
+  const now = new Date();
+  clearExpired(now.getTime());
 
-  const existente = sessaoId ? sessoes.get(sessaoId) : undefined;
-  if (existente && existente.perfilId === perfilId) {
-    existente.ultimoUso = agora;
-    return existente;
+  const existing = sessionId ? sessions.get(sessionId) : undefined;
+  if (existing && existing.employeeId === employeeId) {
+    existing.lastUsedAt = now;
+    return existing;
   }
 
-  const nova: Sessao = {
+  const created: Session = {
     id: randomUUID(),
-    perfilId,
-    estado: 'aguardando-confirmacao',
-    semCertezaSeguidas: 0,
-    historico: [],
-    criadaEm: agora,
-    ultimoUso: agora,
-    confirmacaoPedida: false,
-    perguntasPendentes: [],
-    mensagensAtendente: [],
+    employeeId,
+    state: 'aguardando-confirmacao',
+    consecutiveUncertain: 0,
+    history: [],
+    createdAt: now,
+    lastUsedAt: now,
+    verificationRequested: false,
+    pendingQuestions: [],
+    humanAgentMessages: [],
   };
-  sessoes.set(nova.id, nova);
-  return nova;
+  sessions.set(created.id, created);
+  return created;
 }
 
-export function registrarTroca(sessao: Sessao, troca: Troca) {
-  sessao.historico.push(troca);
-  if (sessao.historico.length > MAX_HISTORICO) sessao.historico.shift();
+export function recordTurn(session: Session, turn: Turn) {
+  session.history.push(turn);
+  if (session.history.length > MAX_HISTORY) session.history.shift();
 }
 
-export function apagarSessao(sessaoId: string): boolean {
-  deleteMemory(sessaoId);
-  return sessoes.delete(sessaoId);
+export function deleteSession(sessionId: string): boolean {
+  deleteMemory(sessionId);
+  return sessions.delete(sessionId);
 }
 
 /** Apaga todas as sessões (usado nos testes) */
-export function limparSessoes() {
-  sessoes.clear();
+export function clearSessions() {
+  sessions.clear();
   clearMemories();
 }
 
-export function obterSessao(sessaoId: string): Sessao | undefined {
-  return sessoes.get(sessaoId);
+export function getSession(sessionId: string): Session | undefined {
+  return sessions.get(sessionId);
 }

@@ -1,142 +1,142 @@
 import { ChatAnthropic } from '@langchain/anthropic';
 import { env } from '../env.js';
-import type { ItemBase, PerfilCadastrado } from '../domain/types.js';
-import type { ItemRelevante } from './search.js';
-import { GeradorClaude, type ModeloChat } from './claude-generator.js';
-import { ehConducao, TEMA_CONDUCAO } from './conversation.js';
-import { mensagens } from './messages.js';
-import { normalizarTexto } from './normalize.js';
+import type { KnowledgeItem, RegisteredEmployee } from '../domain/types.js';
+import type { RankedItem } from './search.js';
+import { ClaudeGenerator, type ChatModel } from './claude-generator.js';
+import { isConversationFlow, CONVERSATION_FLOW_TOPIC } from './conversation.js';
+import { messages } from './messages.js';
+import { normalizeText } from './normalize.js';
 import { DailyBudget } from './budget.js';
-import type { Troca } from './sessions.js';
+import type { Turn } from './sessions.js';
 
-export type ModoLlm = 'claude' | 'roteirizado' | 'fallback' | 'orcamento-esgotado';
+export type LlmMode = 'claude' | 'roteirizado' | 'fallback' | 'orcamento-esgotado';
 
 /** Como a resposta foi gerada, para a saída do /api/chat */
-export interface InfoLlm {
-  modo: ModoLlm;
+export interface LlmInfo {
+  modo: LlmMode;
   modelo?: string;
   tokensEntrada?: number;
   tokensSaida?: number;
   tokensCacheLeitura?: number;
   tokensCacheEscrita?: number;
   /** Chamadas ao Claude nesta mensagem, com o custo de cada uma (no /api/chat, sempre presente) */
-  chamadas?: ChamadaLlm[];
+  chamadas?: LlmCall[];
 }
 
 /** Uma chamada ao Claude: resposta (camada 7), reescrita da pergunta ou resumo da memória */
-export interface ChamadaLlm {
+export interface LlmCall {
   tipo: 'reescrita' | 'resumo' | 'resposta';
   custoUsd: number;
 }
 
-export interface RespostaGerada {
-  texto: string;
+export interface GeneratedAnswer {
+  text: string;
   /** 0 a 1 */
-  confianca: number;
-  itensUsados: ItemBase[];
+  confidence: number;
+  usedItems: KnowledgeItem[];
   /** Tema da base; "conducao" quando a mensagem só conduz a conversa */
-  tema?: string;
-  llm: InfoLlm;
+  topic?: string;
+  llm: LlmInfo;
   /** Custo real da chamada ao Claude (0 sem IA) */
-  custoUsd: number;
+  costUsd: number;
 }
 
-export interface OpcoesGeracao {
+export interface GenerationOptions {
   /** A resposta vai no mesmo balão da confirmação: não abrir com o nome da pessoa */
-  semNome?: boolean;
+  omitName?: boolean;
   /** Resumo das trocas antigas da memória da conversa */
-  resumo?: string;
+  summary?: string;
   /** Pergunta completa reescrita a partir do histórico (continuações) */
-  perguntaReescrita?: string;
+  rewrittenQuestion?: string;
   /** "Quais benefícios eu tenho?": os itens são um por tema liberado para o perfil, e todos entram na resposta */
-  listaBeneficios?: boolean;
+  benefitsList?: boolean;
 }
 
 /** Primeira frase de uma resposta aprovada (resumo de 1 linha na lista de benefícios) */
-const primeiraFrase = (texto: string) => texto.split(/(?<=[.!?])\s/)[0];
+const firstSentence = (text: string) => text.split(/(?<=[.!?])\s/)[0];
 
 /** Resultado das chamadas curtas ao Claude (reescrita da pergunta e resumo da memória) */
-export interface RespostaAuxiliar {
-  texto: string;
-  custoUsd: number;
+export interface AuxiliaryResponse {
+  text: string;
+  costUsd: number;
 }
 
-// Camada 7 depende só desta interface: o GeradorClaude e o GeradorRoteirizado são trocáveis
-export interface GeradorResposta {
+// Camada 7 depende só desta interface: o ClaudeGenerator e o ScriptedGenerator são trocáveis
+export interface AnswerGenerator {
   /** Modo quando tudo corre bem: "claude" ou "roteirizado" */
-  readonly modo: 'claude' | 'roteirizado';
-  gerar(
-    pergunta: string,
-    perfil: PerfilCadastrado,
-    itens: ItemRelevante[],
-    historico: Troca[],
-    opcoes?: OpcoesGeracao,
-  ): Promise<RespostaGerada>;
+  readonly mode: 'claude' | 'roteirizado';
+  generate(
+    question: string,
+    employee: RegisteredEmployee,
+    items: RankedItem[],
+    history: Turn[],
+    options?: GenerationOptions,
+  ): Promise<GeneratedAnswer>;
   /** Pergunta completa e independente a partir do histórico; sem ele (roteirizado), a esteira concatena */
-  reescrever?(mensagem: string, historico: Troca[], resumo?: string): Promise<RespostaAuxiliar | null>;
+  rewrite?(message: string, history: Turn[], summary?: string): Promise<AuxiliaryResponse | null>;
   /** Resumo das trocas antigas da memória; sem ele (roteirizado), elas são descartadas */
-  resumir?(trocas: Troca[], resumoAnterior?: string): Promise<RespostaAuxiliar | null>;
+  summarize?(turns: Turn[], previousSummary?: string): Promise<AuxiliaryResponse | null>;
 }
 
-const ITENS_POR_RESPOSTA = 2;
+const ITEMS_PER_ANSWER = 2;
 
 /** Sem IA: junta as respostas aprovadas dos itens mais próximos, com uma frase de abertura */
-export class GeradorRoteirizado implements GeradorResposta {
-  readonly modo = 'roteirizado';
+export class ScriptedGenerator implements AnswerGenerator {
+  readonly mode = 'roteirizado';
 
-  async gerar(
-    pergunta: string,
-    perfil: PerfilCadastrado,
-    itens: ItemRelevante[],
-    _historico: Troca[],
-    opcoes: OpcoesGeracao = {},
-  ): Promise<RespostaGerada> {
-    const nome = opcoes.semNome ? undefined : perfil.primeiroNome;
-    if (ehConducao(normalizarTexto(pergunta))) {
+  async generate(
+    question: string,
+    employee: RegisteredEmployee,
+    items: RankedItem[],
+    _history: Turn[],
+    options: GenerationOptions = {},
+  ): Promise<GeneratedAnswer> {
+    const name = options.omitName ? undefined : employee.primeiroNome;
+    if (isConversationFlow(normalizeText(question))) {
       return {
-        texto: mensagens.convidarDuvida(nome),
-        confianca: 1,
-        itensUsados: [],
-        tema: TEMA_CONDUCAO,
+        text: messages.inviteQuestion(name),
+        confidence: 1,
+        usedItems: [],
+        topic: CONVERSATION_FLOW_TOPIC,
         llm: { modo: 'roteirizado' },
-        custoUsd: 0,
+        costUsd: 0,
       };
     }
 
-    if (opcoes.listaBeneficios) {
-      const linhas = itens.map(({ item }) => `${item.tema}: ${primeiraFrase(item.respostaAprovada)}`);
+    if (options.benefitsList) {
+      const lines = items.map(({ item }) => `${item.tema}: ${firstSentence(item.respostaAprovada)}`);
       return {
-        texto: [mensagens.aberturaBeneficios(nome), ...linhas, mensagens.fechamentoBeneficios].join('\n\n'),
-        confianca: itens.length > 0 ? 1 : 0,
-        itensUsados: itens.map(({ item }) => item),
+        text: [messages.benefitsListOpening(name), ...lines, messages.benefitsListClosing].join('\n\n'),
+        confidence: items.length > 0 ? 1 : 0,
+        usedItems: items.map(({ item }) => item),
         llm: { modo: 'roteirizado' },
-        custoUsd: 0,
+        costUsd: 0,
       };
     }
 
-    const escolhidos = itens.slice(0, ITENS_POR_RESPOSTA);
-    const corpo = escolhidos.map(({ item }) => item.respostaAprovada).join('\n\n');
+    const chosen = items.slice(0, ITEMS_PER_ANSWER);
+    const body = chosen.map(({ item }) => item.respostaAprovada).join('\n\n');
     return {
-      texto: `${mensagens.aberturaGerada(nome)}\n\n${corpo}`,
-      confianca: escolhidos[0]?.similaridade ?? 0,
-      itensUsados: escolhidos.map(({ item }) => item),
-      tema: escolhidos[0]?.item.tema,
+      text: `${messages.generatedOpening(name)}\n\n${body}`,
+      confidence: chosen[0]?.similarity ?? 0,
+      usedItems: chosen.map(({ item }) => item),
+      topic: chosen[0]?.item.tema,
       llm: { modo: 'roteirizado' },
-      custoUsd: 0,
+      costUsd: 0,
     };
   }
 }
 
 /** Gasto do dia com o Claude, compartilhado pelo processo */
-export const orcamentoDiario = new DailyBudget(env.LLM_ORCAMENTO_DIARIO_USD);
+export const dailyBudget = new DailyBudget(env.LLM_ORCAMENTO_DIARIO_USD);
 
 /** Claude quando houver ANTHROPIC_API_KEY; senão, o roteirizado */
-export function criarGerador(): GeradorResposta {
-  if (!env.ANTHROPIC_API_KEY) return new GeradorRoteirizado();
+export function createGenerator(): AnswerGenerator {
+  if (!env.ANTHROPIC_API_KEY) return new ScriptedGenerator();
   const apiKey = env.ANTHROPIC_API_KEY;
-  return new GeradorClaude({
+  return new ClaudeGenerator({
     // LangChain: um ChatAnthropic por uso (resposta, reescrita e resumo), sem novas tentativas automáticas
-    criarModelo: ({ maxTokens }) =>
+    createModel: ({ maxTokens }) =>
       new ChatAnthropic({
         apiKey,
         model: env.ANTHROPIC_MODEL,
@@ -144,17 +144,17 @@ export function criarGerador(): GeradorResposta {
         maxRetries: 0,
         // Saída estruturada usa ferramenta forçada, que exige o thinking desligado
         thinking: { type: 'disabled' },
-      }) as unknown as ModeloChat,
-    modelo: env.ANTHROPIC_MODEL,
+      }) as unknown as ChatModel,
+    model: env.ANTHROPIC_MODEL,
     maxTokens: env.LLM_MAX_TOKENS,
     timeoutMs: env.LLM_TIMEOUT_MS,
-    limitePorMinuto: env.LLM_LIMITE_POR_MINUTO,
-    precos: {
-      entrada: env.LLM_PRECO_ENTRADA_USD_MTOK,
-      saida: env.LLM_PRECO_SAIDA_USD_MTOK,
-      cacheLeitura: env.LLM_PRECO_CACHE_LEITURA_USD_MTOK,
-      cacheEscrita: env.LLM_PRECO_CACHE_ESCRITA_USD_MTOK,
+    callsPerMinute: env.LLM_LIMITE_POR_MINUTO,
+    prices: {
+      input: env.LLM_PRECO_ENTRADA_USD_MTOK,
+      output: env.LLM_PRECO_SAIDA_USD_MTOK,
+      cacheRead: env.LLM_PRECO_CACHE_LEITURA_USD_MTOK,
+      cacheWrite: env.LLM_PRECO_CACHE_ESCRITA_USD_MTOK,
     },
-    orcamento: orcamentoDiario,
+    budget: dailyBudget,
   });
 }

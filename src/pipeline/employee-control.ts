@@ -2,119 +2,119 @@ import { env } from '../env.js';
 
 // Controle por perfil (no produto real, por telefone): tentativas de confirmação, bloqueio e mensagens do último minuto.
 // Abrir sessão nova ou reiniciar a conversa não zera nada disto. Tentativas e bloqueios sobrevivem ao reinício
-// (estado-runtime grava a cada mudança); as mensagens do último minuto ficam só em memória (janela curta).
+// (RuntimeState grava a cada mudança); as mensagens do último minuto ficam só em memória (janela curta).
 
-export const MAX_TENTATIVAS = 3;
-const JANELA_MS = 60 * 1000;
+export const MAX_ATTEMPTS = 3;
+const WINDOW_MS = 60 * 1000;
 
-interface RegistroPerfil {
+interface EmployeeRecord {
   /** Confirmações erradas acumuladas desde o último acerto ou bloqueio vencido */
-  tentativasErradas: number;
+  failedAttempts: number;
   /** Horário (ms) até quando o perfil fica bloqueado */
-  bloqueadoAte?: number;
+  lockedUntil?: number;
   /** Horários das mensagens do último minuto */
-  mensagensRecentes: number[];
+  recentMessages: number[];
 }
 
-const registros = new Map<string, RegistroPerfil>();
+const records = new Map<string, EmployeeRecord>();
 
-/** Avisado quando tentativas ou bloqueios mudam (o estado-runtime grava o snapshot) */
-let aoMudar: (() => void) | undefined;
+/** Avisado quando tentativas ou bloqueios mudam (o RuntimeState grava o snapshot) */
+let onChange: (() => void) | undefined;
 
-export function definirAoMudarControle(funcao: (() => void) | undefined) {
-  aoMudar = funcao;
+export function setEmployeeControlOnChange(callback: (() => void) | undefined) {
+  onChange = callback;
 }
 
 /** Tentativas e bloqueio salvos de um perfil */
-export interface ControleSalvo {
+export interface SavedEmployeeControl {
   tentativasErradas: number;
   bloqueadoAte?: number;
 }
 
-function registroDe(perfilId: string): RegistroPerfil {
-  let registro = registros.get(perfilId);
-  if (!registro) {
-    registro = { tentativasErradas: 0, mensagensRecentes: [] };
-    registros.set(perfilId, registro);
+function recordFor(employeeId: string): EmployeeRecord {
+  let record = records.get(employeeId);
+  if (!record) {
+    record = { failedAttempts: 0, recentMessages: [] };
+    records.set(employeeId, record);
   }
   // Bloqueio vencido: as tentativas zeram
-  if (registro.bloqueadoAte !== undefined && Date.now() >= registro.bloqueadoAte) {
-    registro.bloqueadoAte = undefined;
-    registro.tentativasErradas = 0;
-    aoMudar?.();
+  if (record.lockedUntil !== undefined && Date.now() >= record.lockedUntil) {
+    record.lockedUntil = undefined;
+    record.failedAttempts = 0;
+    onChange?.();
   }
-  return registro;
+  return record;
 }
 
-export function estaBloqueado(perfilId: string): boolean {
-  return registroDe(perfilId).bloqueadoAte !== undefined;
+export function isLocked(employeeId: string): boolean {
+  return recordFor(employeeId).lockedUntil !== undefined;
 }
 
 /** Soma uma confirmação errada; na 3ª, bloqueia por BLOQUEIO_MINUTOS. Devolve as tentativas restantes. */
-export function registrarTentativaErrada(perfilId: string): number {
-  const registro = registroDe(perfilId);
-  registro.tentativasErradas += 1;
-  if (registro.tentativasErradas >= MAX_TENTATIVAS) {
-    registro.bloqueadoAte = Date.now() + env.BLOQUEIO_MINUTOS * 60 * 1000;
+export function recordFailedAttempt(employeeId: string): number {
+  const record = recordFor(employeeId);
+  record.failedAttempts += 1;
+  if (record.failedAttempts >= MAX_ATTEMPTS) {
+    record.lockedUntil = Date.now() + env.BLOQUEIO_MINUTOS * 60 * 1000;
   }
-  aoMudar?.();
-  return Math.max(0, MAX_TENTATIVAS - registro.tentativasErradas);
+  onChange?.();
+  return Math.max(0, MAX_ATTEMPTS - record.failedAttempts);
 }
 
-export function zerarTentativas(perfilId: string) {
-  const registro = registroDe(perfilId);
-  if (registro.tentativasErradas === 0) return;
-  registro.tentativasErradas = 0;
-  aoMudar?.();
+export function resetAttempts(employeeId: string) {
+  const record = recordFor(employeeId);
+  if (record.failedAttempts === 0) return;
+  record.failedAttempts = 0;
+  onChange?.();
 }
 
 /** Libera o perfil (na demonstração, pela rota; no produto, pelo RH). Devolve se havia bloqueio. */
-export function desbloquearPerfil(perfilId: string): boolean {
-  const registro = registroDe(perfilId);
-  const estavaBloqueado = registro.bloqueadoAte !== undefined;
-  registro.bloqueadoAte = undefined;
-  registro.tentativasErradas = 0;
-  aoMudar?.();
-  return estavaBloqueado;
+export function unlockEmployee(employeeId: string): boolean {
+  const record = recordFor(employeeId);
+  const wasLocked = record.lockedUntil !== undefined;
+  record.lockedUntil = undefined;
+  record.failedAttempts = 0;
+  onChange?.();
+  return wasLocked;
 }
 
 /** Registra uma mensagem do perfil e devolve quantas ele mandou no último minuto, contando esta */
-export function registrarMensagem(perfilId: string): number {
-  const registro = registroDe(perfilId);
-  const agora = Date.now();
-  registro.mensagensRecentes = [...registro.mensagensRecentes.filter((t) => agora - t < JANELA_MS), agora];
-  return registro.mensagensRecentes.length;
+export function recordMessage(employeeId: string): number {
+  const record = recordFor(employeeId);
+  const now = Date.now();
+  record.recentMessages = [...record.recentMessages.filter((t) => now - t < WINDOW_MS), now];
+  return record.recentMessages.length;
 }
 
 /** Mensagens do perfil no último minuto, sem registrar uma nova (modo atendente) */
-export function contarMensagens(perfilId: string): number {
-  const agora = Date.now();
-  return registroDe(perfilId).mensagensRecentes.filter((t) => agora - t < JANELA_MS).length;
+export function countMessages(employeeId: string): number {
+  const now = Date.now();
+  return recordFor(employeeId).recentMessages.filter((t) => now - t < WINDOW_MS).length;
 }
 
 /** Apaga todos os registros (usado nos testes) */
-export function limparControlePerfis() {
-  registros.clear();
-  aoMudar?.();
+export function clearEmployeeControl() {
+  records.clear();
+  onChange?.();
 }
 
 /** Tentativas e bloqueios vigentes, para salvar (perfis sem tentativa nem bloqueio ficam de fora) */
-export function exportarControle(): Record<string, ControleSalvo> {
-  const agora = Date.now();
-  const salvo: Record<string, ControleSalvo> = {};
-  for (const [perfilId, { tentativasErradas, bloqueadoAte }] of registros) {
-    const bloqueado = bloqueadoAte !== undefined && agora < bloqueadoAte;
-    if (bloqueado) salvo[perfilId] = { tentativasErradas, bloqueadoAte };
-    else if (bloqueadoAte === undefined && tentativasErradas > 0) salvo[perfilId] = { tentativasErradas };
+export function exportEmployeeControl(): Record<string, SavedEmployeeControl> {
+  const now = Date.now();
+  const saved: Record<string, SavedEmployeeControl> = {};
+  for (const [employeeId, { failedAttempts, lockedUntil }] of records) {
+    const locked = lockedUntil !== undefined && now < lockedUntil;
+    if (locked) saved[employeeId] = { tentativasErradas: failedAttempts, bloqueadoAte: lockedUntil };
+    else if (lockedUntil === undefined && failedAttempts > 0) saved[employeeId] = { tentativasErradas: failedAttempts };
   }
-  return salvo;
+  return saved;
 }
 
 /** Restaura o que foi salvo; bloqueios já vencidos são descartados (o perfil volta com as tentativas zeradas) */
-export function restaurarControle(salvo: Record<string, ControleSalvo>) {
-  const agora = Date.now();
-  for (const [perfilId, { tentativasErradas, bloqueadoAte }] of Object.entries(salvo)) {
-    if (bloqueadoAte !== undefined && agora >= bloqueadoAte) continue;
-    registros.set(perfilId, { tentativasErradas, bloqueadoAte, mensagensRecentes: [] });
+export function restoreEmployeeControl(saved: Record<string, SavedEmployeeControl>) {
+  const now = Date.now();
+  for (const [employeeId, { tentativasErradas, bloqueadoAte }] of Object.entries(saved)) {
+    if (bloqueadoAte !== undefined && now >= bloqueadoAte) continue;
+    records.set(employeeId, { failedAttempts: tentativasErradas, lockedUntil: bloqueadoAte, recentMessages: [] });
   }
 }

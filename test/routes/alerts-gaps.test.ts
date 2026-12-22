@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { perfis } from '../../src/data/loader.js';
+import { employees } from '../../src/data/loader.js';
 import { confirmacaoCerta, criarAppDeTeste } from '../helpers/app.js';
 
 // Casos cobertos (GET /api/alertas e GET /api/lacunas):
@@ -49,7 +49,7 @@ describe('GET /api/alertas', () => {
     expect([...horarios].sort().reverse()).toEqual(horarios);
 
     const corpo = JSON.stringify(alertas);
-    for (const perfil of perfis) {
+    for (const perfil of employees) {
       if (perfil.cadastrado) expect(corpo).not.toContain(perfil.confirmacao.nascimento);
     }
   });
@@ -83,7 +83,7 @@ describe('GET /api/lacunas', () => {
       { perfilId: 'bruno', pergunta: 'como funciona o vale transporte?' },
     ]);
     const corpo = JSON.stringify(lacunas);
-    for (const perfil of perfis) {
+    for (const perfil of employees) {
       if (perfil.cadastrado) expect(corpo).not.toContain(perfil.confirmacao.nascimento);
     }
   });

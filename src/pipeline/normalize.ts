@@ -11,8 +11,8 @@ const STOPWORDS = new Set([
 ]);
 
 /** Minúsculas, sem acentos, sem pontuação e com espaços simples */
-export function normalizarTexto(texto: string): string {
-  return texto
+export function normalizeText(text: string): string {
+  return text
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -22,13 +22,13 @@ export function normalizarTexto(texto: string): string {
 }
 
 /** Tokens normalizados, sem stopwords */
-export function tokenizar(texto: string): string[] {
-  return normalizarTexto(texto)
+export function tokenize(text: string): string[] {
+  return normalizeText(text)
     .split(' ')
     .filter((token) => token !== '' && !STOPWORDS.has(token));
 }
 
 /** Pergunta de conteúdo: pelo menos 3 palavras significativas depois das stopwords */
-export function pareceConteudo(texto: string): boolean {
-  return tokenizar(texto).length >= 3;
+export function looksLikeContent(text: string): boolean {
+  return tokenize(text).length >= 3;
 }

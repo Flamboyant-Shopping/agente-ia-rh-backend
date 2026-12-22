@@ -1,6 +1,6 @@
 // Tipos de domínio da base de conhecimento e dos perfis de demonstração
 
-export const NIVEIS = [
+export const LEVELS = [
   'auxiliar',
   'assistente',
   'encarregado',
@@ -10,20 +10,20 @@ export const NIVEIS = [
   'gerente',
   'estagiario',
 ] as const;
-export type Nivel = (typeof NIVEIS)[number];
+export type Level = (typeof LEVELS)[number];
 
-export const CONTRATOS = ['CLT', 'PJ', 'estagio'] as const;
-export type Contrato = (typeof CONTRATOS)[number];
+export const CONTRACT_TYPES = ['CLT', 'PJ', 'estagio'] as const;
+export type ContractType = (typeof CONTRACT_TYPES)[number];
 
-export interface PerfilCadastrado {
+export interface RegisteredEmployee {
   id: string;
   nome: string;
   primeiroNome: string;
   telefone: string;
   cadastrado: true;
   cargo: string;
-  nivel: Nivel;
-  contrato: Contrato;
+  nivel: Level;
+  contrato: ContractType;
   area: string;
   unidade: string;
   /** Dados pedidos na identificação; nunca devem sair pela API */
@@ -32,7 +32,7 @@ export interface PerfilCadastrado {
 }
 
 /** Número que não pertence a nenhum colaborador: não tem perfil */
-export interface PerfilNaoCadastrado {
+export interface UnregisteredEmployee {
   id: string;
   nome: string;
   telefone: string;
@@ -40,24 +40,24 @@ export interface PerfilNaoCadastrado {
   ficticio: true;
 }
 
-export type Perfil = PerfilCadastrado | PerfilNaoCadastrado;
+export type Employee = RegisteredEmployee | UnregisteredEmployee;
 
 /** Quem pode receber um item. Campo ausente = todos. */
-export interface Publico {
-  contratos?: Contrato[];
-  niveis?: Nivel[];
+export interface Audience {
+  contratos?: ContractType[];
+  niveis?: Level[];
   areas?: string[];
   unidades?: string[];
 }
 
-export interface ItemBase {
+export interface KnowledgeItem {
   id: string;
   area: 'DP';
   tema: string;
   perguntaPrincipal: string;
   variacoes: string[];
   respostaAprovada: string;
-  publico: Publico;
+  publico: Audience;
   sensivel: boolean;
   responsavelRevisao: string;
   /** AAAA-MM-DD */
@@ -67,9 +67,9 @@ export interface ItemBase {
 }
 
 /** Item como sai na API, sem a anotação interna */
-export type ItemPublico = Omit<ItemBase, 'observacao'>;
+export type PublicKnowledgeItem = Omit<KnowledgeItem, 'observacao'>;
 
-export interface Tema {
+export interface Topic {
   ordem: number;
   nome: string;
   situacao: 'piloto' | 'a-preencher' | 'aguarda-definicoes';

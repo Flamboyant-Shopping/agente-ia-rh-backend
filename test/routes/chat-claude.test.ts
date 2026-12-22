@@ -1,15 +1,15 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { buscarPerfil } from '../../src/data/loader.js';
-import type { PerfilCadastrado } from '../../src/domain/types.js';
-import { GeradorClaude } from '../../src/pipeline/claude-generator.js';
+import { findEmployee } from '../../src/data/loader.js';
+import type { RegisteredEmployee } from '../../src/domain/types.js';
+import { ClaudeGenerator } from '../../src/pipeline/claude-generator.js';
 import { DailyBudget } from '../../src/pipeline/budget.js';
 import { memoryFor } from '../../src/rag/memory.js';
-import { camposDoLog } from '../../src/routes/chat.js';
+import { logFields } from '../../src/routes/chat.js';
 import { criarAppDeTeste, ids } from '../helpers/app.js';
 import { criarChatFalso, CUSTO_USO, CUSTO_USO_CURTO, PRECOS } from '../helpers/fake-chat.js';
 
-// Casos cobertos (POST /api/chat com o GeradorClaude e o ChatAnthropic do LangChain substituído por um modelo falso, sem rede):
+// Casos cobertos (POST /api/chat com o ClaudeGenerator e o ChatAnthropic do LangChain substituído por um modelo falso, sem rede):
 // - a camada 7 usa o modelo e devolve o modo "claude" com os tokens
 // - o custo da resposta é calculado a partir do usage_metadata
 // - itensUsados vazio → camada 8
@@ -45,15 +45,15 @@ const chat = criarChatFalso({
 const orcamento = new DailyBudget(1);
 
 const teste = criarAppDeTeste({
-  gerador: new GeradorClaude({
-    criarModelo: chat.criarModelo,
-    modelo: 'claude-haiku-5-5',
+  gerador: new ClaudeGenerator({
+    createModel: chat.criarModelo,
+    model: 'claude-haiku-5-5',
     maxTokens: 400,
     timeoutMs: 1000,
-    limitePorMinuto: 1000,
-    precos: PRECOS,
-    orcamento,
-    registro: { warn: () => {} },
+    callsPerMinute: 1000,
+    prices: PRECOS,
+    budget: orcamento,
+    logger: { warn: () => {} },
   }),
 });
 
@@ -105,7 +105,7 @@ describe('POST /api/chat no modo claude (mock)', () => {
     expect(resposta.llmUsada).toBe(true);
     expect(resposta.custo.llmUsd).toBeCloseTo(CUSTO_USO, 10);
     expect(orcamento.spentTodayUsd()).toBeCloseTo(CUSTO_USO, 10);
-    expect(camposDoLog('bruno', CASO_ESPECIFICO, resposta, 10)).toMatchObject({
+    expect(logFields('bruno', CASO_ESPECIFICO, resposta, 10)).toMatchObject({
       camada: 8,
       modoLlm: 'claude',
       tokensEntrada: 6500,
@@ -145,7 +145,7 @@ describe('POST /api/chat no modo claude (mock)', () => {
   });
 
   it('as mensagens de identificação não entram no histórico enviado à LLM nem na memória', async () => {
-    const { confirmacao } = buscarPerfil('bruno') as PerfilCadastrado;
+    const { confirmacao } = findEmployee('bruno') as RegisteredEmployee;
     const { sessaoId } = await teste.enviar('bruno', 'qual o valor do vale?');
     await teste.enviar('bruno', '01/01/2000, 999', sessaoId);
     await teste.enviar('bruno', `${confirmacao.nascimento}, ${confirmacao.digitosCpf}`, sessaoId);
@@ -162,7 +162,7 @@ describe('POST /api/chat no modo claude (mock)', () => {
       expect(texto).not.toContain('bom dia');
     }
     // A dúvida pendente entra na memória no lugar da mensagem de confirmação
-    expect((await memoryFor(sessaoId).turns()).map((troca) => troca.pergunta)).toEqual([
+    expect((await memoryFor(sessaoId).turns()).map((troca) => troca.question)).toEqual([
       'qual o valor do vale?',
       CASO_ESPECIFICO,
     ]);

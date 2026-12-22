@@ -1,29 +1,29 @@
-import type { Camada } from '../context.js';
-import { temSentido } from '../conversation.js';
-import { mensagens } from '../messages.js';
-import { registrarLacuna } from '../records.js';
+import type { Layer } from '../context.js';
+import { hasMeaning } from '../conversation.js';
+import { messages } from '../messages.js';
+import { recordGap } from '../records.js';
 import { maskPersonalData } from '../../security/mask.js';
 
-export const SEM_CERTEZA_PARA_TRANSBORDO = 2;
+export const UNCERTAIN_BEFORE_HANDOFF = 2;
 
 // Camada 8: sem certeza. Registra a lacuna e, na segunda vez seguida, chama o atendente.
 // Mensagem sem sentido identificável ("hmm", letras soltas) recebe "não entendi": não vira lacuna nem conta para o transbordo.
 // Pergunta clara, ou que cita um assunto de Pessoas sem conteúdo na base (bônus, feriado...), recebe "sem informação" e vira lacuna.
-export const camada8SemCerteza: Camada = async ({ perfil, sessao, mensagem, texto, ranking, semNome }) => {
-  if (!perfil.cadastrado) return null;
-  const nome = semNome ? undefined : perfil.primeiroNome;
-  const confianca = (await ranking())[0]?.similaridade ?? 0;
+export const layer8Uncertain: Layer = async ({ employee, session, message, text, ranking, omitName }) => {
+  if (!employee.cadastrado) return null;
+  const name = omitName ? undefined : employee.primeiroNome;
+  const confidence = (await ranking())[0]?.similarity ?? 0;
 
-  if (!temSentido(mensagem, texto)) return { respostas: [mensagens.naoEntendi(nome)], confianca };
+  if (!hasMeaning(message, text)) return { replies: [messages.notUnderstood(name)], confidence };
 
   // GET /api/lacunas nunca mostra CPF, telefone ou data
-  registrarLacuna(perfil.id, maskPersonalData(mensagem));
-  sessao.semCertezaSeguidas += 1;
+  recordGap(employee.id, maskPersonalData(message));
+  session.consecutiveUncertain += 1;
 
-  if (sessao.semCertezaSeguidas >= SEM_CERTEZA_PARA_TRANSBORDO) {
-    sessao.estado = 'com-atendente';
-    sessao.semCertezaSeguidas = 0;
-    return { respostas: [mensagens.transbordoAutomatico(nome)], transbordo: true, confianca };
+  if (session.consecutiveUncertain >= UNCERTAIN_BEFORE_HANDOFF) {
+    session.state = 'com-atendente';
+    session.consecutiveUncertain = 0;
+    return { replies: [messages.autoHandoff(name)], handoff: true, confidence };
   }
-  return { respostas: [mensagens.semInformacao(nome)], confianca };
+  return { replies: [messages.noInformation(name)], confidence };
 };

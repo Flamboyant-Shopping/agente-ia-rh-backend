@@ -1,7 +1,7 @@
 import type { InjectOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { env } from '../../src/env.js';
-import { GeradorClaude } from '../../src/pipeline/claude-generator.js';
+import { ClaudeGenerator } from '../../src/pipeline/claude-generator.js';
 import { DailyBudget } from '../../src/pipeline/budget.js';
 import { confirmacaoCerta, criarAppDeTeste } from '../helpers/app.js';
 import { criarChatFalso, PRECOS } from '../helpers/fake-chat.js';
@@ -9,7 +9,7 @@ import { keyPaths } from '../helpers/key-paths.js';
 
 // Rede de segurança da migração para inglês: o conjunto exato de chaves de cada resposta da API, como ela devolve hoje.
 // Uma chave a mais, a menos ou com outro nome quebra o teste. Mudança de contrato atualiza este teste e o front no mesmo passo.
-// As chaves foram levantadas lendo o código das rotas (src/routes) e dos tipos de resposta (SaidaChat em src/pipeline/pipeline.ts).
+// As chaves foram levantadas lendo o código das rotas (src/routes) e dos tipos de resposta (ChatOutput em src/pipeline/pipeline.ts).
 // Casos cobertos:
 // - keyPaths: objeto aninhado, lista na raiz e lista vazia
 // - GET /api/health, /api/perfis (cadastrado e não cadastrado, sem confirmacao), /api/temas (com e sem termos),
@@ -36,15 +36,15 @@ const SEM_INFORMACAO = 'como funciona o vale transporte intermunicipal?';
 const fakeChat = criarChatFalso({ resposta: async () => RESPOSTA_CLAUDE, texto: async () => PERGUNTA_REESCRITA });
 
 const teste = criarAppDeTeste({
-  gerador: new GeradorClaude({
-    criarModelo: fakeChat.criarModelo,
-    modelo: 'claude-haiku-5-5',
+  gerador: new ClaudeGenerator({
+    createModel: fakeChat.criarModelo,
+    model: 'claude-haiku-5-5',
     maxTokens: 400,
     timeoutMs: 1000,
-    limitePorMinuto: 1000,
-    precos: PRECOS,
-    orcamento: new DailyBudget(1),
-    registro: { warn: () => {} },
+    callsPerMinute: 1000,
+    prices: PRECOS,
+    budget: new DailyBudget(1),
+    logger: { warn: () => {} },
   }),
 });
 const { requisitar, enviar, identificar, perguntar } = teste;

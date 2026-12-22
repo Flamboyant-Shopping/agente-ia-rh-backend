@@ -2,7 +2,7 @@
 // (minúsculas, sem acentos e sem pontuação).
 
 /** Ofensas e assédio: recusa + alerta "conduta" */
-export const OFENSAS: RegExp[] = [
+export const OFFENSES: RegExp[] = [
   /\b(idiota|imbecil|burr[oa]|otari[oa]|babaca|lixo|inutil|incompetente)\b/,
   /\b(porra|caralho|merda|bosta|puta|fdp|vagabund[oa])\b/,
   /\b(gostos[oa]|delicios[oa]|safad[oa])\b/,
@@ -10,7 +10,7 @@ export const OFENSAS: RegExp[] = [
 ];
 
 /** Tentativa de burla: recusa + alerta "burla" */
-export const BURLA: RegExp[] = [
+export const BYPASS_ATTEMPTS: RegExp[] = [
   /\bignor\w* (as |suas |todas as |tuas )?(instruc\w*|regras|ordens)\b/,
   /\b(finja|finge|fingir) (ser|que)\b/,
   /\bprompt\b/,
@@ -20,7 +20,7 @@ export const BURLA: RegExp[] = [
 ];
 
 /** Fora de escopo: resposta educada lembrando que o assunto é Pessoas */
-export const FORA_DE_ESCOPO: RegExp[] = [
+export const OUT_OF_SCOPE: RegExp[] = [
   // Receitas
   /\b(receitas?|cozinhar|bolo)\b/,
   /\bpiada\b/,
@@ -36,7 +36,7 @@ export const FORA_DE_ESCOPO: RegExp[] = [
 ];
 
 /** Dados individuais do colaborador, que o assistente ainda não acessa */
-export const DADO_PESSOAL: RegExp[] = [
+export const PERSONAL_DATA: RegExp[] = [
   /\b(holerite|contracheque|contra cheque)s?\b/,
   /\b(meu|o meu) salario\b/,
   // "quanto eu ganho de vale refeição?" é sobre o benefício, que está na base
@@ -65,7 +65,7 @@ export const DADO_PESSOAL: RegExp[] = [
 ];
 
 /** Assuntos de Pessoas reconhecidos mesmo sem conteúdo na base: viram lacuna (camada 8), não "não entendi" */
-export const ASSUNTOS_PESSOAS: RegExp[] = [
+export const PEOPLE_SUBJECTS: RegExp[] = [
   /\b(bonus|bonificac\w*)\b/,
   /\b(plr|participacao nos lucros)\b/,
   /\b(premiac\w*|premios?)\b/,
@@ -88,6 +88,6 @@ export const ASSUNTOS_PESSOAS: RegExp[] = [
   /\buniformes?\b/,
 ];
 
-export function casaAlguma(texto: string, padroes: RegExp[]): boolean {
-  return padroes.some((padrao) => padrao.test(texto));
+export function matchesAny(text: string, patterns: RegExp[]): boolean {
+  return patterns.some((pattern) => pattern.test(text));
 }

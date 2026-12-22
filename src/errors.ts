@@ -5,26 +5,26 @@ import { z } from 'zod';
 z.config(z.locales.ptBR());
 
 /** Erro com status HTTP e mensagem que pode ir para o cliente */
-export class ErroHttp extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: number,
-    mensagem: string,
+    message: string,
   ) {
-    super(mensagem);
+    super(message);
   }
 }
 
 /** Valida a entrada com zod; falha com 400 e a mensagem do primeiro campo inválido */
-export function validar<T>(schema: z.ZodType<T>, dados: unknown): T {
-  const resultado = schema.safeParse(dados ?? {});
-  if (resultado.success) return resultado.data;
-  const [problema] = resultado.error.issues;
-  const campo = problema.path.join('.');
-  throw new ErroHttp(400, campo ? `Campo "${campo}": ${problema.message}` : problema.message);
+export function validateInput<T>(schema: z.ZodType<T>, data: unknown): T {
+  const result = schema.safeParse(data ?? {});
+  if (result.success) return result.data;
+  const [issue] = result.error.issues;
+  const field = issue.path.join('.');
+  throw new HttpError(400, field ? `Campo "${field}": ${issue.message}` : issue.message);
 }
 
 // Erros do próprio Fastify que podem ir para o cliente, já traduzidos
-const ERROS_FASTIFY: Record<string, string> = {
+const FASTIFY_ERRORS: Record<string, string> = {
   FST_ERR_CTP_BODY_TOO_LARGE: 'O corpo da requisição passou do limite de 10 KB.',
   FST_ERR_CTP_INVALID_MEDIA_TYPE: 'Envie o corpo da requisição em JSON.',
   FST_ERR_CTP_EMPTY_JSON_BODY: 'O corpo da requisição em JSON está vazio.',
@@ -32,23 +32,23 @@ const ERROS_FASTIFY: Record<string, string> = {
 };
 
 /** Erros sempre em JSON { erro } em português, sem stack trace nem detalhes internos */
-export function registrarTratamentoDeErros(app: FastifyInstance) {
+export function registerErrorHandlers(app: FastifyInstance) {
   app.setNotFoundHandler((_request, reply) => {
     reply.code(404).send({ erro: 'Rota não encontrada.' });
   });
 
-  app.setErrorHandler((erro: FastifyError, request, reply) => {
-    if (erro instanceof ErroHttp) {
-      return reply.code(erro.status).send({ erro: erro.message });
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error instanceof HttpError) {
+      return reply.code(error.status).send({ erro: error.message });
     }
-    const traduzido = erro.code ? ERROS_FASTIFY[erro.code] : undefined;
-    if (traduzido) {
-      return reply.code(erro.statusCode ?? 400).send({ erro: traduzido });
+    const translated = error.code ? FASTIFY_ERRORS[error.code] : undefined;
+    if (translated) {
+      return reply.code(error.statusCode ?? 400).send({ erro: translated });
     }
-    if (erro instanceof SyntaxError) {
-      return reply.code(400).send({ erro: ERROS_FASTIFY.FST_ERR_CTP_INVALID_JSON_BODY });
+    if (error instanceof SyntaxError) {
+      return reply.code(400).send({ erro: FASTIFY_ERRORS.FST_ERR_CTP_INVALID_JSON_BODY });
     }
-    request.log.error({ err: erro }, 'Erro não tratado');
+    request.log.error({ err: error }, 'Erro não tratado');
     return reply.code(500).send({ erro: 'Erro interno. Tente novamente em instantes.' });
   });
 }

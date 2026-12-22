@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import perfisJson from './employees.json' with { type: 'json' };
-import baseJson from './base.json' with { type: 'json' };
-import temasJson from './topics.json' with { type: 'json' };
-import { CONTRATOS, NIVEIS } from '../domain/types.js';
-import type { ItemBase, Perfil, Tema } from '../domain/types.js';
+import employeesJson from './employees.json' with { type: 'json' };
+import knowledgeBaseJson from './base.json' with { type: 'json' };
+import topicsJson from './topics.json' with { type: 'json' };
+import { CONTRACT_TYPES, LEVELS } from '../domain/types.js';
+import type { Employee, KnowledgeItem, Topic } from '../domain/types.js';
 
 // Esquemas que validam os JSON na carga: qualquer campo fora do formato derruba a API com mensagem clara
 // (com o id do item e a posição no array, ex.: "item va-valor [12].revisadoEm")
 
-const perfilSchema = z.discriminatedUnion('cadastrado', [
+const employeeSchema = z.discriminatedUnion('cadastrado', [
   z.object({
     id: z.string().min(1),
     nome: z.string().min(1),
@@ -16,8 +16,8 @@ const perfilSchema = z.discriminatedUnion('cadastrado', [
     telefone: z.string().min(1),
     cadastrado: z.literal(true),
     cargo: z.string().min(1),
-    nivel: z.enum(NIVEIS),
-    contrato: z.enum(CONTRATOS),
+    nivel: z.enum(LEVELS),
+    contrato: z.enum(CONTRACT_TYPES),
     area: z.string().min(1),
     unidade: z.string().min(1),
     confirmacao: z.object({
@@ -35,7 +35,7 @@ const perfilSchema = z.discriminatedUnion('cadastrado', [
   }),
 ]);
 
-const itemSchema = z.object({
+const knowledgeItemSchema = z.object({
   id: z.string().min(1),
   area: z.literal('DP'),
   tema: z.string().min(1),
@@ -43,8 +43,8 @@ const itemSchema = z.object({
   variacoes: z.array(z.string().min(1)),
   respostaAprovada: z.string().min(1),
   publico: z.object({
-    contratos: z.array(z.enum(CONTRATOS)).optional(),
-    niveis: z.array(z.enum(NIVEIS)).optional(),
+    contratos: z.array(z.enum(CONTRACT_TYPES)).optional(),
+    niveis: z.array(z.enum(LEVELS)).optional(),
     areas: z.array(z.string()).optional(),
     unidades: z.array(z.string()).optional(),
   }),
@@ -54,7 +54,7 @@ const itemSchema = z.object({
   observacao: z.string().optional(),
 });
 
-const temaSchema = z.object({
+const topicSchema = z.object({
   ordem: z.number().int().positive(),
   nome: z.string().min(1),
   situacao: z.enum(['piloto', 'a-preencher', 'aguarda-definicoes']),
@@ -62,70 +62,70 @@ const temaSchema = z.object({
 });
 
 /** "[12].revisadoEm" a partir do caminho do zod */
-function caminhoDe(caminho: PropertyKey[]): string {
+function formatPath(path: PropertyKey[]): string {
   return (
-    caminho
-      .map((parte) => (typeof parte === 'number' ? `[${parte}]` : `.${String(parte)}`))
+    path
+      .map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`))
       .join('')
       .replace(/^\./, '') || '(raiz)'
   );
 }
 
 /** Id do elemento na posição, nos dados ainda não validados (sem id válido, undefined) */
-function idNaPosicao(dados: unknown, posicao: PropertyKey | undefined): string | undefined {
-  if (!Array.isArray(dados) || typeof posicao !== 'number') return undefined;
-  const elemento: unknown = dados[posicao];
-  if (typeof elemento !== 'object' || elemento === null || !('id' in elemento)) return undefined;
-  return typeof elemento.id === 'string' && elemento.id ? elemento.id : undefined;
+function idAtPosition(data: unknown, position: PropertyKey | undefined): string | undefined {
+  if (!Array.isArray(data) || typeof position !== 'number') return undefined;
+  const element: unknown = data[position];
+  if (typeof element !== 'object' || element === null || !('id' in element)) return undefined;
+  return typeof element.id === 'string' && element.id ? element.id : undefined;
 }
 
 /** Valida um JSON da pasta data; o erro lista cada campo inválido com o id do elemento ("item"/"perfil") e a posição */
-export function validar<T>(arquivo: string, schema: z.ZodType<T>, dados: unknown, rotulo = 'item'): T {
-  const resultado = schema.safeParse(dados);
-  if (!resultado.success) {
-    const linhas = resultado.error.issues.map((problema) => {
-      const id = idNaPosicao(dados, problema.path[0]);
-      return `- ${id ? `${rotulo} ${id} ` : ''}${caminhoDe(problema.path)}: ${problema.message}`;
+export function validateDataFile<T>(file: string, schema: z.ZodType<T>, data: unknown, label = 'item'): T {
+  const result = schema.safeParse(data);
+  if (!result.success) {
+    const lines = result.error.issues.map((issue) => {
+      const id = idAtPosition(data, issue.path[0]);
+      return `- ${id ? `${label} ${id} ` : ''}${formatPath(issue.path)}: ${issue.message}`;
     });
-    throw new Error(`Arquivo src/data/${arquivo} fora do formato:\n${linhas.join('\n')}`);
+    throw new Error(`Arquivo src/data/${file} fora do formato:\n${lines.join('\n')}`);
   }
-  return resultado.data;
+  return result.data;
 }
 
-/** Todo item usa um tema de topics.json com ao menos um termo: a trava da camada 6 (mencionaTema) depende deles */
-export function verificarTemas(itens: ItemBase[], temas: Tema[]) {
-  const porNome = new Map(temas.map((tema) => [tema.nome, tema]));
-  const erros = itens.flatMap(({ id, tema }, posicao) => {
-    const encontrado = porNome.get(tema);
-    if (!encontrado) return [`- item ${id} [${posicao}] usa o tema "${tema}", que não existe em topics.json`];
-    if (!encontrado.termos?.length) {
+/** Todo item usa um tema de topics.json com ao menos um termo: a trava da camada 6 (mentionsTopic) depende deles */
+export function checkTopics(items: KnowledgeItem[], topics: Topic[]) {
+  const byName = new Map(topics.map((topic) => [topic.nome, topic]));
+  const errors = items.flatMap(({ id, tema: topicName }, position) => {
+    const found = byName.get(topicName);
+    if (!found) return [`- item ${id} [${position}] usa o tema "${topicName}", que não existe em topics.json`];
+    if (!found.termos?.length) {
       return [
-        `- item ${id} [${posicao}] usa o tema "${tema}", que não tem termos em topics.json (a trava da camada 6 depende deles)`,
+        `- item ${id} [${position}] usa o tema "${topicName}", que não tem termos em topics.json (a trava da camada 6 depende deles)`,
       ];
     }
     return [];
   });
-  if (erros.length > 0) throw new Error(`Arquivo src/data/base.json com tema inválido:\n${erros.join('\n')}`);
+  if (errors.length > 0) throw new Error(`Arquivo src/data/base.json com tema inválido:\n${errors.join('\n')}`);
 }
 
-function semIdsRepetidos(arquivo: string, lista: { id: string }[]) {
-  const vistos = new Set<string>();
-  for (const { id } of lista) {
-    if (vistos.has(id)) throw new Error(`Arquivo src/data/${arquivo}: id repetido "${id}"`);
-    vistos.add(id);
+function assertUniqueIds(file: string, list: { id: string }[]) {
+  const seen = new Set<string>();
+  for (const { id } of list) {
+    if (seen.has(id)) throw new Error(`Arquivo src/data/${file}: id repetido "${id}"`);
+    seen.add(id);
   }
 }
 
-export const perfis: Perfil[] = validar('employees.json', z.array(perfilSchema), perfisJson, 'perfil');
-export const itens: ItemBase[] = validar('base.json', z.array(itemSchema), baseJson);
-export const temas: Tema[] = validar('topics.json', z.array(temaSchema), temasJson).sort(
+export const employees: Employee[] = validateDataFile('employees.json', z.array(employeeSchema), employeesJson, 'perfil');
+export const knowledgeItems: KnowledgeItem[] = validateDataFile('base.json', z.array(knowledgeItemSchema), knowledgeBaseJson);
+export const topics: Topic[] = validateDataFile('topics.json', z.array(topicSchema), topicsJson).sort(
   (a, b) => a.ordem - b.ordem,
 );
 
-semIdsRepetidos('employees.json', perfis);
-semIdsRepetidos('base.json', itens);
-verificarTemas(itens, temas);
+assertUniqueIds('employees.json', employees);
+assertUniqueIds('base.json', knowledgeItems);
+checkTopics(knowledgeItems, topics);
 
-export function buscarPerfil(id: string): Perfil | undefined {
-  return perfis.find((perfil) => perfil.id === id);
+export function findEmployee(id: string): Employee | undefined {
+  return employees.find((employee) => employee.id === id);
 }

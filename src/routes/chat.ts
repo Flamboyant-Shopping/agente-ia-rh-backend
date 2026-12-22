@@ -1,49 +1,49 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { buscarPerfil } from '../data/loader.js';
-import { ErroHttp, validar } from '../errors.js';
-import { desbloquearPerfil } from '../pipeline/employee-control.js';
-import { mensagens } from '../pipeline/messages.js';
-import { MENSAGEM_OMITIDA, PerfilNaoEncontrado, processarMensagem, type SaidaChat } from '../pipeline/pipeline.js';
-import { listarAlertas, listarLacunas } from '../pipeline/records.js';
-import { apagarSessao, obterSessao } from '../pipeline/sessions.js';
+import { findEmployee } from '../data/loader.js';
+import { HttpError, validateInput } from '../errors.js';
+import { unlockEmployee } from '../pipeline/employee-control.js';
+import { messages } from '../pipeline/messages.js';
+import { OMITTED_MESSAGE, EmployeeNotFoundError, processMessage, type ChatOutput } from '../pipeline/pipeline.js';
+import { listAlerts, listGaps } from '../pipeline/records.js';
+import { deleteSession, getSession } from '../pipeline/sessions.js';
 import { maskPersonalData } from '../security/mask.js';
 
-const entradaChat = z.object({
+const chatInput = z.object({
   perfilId: z.string().min(1),
   mensagem: z.string(),
   sessaoId: z.string().min(1).optional(),
 });
 
-const entradaReiniciar = z.object({ sessaoId: z.string().min(1) });
+const resetInput = z.object({ sessaoId: z.string().min(1) });
 
-const entradaDesbloquear = z.object({ perfilId: z.string().min(1) });
+const unlockInput = z.object({ perfilId: z.string().min(1) });
 
-const entradaAtendente = z.discriminatedUnion('acao', [
+const humanAgentInput = z.discriminatedUnion('acao', [
   z.object({ sessaoId: z.string().min(1), acao: z.literal('responder'), mensagem: z.string().trim().min(1) }),
   z.object({ sessaoId: z.string().min(1), acao: z.literal('encerrar') }),
 ]);
 
 /** Caracteres da mensagem do colaborador que podem ir para o log */
-const TRECHO_NO_LOG = 40;
+const LOG_EXCERPT_LENGTH = 40;
 
 /**
  * Linha de log de cada mensagem. O modo da LLM e os tokens só aparecem quando a camada 7 chamou o gerador,
  * inclusive quando a resposta foi descartada e a mensagem terminou na camada 8 (o custo da chamada conta igual);
  * sem chamada, modoLlm é "nao-usada" (antes saía o modo configurado, o que parecia uso do Claude).
  */
-export function camposDoLog(perfilId: string, mensagem: string, saida: SaidaChat, duracaoMs: number) {
-  const usouCamada7 = saida.camada === 7 || saida.llmUsada;
-  const { llm } = saida;
+export function logFields(employeeId: string, message: string, output: ChatOutput, durationMs: number) {
+  const usedLayer7 = output.camada === 7 || output.llmUsada;
+  const { llm } = output;
   return {
-    perfilId,
+    perfilId: employeeId,
     // Identificação nunca vai para o log; nas demais, mascara antes de cortar (o corte não deixa meio CPF à mostra)
-    trecho: saida.mensagemDeIdentificacao
-      ? MENSAGEM_OMITIDA
-      : maskPersonalData(mensagem).slice(0, TRECHO_NO_LOG),
-    camada: saida.camada,
-    modoLlm: usouCamada7 ? llm.modo : 'nao-usada',
-    ...(usouCamada7 && {
+    trecho: output.mensagemDeIdentificacao
+      ? OMITTED_MESSAGE
+      : maskPersonalData(message).slice(0, LOG_EXCERPT_LENGTH),
+    camada: output.camada,
+    modoLlm: usedLayer7 ? llm.modo : 'nao-usada',
+    ...(usedLayer7 && {
       tokensEntrada: llm.tokensEntrada,
       tokensSaida: llm.tokensSaida,
       tokensCacheLeitura: llm.tokensCacheLeitura,
@@ -51,67 +51,67 @@ export function camposDoLog(perfilId: string, mensagem: string, saida: SaidaChat
     }),
     // Reescrita e resumo também custam, mesmo sem a camada 7 (ex.: resumo da memória numa resposta da camada 6)
     ...(llm.chamadas?.length && { chamadas: llm.chamadas }),
-    custoUsd: saida.custo.llmUsd,
-    duracaoMs,
-    ...(saida.limiteExcedido && { limiteExcedido: true }),
+    custoUsd: output.custo.llmUsd,
+    duracaoMs: durationMs,
+    ...(output.limiteExcedido && { limiteExcedido: true }),
   };
 }
 
 // Rotas do simulador de chat (esteira de camadas)
 export const chatRoutes: FastifyPluginAsync = async (app) => {
   app.post('/chat', async (request) => {
-    const entrada = validar(entradaChat, request.body);
-    const inicio = performance.now();
+    const input = validateInput(chatInput, request.body);
+    const start = performance.now();
     try {
-      const saida = await processarMensagem(entrada);
-      const campos = camposDoLog(entrada.perfilId, entrada.mensagem, saida, Math.round(performance.now() - inicio));
+      const output = await processMessage(input);
+      const fields = logFields(input.perfilId, input.mensagem, output, Math.round(performance.now() - start));
       // Com o atendente ativo, a mensagem acima do limite é encaminhada mesmo assim: só fica o aviso no log
-      if (saida.limiteExcedido) request.log.warn(campos, 'limite por minuto excedido com o atendente ativo');
-      else request.log.info(campos, 'mensagem do chat');
+      if (output.limiteExcedido) request.log.warn(fields, 'limite por minuto excedido com o atendente ativo');
+      else request.log.info(fields, 'mensagem do chat');
       // Marcação só para o log: não vai para o JSON
-      delete saida.mensagemDeIdentificacao;
-      return saida;
-    } catch (erro) {
-      if (erro instanceof PerfilNaoEncontrado) throw new ErroHttp(404, erro.message);
-      throw erro;
+      delete output.mensagemDeIdentificacao;
+      return output;
+    } catch (error) {
+      if (error instanceof EmployeeNotFoundError) throw new HttpError(404, error.message);
+      throw error;
     }
   });
 
   app.post('/chat/reiniciar', async (request) => {
-    const { sessaoId } = validar(entradaReiniciar, request.body);
-    return { apagada: apagarSessao(sessaoId) };
+    const { sessaoId } = validateInput(resetInput, request.body);
+    return { apagada: deleteSession(sessaoId) };
   });
 
   // Só para a demonstração: no produto, quem libera o colaborador bloqueado é o RH
   app.post('/chat/desbloquear', async (request) => {
-    const { perfilId } = validar(entradaDesbloquear, request.body);
-    if (!buscarPerfil(perfilId)) throw new ErroHttp(404, `Perfil "${perfilId}" não encontrado.`);
-    return { perfilId, estavaBloqueado: desbloquearPerfil(perfilId) };
+    const { perfilId } = validateInput(unlockInput, request.body);
+    if (!findEmployee(perfilId)) throw new HttpError(404, `Perfil "${perfilId}" não encontrado.`);
+    return { perfilId, estavaBloqueado: unlockEmployee(perfilId) };
   });
 
   // Só para a demonstração: simula o atendente humano respondendo ou encerrando o transbordo
   app.post('/chat/atendente', async (request) => {
-    const entrada = validar(entradaAtendente, request.body);
-    const sessao = obterSessao(entrada.sessaoId);
-    if (!sessao) throw new ErroHttp(404, 'Sessão não encontrada.');
-    if (sessao.estado !== 'com-atendente') throw new ErroHttp(409, 'A sessão não está com o atendente.');
+    const input = validateInput(humanAgentInput, request.body);
+    const session = getSession(input.sessaoId);
+    if (!session) throw new HttpError(404, 'Sessão não encontrada.');
+    if (session.state !== 'com-atendente') throw new HttpError(409, 'A sessão não está com o atendente.');
 
-    const horario = new Date().toISOString();
-    if (entrada.acao === 'responder') {
-      const mensagem = { autor: 'atendente' as const, texto: entrada.mensagem, horario };
-      sessao.mensagensAtendente.push(mensagem);
-      return { sessaoId: sessao.id, estadoSessao: sessao.estado, mensagem };
+    const timestamp = new Date().toISOString();
+    if (input.acao === 'responder') {
+      const message = { autor: 'atendente' as const, texto: input.mensagem, horario: timestamp };
+      session.humanAgentMessages.push(message);
+      return { sessaoId: session.id, estadoSessao: session.state, mensagem: message };
     }
 
-    sessao.estado = 'identificado';
-    sessao.semCertezaSeguidas = 0;
+    session.state = 'identificado';
+    session.consecutiveUncertain = 0;
     return {
-      sessaoId: sessao.id,
-      estadoSessao: sessao.estado,
-      mensagem: { autor: 'bot' as const, texto: mensagens.encerradoPeloAtendente, horario },
+      sessaoId: session.id,
+      estadoSessao: session.state,
+      mensagem: { autor: 'bot' as const, texto: messages.closedByHumanAgent, horario: timestamp },
     };
   });
 
-  app.get('/alertas', async () => listarAlertas());
-  app.get('/lacunas', async () => listarLacunas());
+  app.get('/alertas', async () => listAlerts());
+  app.get('/lacunas', async () => listGaps());
 };
