@@ -26,6 +26,8 @@ function contextoPara(mensagem: string): Context {
     employee: bruno,
     session: sessao,
     message: mensagem,
+    originalMessage: mensagem,
+    onlyVerificationData: false,
     text: normalizeText(mensagem),
     omitName: false,
     messagesInLastMinute: 1,

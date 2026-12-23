@@ -3,7 +3,8 @@ import { messages } from '../messages.js';
 import { alertMisconduct } from './layer5-safety.js';
 
 // Camada 3: atendimento humano ativo (simulado)
-export const layer3HumanAgent: Layer = async ({ employee, session, message, text }) => {
+export const layer3HumanAgent: Layer = async (context) => {
+  const { employee, session, text } = context;
   if (session.state !== 'com-atendente' || !employee.cadastrado) return null;
 
   if (text === 'encerrar atendimento') {
@@ -12,7 +13,7 @@ export const layer3HumanAgent: Layer = async ({ employee, session, message, text
     return { replies: [messages.humanAgentSessionClosed(employee.primeiroNome)] };
   }
   // A mensagem vai para o atendente de qualquer forma; a verificação da camada 5 só gera o alerta ao RH
-  const alert = alertMisconduct(employee.id, text, message) !== null;
+  const alert = alertMisconduct(context) !== null;
   // Com o atendente ativo, o bot nunca fala por cima dele: a mensagem é só encaminhada
   return { replies: [], alert };
 };

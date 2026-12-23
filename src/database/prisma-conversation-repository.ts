@@ -1,15 +1,21 @@
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import type { ConversationRepository, ConversationRow, StoredConversation, StoredMessage } from './conversation.js';
+import { toDateColumn } from './prisma-records-repository.js';
+import { noRecords, type ConversationRecords } from './records.js';
 
-// Conversas e mensagens no PostgreSQL
+// Conversas, mensagens e os registros de cada conversa no PostgreSQL
 
 export class PrismaConversationRepository implements ConversationRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async save(conversation: StoredConversation, messages: StoredMessage[]): Promise<void> {
+  async save(
+    conversation: StoredConversation,
+    messages: StoredMessage[],
+    { gaps, alerts, llmUsage }: ConversationRecords = noRecords(),
+  ): Promise<void> {
     const { id, employeeId, channel, createdAt, status, summary, lastMessageAt } = conversation;
     const current = { status, summary, lastMessageAt, state: conversation.state as Prisma.InputJsonObject };
-    await this.prisma.$transaction([
+    const operations: Prisma.PrismaPromise<unknown>[] = [
       this.prisma.conversation.upsert({
         where: { id },
         create: { id, employeeId, channel, createdAt, ...current },
@@ -19,7 +25,30 @@ export class PrismaConversationRepository implements ConversationRepository {
         data: messages.map((message) => ({ ...message, conversationId: id })),
         skipDuplicates: true,
       }),
-    ]);
+    ];
+    // Depois da conversa e das mensagens, por causa das ligações
+    if (gaps.length > 0) {
+      operations.push(
+        this.prisma.gap.createMany({ data: gaps.map((gap) => ({ ...gap, conversationId: id })), skipDuplicates: true }),
+      );
+    }
+    if (alerts.length > 0) {
+      operations.push(
+        this.prisma.alert.createMany({
+          data: alerts.map((alert) => ({ ...alert, conversationId: id })),
+          skipDuplicates: true,
+        }),
+      );
+    }
+    if (llmUsage.length > 0) {
+      operations.push(
+        this.prisma.llmUsage.createMany({
+          data: llmUsage.map((usage) => ({ ...usage, day: toDateColumn(usage.day), conversationId: id })),
+          skipDuplicates: true,
+        }),
+      );
+    }
+    await this.prisma.$transaction(operations);
   }
 
   async close(conversationId: string): Promise<void> {

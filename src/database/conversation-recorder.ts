@@ -4,6 +4,8 @@ import {
   type StoredConversation,
   type StoredMessage,
 } from './conversation.js';
+import { errorLabel } from './error-label.js';
+import { noRecords, type ConversationRecords } from './records.js';
 
 // Grava as conversas em segundo plano. Uma gravação por vez em cada conversa; o que não foi gravado (banco fora do ar
 // ou falha) fica em memória e vai na próxima mensagem ou na próxima verificação do banco com sucesso.
@@ -28,17 +30,29 @@ interface UnsavedConversation {
   id: string;
   latest?: StoredConversation;
   messages: StoredMessage[];
+  records: ConversationRecords;
   closing: boolean;
   /** Já avisou desta sequência de falhas */
   failed: boolean;
   writing?: Promise<void>;
 }
 
-/** Só o tipo e o código: a mensagem de erro do Prisma ou do banco pode trazer o texto da conversa */
-function errorLabel(error: unknown): string {
-  if (!(error instanceof Error)) return 'unknown error';
-  const { code } = error as { code?: unknown };
-  return typeof code === 'string' ? `${error.name} ${code}` : error.name;
+/** Os itens ainda não gravados */
+function without<T>(items: T[], saved: T[]): T[] {
+  const done = new Set(saved);
+  return items.filter((item) => !done.has(item));
+}
+
+/** Junta os registros, com o mesmo limite das mensagens. Alerta de mensagem que saiu perde a ligação com ela */
+function addRecords(current: ConversationRecords, added: ConversationRecords, droppedMessages: StoredMessage[]): ConversationRecords {
+  const dropped = new Set(droppedMessages.map(({ id }) => id));
+  return {
+    gaps: [...current.gaps, ...added.gaps].slice(-MAX_UNSAVED_MESSAGES),
+    alerts: [...current.alerts, ...added.alerts]
+      .slice(-MAX_UNSAVED_MESSAGES)
+      .map((alert) => (alert.messageId && dropped.has(alert.messageId) ? { ...alert, messageId: null } : alert)),
+    llmUsage: [...current.llmUsage, ...added.llmUsage].slice(-MAX_UNSAVED_MESSAGES),
+  };
 }
 
 export class ConversationRecorder {
@@ -51,12 +65,14 @@ export class ConversationRecorder {
     private readonly logger: { warn(message: string): void },
   ) {}
 
-  /** Agenda a gravação da conversa e das mensagens novas, sem esperar */
-  save(conversation: StoredConversation, messages: StoredMessage[]) {
+  /** Agenda a gravação da conversa, das mensagens e dos registros novos, sem esperar */
+  save(conversation: StoredConversation, messages: StoredMessage[], records: ConversationRecords = noRecords()) {
     if (conversation.status === 'closed') this.markClosed(conversation.id);
     const entry = this.entryFor(conversation.id);
     entry.latest = conversation;
-    entry.messages = [...entry.messages, ...messages].slice(-MAX_UNSAVED_MESSAGES);
+    const allMessages = [...entry.messages, ...messages];
+    entry.messages = allMessages.slice(-MAX_UNSAVED_MESSAGES);
+    entry.records = addRecords(entry.records, records, allMessages.slice(0, -MAX_UNSAVED_MESSAGES));
     this.write(entry);
   }
 
@@ -118,7 +134,7 @@ export class ConversationRecorder {
         const oldest = [...this.unsaved.values()].find(({ writing }) => !writing);
         if (oldest) this.unsaved.delete(oldest.id);
       }
-      entry = { id, messages: [], closing: false, failed: false };
+      entry = { id, messages: [], records: noRecords(), closing: false, failed: false };
       this.unsaved.set(id, entry);
     }
     return entry;
@@ -144,13 +160,17 @@ export class ConversationRecorder {
       while (entry.latest || entry.closing) {
         const repository = this.database.availableClient()?.conversations;
         if (!repository) return;
-        const { latest, messages } = entry;
+        const { latest, messages, records } = entry;
         const closed = this.closedIds.has(entry.id);
-        if (latest) await repository.save(closed ? { ...latest, status: 'closed' } : latest, messages);
+        if (latest) await repository.save(closed ? { ...latest, status: 'closed' } : latest, messages, records);
         else await repository.close(entry.id);
 
-        const saved = new Set(messages);
-        entry.messages = entry.messages.filter((message) => !saved.has(message));
+        entry.messages = without(entry.messages, messages);
+        entry.records = {
+          gaps: without(entry.records.gaps, records.gaps),
+          alerts: without(entry.records.alerts, records.alerts),
+          llmUsage: without(entry.records.llmUsage, records.llmUsage),
+        };
         if (entry.latest === latest) entry.latest = undefined;
         if (closed) entry.closing = false;
         entry.failed = false;

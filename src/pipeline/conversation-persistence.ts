@@ -7,12 +7,14 @@ import {
   type StoredMessage,
   type StoredSessionState,
 } from '../database/conversation.js';
+import type { ConversationRecords } from '../database/records.js';
 import { itemsForEmployee } from '../domain/audience-filter.js';
 import type { Employee } from '../domain/types.js';
 import { env } from '../env.js';
 import { ConversationMemory, memoryFor } from '../rag/memory.js';
-import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
+import { cleanText, NOT_STORED_TEXT, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
 import { hasVerificationData } from '../security/verification-data.js';
+import { takeRecords } from './records.js';
 import {
   clearExpired,
   deleteSession,
@@ -34,9 +36,6 @@ export function setConversationRecorder(next: ConversationRecorder | undefined) 
   recorder = next;
 }
 
-/** Fica no lugar da mensagem com dados de confirmação. Só na tabela de mensagens: nunca vai para o estado nem para a memória */
-export const NOT_STORED_TEXT = '[MENSAGEM NÃO GRAVADA]';
-
 /** O banco já usa os valores em inglês do glossário */
 const STORED_STATES: Record<SessionState, StoredSessionState> = {
   'aguardando-confirmacao': 'awaiting-verification',
@@ -55,7 +54,9 @@ function statusOf(session: Session): StoredConversation['status'] {
 }
 
 /** Troca da memória sem dados pessoais; com dados de confirmação, fica de fora */
-function toStorableTurn({ question, replies }: Turn, employee: Employee): Turn[] {
+function toStorableTurn({ question, replies, notStorable }: Turn, employee: Employee): Turn[] {
+  // A pergunta da memória já vem sem os dados: quem avisa que eles estavam lá é a marca
+  if (notStorable) return [];
   const storable = toStorableText(question, employee);
   if (storable === undefined || replies.some((reply) => hasVerificationData(reply, employee))) return [];
   return [{ question: storable, replies: replies.map(cleanText) }];
@@ -171,16 +172,17 @@ async function save(
   memory: ConversationMemory,
   messages: StoredMessage[],
   lastMessageAt: Date,
+  records?: ConversationRecords,
 ) {
   if (!recorder) return;
   try {
-    recorder.save(await toStoredConversation(session, employee, memory, lastMessageAt), messages);
+    recorder.save(await toStoredConversation(session, employee, memory, lastMessageAt), messages, records);
   } catch (error) {
     recorder.warn('failed to prepare a conversation', error);
   }
 }
 
-/** Grava a troca entre o colaborador e o bot. Os textos chegam prontos, sem dados pessoais */
+/** Grava a troca entre o colaborador e o bot, com os registros dela. Os textos chegam prontos, sem dados pessoais */
 export async function recordExchange(exchange: {
   session: Session;
   employee: Employee;
@@ -209,7 +211,9 @@ export async function recordExchange(exchange: {
   const fromEmployee = { id: randomUUID(), author: 'employee' as const, createdAt: receivedAt };
   if (questionOmitted) messages.unshift({ ...fromEmployee, text: NOT_STORED_TEXT, layer: null, topic: null });
   else if (question?.trim()) messages.unshift({ ...fromEmployee, text: question, layer, topic });
-  await save(session, employee, memory, messages, messages.at(-1)?.createdAt ?? receivedAt);
+  // Sem banco, os registros são só descartados daqui: as listas das rotas continuam em memória
+  const records = takeRecords(session.id, messages[0]?.author === 'employee' ? fromEmployee.id : null);
+  await save(session, employee, memory, messages, messages.at(-1)?.createdAt ?? receivedAt, records);
 }
 
 /** Grava a mensagem do atendente ou o aviso do bot no fim do atendimento */

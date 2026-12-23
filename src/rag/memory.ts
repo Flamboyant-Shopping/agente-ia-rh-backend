@@ -18,12 +18,19 @@ export type Summarizer = (turns: Turn[], previousSummary?: string) => Promise<Au
 function toTurns(messages: BaseMessage[]): Turn[] {
   const turns: Turn[] = [];
   for (let i = 0; i + 1 < messages.length; i += 2) {
-    turns.push({ question: String(messages[i].content), replies: [String(messages[i + 1].content)] });
+    turns.push({
+      question: String(messages[i].content),
+      replies: [String(messages[i + 1].content)],
+      ...(messages[i].additional_kwargs.notStorable === true && { notStorable: true as const }),
+    });
   }
   return turns;
 }
 
-const toMessages = (turn: Turn): BaseMessage[] => [new HumanMessage(turn.question), new AIMessage(turn.replies.join(' '))];
+const toMessages = ({ question, replies, notStorable }: Turn): BaseMessage[] => [
+  new HumanMessage({ content: question, additional_kwargs: notStorable ? { notStorable } : {} }),
+  new AIMessage(replies.join(' ')),
+];
 
 export class ConversationMemory {
   readonly history: InMemoryChatMessageHistory;

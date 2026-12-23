@@ -18,10 +18,11 @@ import { countMessages, isLocked, recordMessage } from './employee-control.js';
 import { createGenerator, type LlmCall, type AnswerGenerator, type LlmInfo } from './generator.js';
 import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
-import { recordTurn, type SessionState, type Session } from './sessions.js';
+import { recordTurn, type SessionState, type Session, type Turn } from './sessions.js';
 import { openSession, recordExchange } from './conversation-persistence.js';
+import { recordLlmUsage } from './records.js';
 import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
-import { hasVerificationData } from '../security/verification-data.js';
+import { hasVerificationData, withoutVerificationData } from '../security/verification-data.js';
 
 const LAYERS: { name: string; run: Layer }[] = [
   { name: 'Recepção e controle', run: layer1Control },
@@ -105,10 +106,13 @@ interface Round {
 async function runLayers(
   employee: Employee,
   session: Session,
-  message: string,
+  originalMessage: string,
   messagesInLastMinute: number,
   omitName = false,
 ): Promise<Round> {
+  // Em qualquer estado, a esteira trabalha com a mensagem sem os dados de confirmação
+  const { text: message, onlyData: onlyVerificationData } = withoutVerificationData(originalMessage, employee);
+
   // Perfil bloqueado (em qualquer sessão): a camada 2 responde e nenhuma outra roda
   if (employee.cadastrado && isLocked(employee.id)) {
     session.state = 'bloqueado';
@@ -131,6 +135,8 @@ async function runLayers(
     employee,
     session,
     message,
+    originalMessage,
+    onlyVerificationData,
     text: normalizeText(message),
     omitName,
     messagesInLastMinute,
@@ -155,6 +161,7 @@ async function runLayers(
       if (rewritten) {
         context.llmCostUsd += rewritten.costUsd;
         context.llmCalls.push({ tipo: 'reescrita', custoUsd: rewritten.costUsd });
+        recordLlmUsage(session, 'rewrite', generator.model, rewritten.costUsd);
       }
       if (rewritten?.question) {
         const withRewrite = await searchItems(rewritten.question, employee);
@@ -206,13 +213,20 @@ async function runLayers(
 /** Palavras da dúvida usadas quando ela não tem tema na base */
 const WORDS_WITHOUT_TOPIC = 5;
 
-/** Tema do item mais próximo da dúvida (quando relevante) ou, sem ele, as primeiras palavras dela */
-async function topicOfQuestion(question: string, employee: Employee): Promise<string> {
+/**
+ * Tema do item mais próximo da dúvida (quando relevante) ou, sem ele, as primeiras palavras dela, sem os dados de
+ * confirmação. As palavras só podem ser gravadas se a dúvida original também puder.
+ */
+async function topicOfQuestion(original: string, employee: Employee): Promise<{ topic: string; storable: boolean }> {
+  const question = withoutVerificationData(original, employee).text;
   const [top] = await searchItems(question, employee);
-  if (passesGenerated(top, retriever.thresholds)) return top.item.tema;
+  if (passesGenerated(top, retriever.thresholds)) return { topic: top.item.tema, storable: true };
   const words = question.replace(/[?!.]+$/, '').trim().split(/\s+/);
   const start = words.slice(0, WORDS_WITHOUT_TOPIC).join(' ');
-  return `"${words.length > WORDS_WITHOUT_TOPIC ? `${start}...` : start}"`;
+  return {
+    topic: `"${words.length > WORDS_WITHOUT_TOPIC ? `${start}...` : start}"`,
+    storable: toStorablePendingQuestion(original, employee) !== undefined,
+  };
 }
 
 /** Guarda o tema da última resposta resolvida, para a próxima mensagem poder continuar nele */
@@ -277,17 +291,19 @@ export async function processMessage(input: {
 
   // As outras dúvidas guardadas só são lembradas, no mesmo balão
   if (pendingQuestion && otherPendingQuestions.length > 0) {
-    const topics = [...new Set(await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(other, employee))))];
-    const reminder = messages.otherQuestions(topics);
+    const others = await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(other, employee)));
+    const reminder = messages.otherQuestions([...new Set(others.map(({ topic }) => topic))]);
     replies[replies.length - 1] += ` ${reminder}`;
     // Sem tema na base, o lembrete cita as palavras do colaborador
-    const storableReminder = toStorablePendingQuestion(reminder, employee);
+    const storableReminder = others.every(({ storable }) => storable) && toStorablePendingQuestion(reminder, employee);
     if (storableReminder && storableReplies.length > 0) storableReplies[storableReplies.length - 1] += ` ${storableReminder}`;
   }
 
-  // Mensagens da identificação podem ter CPF e nascimento: não entram no histórico (que vai para o Claude)
+  // Mensagens da identificação não entram no histórico, que é usado na busca e na pergunta reescrita.
+  // As outras entram sem os dados de confirmação, mas é o texto original que decide a gravação e o log
   const isVerification = wasVerification || awaitingVerification;
-  const question = isVerification ? OMITTED_MESSAGE : input.mensagem;
+  const received = withoutVerificationData(input.mensagem, employee);
+  const question = isVerification || received.onlyData ? OMITTED_MESSAGE : received.text;
   const storableQuestion = isVerification ? undefined : toStorableText(input.mensagem, employee);
   recordTurn(session, {
     question,
@@ -299,12 +315,18 @@ export async function processMessage(input: {
   rememberAnswer(session, round.layer, result);
 
   // Memória da conversa: só trocas de conteúdo; a dúvida pendente entra no lugar da mensagem de confirmação
-  const contentQuestion = pendingQuestion ?? input.mensagem;
+  const originalQuestion = pendingQuestion ?? input.mensagem;
+  const contentQuestion = withoutVerificationData(originalQuestion, employee).text;
   if (isContentTurn(round.layer, result, contentQuestion)) {
-    const turn = { question: contentQuestion, replies: result.replies };
+    const turn: Turn = {
+      question: contentQuestion,
+      replies: result.replies,
+      ...(toStorableText(originalQuestion, employee) === undefined && { notStorable: true as const }),
+    };
     const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator));
     // A troca que tira as mais antigas da janela faz o Claude resumir, mesmo numa resposta da camada 6
     if (summaryCost > 0) llmCalls.push({ tipo: 'resumo', custoUsd: summaryCost });
+    recordLlmUsage(session, 'summary', generator.model, summaryCost);
     llmCostUsd += summaryCost;
   }
 

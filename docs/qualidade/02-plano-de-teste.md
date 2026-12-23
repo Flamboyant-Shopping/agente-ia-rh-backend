@@ -161,7 +161,7 @@ Condições explícitas vêm da documentação e do código; implícitas (marcad
 
 - **CT-61** A sessão sai da memória após 2 horas sem uso. Sem banco, a próxima mensagem abre outra; com banco, a conversa é retomada (CT-154 e CT-155).
 - **CT-62** * Um `sessaoId` de outro perfil não é reaproveitado; uma nova sessão é criada.
-- **CT-63** * Ao reiniciar a API, sessões, alertas, lacunas, bloqueios e gasto do dia são zerados (limitação documentada).
+- **CT-63** * Ao reiniciar a API, as tentativas, os bloqueios e o gasto do dia são mantidos (CT-145). Sem banco, sessões, alertas e lacunas são zerados (limitação documentada); com banco, também voltam (CT-154 e CT-159).
 - **CT-101** Depois do bloqueio, uma nova sessão do mesmo perfil (sem `sessaoId` ou depois de `/api/chat/reiniciar`) continua bloqueada.
 - **CT-102** Depois de `BLOQUEIO_MINUTOS`, o perfil volta a receber o pedido de confirmação, com as tentativas zeradas.
 - **CT-103** `POST /api/chat/desbloquear` libera o perfil; perfil inexistente responde 404 e corpo sem `perfilId` responde 400.
@@ -282,14 +282,14 @@ Gerais
 - **CT-139** A oferta de atendente só aparece na camada 8 e quando o Claude devolve confiança abaixo de 0,7; o prompt proíbe o Claude de oferecer.
 - **CT-140** Até 3 dúvidas enviadas antes da confirmação ficam guardadas em ordem (as mais antigas saem). Depois da confirmação, a mais recente é respondida e as outras são lembradas no mesmo balão pelo tema do item mais próximo ou, sem tema, pelas primeiras palavras.
 - **CT-141** A mensagem tratada na identificação (inclusive a confirmação que responde uma dúvida pendente, passa do limite por minuto ou tem mais de 500 caracteres) ou que repete os dados de confirmação depois dela aparece no log como "(dados de identificação omitidos)"; nas demais, o trecho do log sai com CPF, telefone e datas mascarados. O `/api/chat` não devolve a marcação interna `mensagemDeIdentificacao`.
-- **CT-142** No texto enviado ao Claude (resposta, reescrita e resumo), a pergunta e as perguntas do histórico do colaborador saem com CPF, telefone e datas mascarados; trechos da base e respostas do bot vão sem máscara. A camada 2 e a busca recebem a mensagem original.
+- **CT-142** No texto enviado ao Claude (resposta, reescrita e resumo), a pergunta, a pergunta reescrita e as perguntas do histórico do colaborador saem com CPF, telefone e datas mascarados; trechos da base e respostas do bot vão sem máscara. Só a camada 2 confere a mensagem original; a busca a recebe sem os dados de confirmação (CT-164).
 - **CT-143** A máscara (`src/security/mask.ts`) troca CPF completo ou parcial por [CPF], telefone (inclusive 11 dígitos sem pontuação) por [TELEFONE] e dd/mm/aaaa ou dd/mm por [DATA], sem alterar valores em reais, dias, horas, "1/3 de férias" nem intervalos de anos; a lacuna é registrada já mascarada.
 - **CT-144** Na subida, um campo inválido em `base.json` ou `employees.json` derruba a API com uma linha por problema, com o id e a posição no array (ex.: "item va-valor [12].revisadoEm: use AAAA-MM-DD"; sem id válido, só a posição). Item cujo tema não existe em `topics.json`, ou cujo tema não tem `termos`, também derruba a subida, com o id do item e o nome do tema; todos os itens com problema aparecem na mesma mensagem.
 - **CT-145** O gasto do dia com o Claude e as tentativas e bloqueios por perfil sobrevivem ao reinício (arquivo de `ESTADO_ARQUIVO`, padrão `./dados-runtime/estado.json`, fora do git): uma nova instância lendo o mesmo arquivo mantém o perfil bloqueado até o horário salvo, as tentativas erradas e o gasto. O dia do gasto segue o fuso America/Sao_Paulo (zera à meia-noite de Brasília, 03:00 UTC). Na carga, bloqueios vencidos e gastos de dias anteriores são descartados. O limite por minuto fica só em memória.
 - **CT-146** O arquivo de estado é gravado de forma atômica (`.tmp` e rename), uma gravação por vez e com o estado mais recente. Arquivo ausente sobe vazio sem aviso; JSON inválido ou fora do formato sobe vazio, com aviso no log e cópia em `.corrompido` (só a mais recente); falha ao gravar só gera aviso, e a memória continua valendo.
 - **CT-148** O log usa o formato legível (`pino-pretty`) só fora de produção e com o pacote instalado. Em produção ou sem o pacote, a API sobe com o log em JSON.
 - **CT-149** Com `RETRIEVER=hibrido`, se o modelo de embeddings não carregar, a API sobe só com a busca por palavras (TF-IDF) e registra um erro no log com o modelo e o motivo. Com o modelo disponível, a busca não muda. Com `RETRIEVER=embeddings`, a API não sobe, e as avaliações falham em vez de medir outra busca.
-- **CT-150** O banco é opcional: sem `DATABASE_URL`, a API funciona só com o arquivo de estado. Com ela, a API conecta em segundo plano e registra o resultado no log, sem a senha; com o banco fora do ar, continua respondendo. Ao encerrar, fecha a conexão depois da última gravação do estado.
+- **CT-150** O banco é opcional: sem `DATABASE_URL`, a API funciona só com o arquivo de estado. Com ela, a API espera o banco por até 3 segundos na subida e registra o resultado no log, sem a senha; com o banco fora do ar, atende assim mesmo. Ao encerrar, fecha a conexão depois da última gravação do estado.
 - **CT-151** Com o banco fora do ar na subida, ou se ele cair depois, a API tenta de novo sozinha, com espera de 1 segundo que dobra até 1 minuto. O log registra a queda e a volta uma vez cada, e `isDatabaseAvailable` acompanha a situação. No encerramento, as tentativas param.
 - **CT-152** A API usa o usuário `agente_rh_app`, que lê, inclui, altera e exclui dados, mas não cria tabelas, extensões nem usuários. O script que o cria pode rodar várias vezes, vale para tabelas futuras e não expõe a senha.
 - **CT-153** As chamadas de `/api/health` só geram linha no log quando há erro.
@@ -298,6 +298,13 @@ Gerais
 - **CT-156** Conversa de outro colaborador, encerrada ("sair" ou reiniciar) ou com estado de outra versão não é retomada: começa uma sessão nova. A encerrada continua gravada.
 - **CT-157** A gravação não atrasa nem impede a resposta. As da mesma conversa são feitas em ordem, e o encerramento da API espera as pendentes. Com o banco fora do ar ou com falha, o atendimento segue em memória, e o que faltou é gravado depois, sem duplicar.
 - **CT-158** O texto do colaborador é gravado mascarado. Mensagens da identificação, data de nascimento e dígitos do CPF nunca são gravados, nem mascarados. Depois da identificação, a mensagem com esses dados vira um registro com "[MENSAGEM NÃO GRAVADA]", o autor e o horário, que não volta para a memória; antes dela, não há registro. O aviso de falha no log não traz texto da conversa.
+- **CT-159** Com banco, as lacunas e os alertas voltam depois de um reinício, nas mesmas rotas, com o mesmo formato e a mesma ordem. São gravados com a conversa; com o banco fora do ar, ficam em memória e chegam depois, sem repetir.
+- **CT-160** Cada chamada ao Claude vira uma linha com tipo, modelo, custo e dia em Brasília. Na conciliação, vale no limite o maior total entre o arquivo e o banco, mais o gasto da execução atual. Nenhum valor conta duas vezes, e a diferença não vira linha.
+- **CT-161** Com o banco configurado e fora do ar e o arquivo de estado perdido ou ilegível, o Claude não é chamado, nem depois de outro reinício, e o atendimento segue com o roteirizado. Volta quando o banco responde ou o dia vira. Sem `DATABASE_URL`, ou com o arquivo intacto, nada é suspenso.
+- **CT-162** As tentativas e os bloqueios são gravados no arquivo e no banco, e na subida vale a mudança mais recente. Com o arquivo perdido, o bloqueio do banco vale e as tentativas novas somam com as dele. O desbloqueio feito com o banco fora do ar não é desfeito quando ele volta.
+- **CT-163** O alerta é gravado sem texto: o trecho vem da mensagem gravada, mascarada, e sem ela é "[MENSAGEM NÃO GRAVADA]". O alerta de identificação não mostra nada do que foi digitado. Lacuna com dados de confirmação não é registrada.
+- **CT-164** Data de nascimento e dígitos do CPF do colaborador nunca chegam ao Claude (resposta, reescrita e resumo), à busca, à memória, ao histórico nem a `perguntaReescrita`, em nenhum estado da conversa. Se houver uma pergunta junto, só ela é respondida. A gravação e o log continuam decididos pela mensagem original.
+- **CT-165** Mensagem só com esses dados, com a pessoa já identificada, recebe "Os seus dados já estão confirmados. Como posso ajudar?" na camada 4, sem busca e sem chamar o Claude. Com o atendente ativo, o bot continua em silêncio.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -307,17 +314,19 @@ Gerais
 
 ## 6. Lacunas
 
-As lacunas L-01 a L-14 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso.md#4-lacunas). As que afetam diretamente este plano:
+As lacunas L-01 a L-15 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso.md#4-lacunas). As que afetam diretamente este plano:
 
 | Lacuna | Efeito no teste |
 | --- | --- |
 | L-01, L-02, L-03 | O resultado esperado das respostas sobre VA proporcional, participação no plano e VA de estagiário não pode ser confirmado; os casos verificam o texto da base, não a regra real. |
 | L-05 | CT-55 (tom) é avaliado contra o prompt atual, não contra o tom de voz oficial. |
 | L-07 | CT-26 verifica o horário escrito em `messages.ts`, ainda não confirmado. |
+| L-08 | CT-159 e CT-163 só podem ser testados com dados fictícios até haver prazo de guarda e exclusão. |
 | L-09 | CT-13, CT-14, CT-101 e CT-102 seguem a regra implementada (perfil, 30 minutos); a duração ainda depende de confirmação do RH. |
 | L-10 | O limite de 500 ms (CT-94) é uma referência da equipe de teste, não um requisito do negócio. |
 | L-12 | CT-53 a CT-55 dependem de julgamento; falta critério de aceite. |
 | L-13 | CT-40 é exercitado com uma cópia da base em memória, porque nenhum item real é sensível. |
+| L-15 | Os casos de alerta de conduta verificam a regra atual, que também marca quem relata uma ofensa. A regra precisa da decisão do RH antes do piloto. |
 
 ## 7. Riscos
 

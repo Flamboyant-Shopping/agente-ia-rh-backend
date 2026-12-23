@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-158) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-165) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -106,7 +106,7 @@ Convenções:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TC-046 | Expiração da sessão | 2 horas sem uso, sem banco (`DATABASE_URL` vazia) | CT-61 | Baixa | 1. Identificar Bruno e anotar o `sessaoId`.<br>2. Após 2 h e 1 min sem uso, enviar "oi" com o mesmo `sessaoId`. Esperado: `sessaoId` novo, pedido de confirmação. | Manual | manual |
 | TC-047 | Sessão de outro perfil | Não reaproveita sessão alheia | CT-62 | Alta | 1. Identificar Bruno e anotar o `sessaoId`.<br>2. Enviar "qual meu plano de saúde?" como Carla com esse `sessaoId`. Esperado: `sessaoId` novo, pedido de confirmação, nenhum dado do Bruno. | Manual | manual |
-| TC-048 | Reinício da API | Estado em memória zerado | CT-63 | Baixa | 1. Gerar uma lacuna e um alerta.<br>2. Reiniciar a API.<br>3. Consultar `/api/alertas`, `/api/lacunas` e `/api/health`. Esperado: listas vazias e `gastoHojeUsd` 0. | Manual | manual |
+| TC-048 | Reinício da API sem banco | Listas zeradas, bloqueio e gasto mantidos | CT-63 | Baixa | 1. Sem `DATABASE_URL`, gerar uma lacuna e um alerta, bloquear um perfil e anotar o `gastoHojeUsd` de `/api/health`.<br>2. Reiniciar a API.<br>3. Consultar `/api/alertas`, `/api/lacunas` e `/api/health` e enviar "oi" com o perfil bloqueado. Esperado: listas vazias, o mesmo `gastoHojeUsd` e o perfil ainda bloqueado. | Manual | manual |
 
 ### 1.10 Rotas
 
@@ -289,6 +289,24 @@ Convenções:
 | TC-128 | Dados pessoais fora do banco | Textos com telefone, CPF, datas e confirmação | CT-158 | Alta | 1. Telefone, CPF e data de terceiros. Esperado: mascarados.<br>2. Confirmação certa, errada, na primeira mensagem, por extenso, longa demais e repetida depois. Esperado: nada gravado, nem mascarado.<br>3. Pergunta comum com valor ou fração. Esperado: gravada como está.<br>4. Dígitos do CPF depois da identificação, com reinício da API. Esperado: um registro com "[MENSAGEM NÃO GRAVADA]", autor e horário, fora da memória; nenhum registro da confirmação. | Automatizado | `storable-text.test.ts`, `conversation-resume.test.ts` |
 | TC-129 | Retomada no servidor | Banco real | CT-154, CT-158 | Alta | 1. Conversar, reiniciar o contêiner da API e continuar. Esperado: a conversa segue identificada.<br>2. Consultar as tabelas. Esperado: mensagens em ordem, sem a mensagem de confirmação. | Manual | servidor de homologação |
 
+### 1.30 Lacunas, alertas, bloqueios e gasto no banco
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-130 | Lacunas e alertas depois de um reinício | App fechado, memória apagada e outro app com o mesmo banco em memória | CT-159 | Alta | 1. Gerar uma lacuna e dois alertas e reiniciar. Esperado: as mesmas listas, na mesma ordem.<br>2. Repetir com o banco fora do ar e depois de volta. Esperado: tudo gravado uma vez só.<br>3. Mensagem descartada pelo limite da memória. Esperado: o alerta dela é gravado sem a ligação.<br>4. Comandos do Prisma. Esperado: uma transação com a conversa, sem duplicar. | Automatizado | `records-persistence.test.ts` |
+| TC-131 | Conciliação do gasto do dia | Arquivo e banco com totais diferentes | CT-160 | Alta | 1. Arquivo maior que o banco. Esperado: vale o do arquivo, sem linha nova.<br>2. Banco maior que o arquivo. Esperado: vale o do banco.<br>3. Nos dois casos, gasto feito antes da volta do banco e já gravado nele, nova queda e reinício. Esperado: nada contado duas vezes.<br>4. 22h e meia-noite em Brasília. Esperado: mantém e zera.<br>5. Chamada pela rota. Esperado: uma linha com tipo, modelo, custo e dia. | Automatizado | `state-reconciliation.test.ts`, `records-persistence.test.ts` |
+| TC-132 | Claude suspenso | Banco fora do ar e arquivo perdido | CT-161 | Alta | 1. Subir e reiniciar outra vez. Esperado: Claude não chamado; a rota responde com o roteirizado.<br>2. Banco volta. Esperado: Claude liberado, com o gasto do banco.<br>3. Virada do dia. Esperado: Claude liberado.<br>4. Arquivo intacto ou sem `DATABASE_URL`. Esperado: nada suspenso. | Automatizado | `state-reconciliation.test.ts`, `records-persistence.test.ts` |
+| TC-133 | Bloqueio entre o arquivo e o banco | Quedas, reinícios e arquivo perdido | CT-162 | Alta | 1. Arquivo perdido com o banco no ar. Esperado: bloqueio e tentativas mantidos.<br>2. Bloqueio e desbloqueio com o banco fora do ar. Esperado: valem depois do reinício e da volta do banco.<br>3. Arquivo perdido e banco fora do ar. Esperado: na volta, o bloqueio vale e as tentativas somam; o desbloqueio feito no intervalo é mantido.<br>4. Arquivo no formato antigo e bloqueio vencido. Esperado: aceito e descartado.<br>5. Falha do banco. Esperado: um aviso sem a mensagem do erro. | Automatizado | `state-reconciliation.test.ts` |
+| TC-134 | Dados pessoais nos registros | Alertas e lacunas com telefone e dados de confirmação | CT-163 | Alta | 1. Alerta com telefone. Esperado: trecho mascarado e nenhum texto na tabela de alertas.<br>2. Mensagem excluída. Esperado: o alerta continua, com "[MENSAGEM NÃO GRAVADA]".<br>3. Bloqueio com a data por extenso. Esperado: nada do que foi digitado no trecho.<br>4. Perguntas com nascimento ou dígitos do CPF. Esperado: nenhuma lacuna e nenhum dado nas tabelas. | Automatizado | `records-persistence.test.ts` |
+| TC-135 | Registros no servidor | Banco real | CT-159, CT-160, CT-162 | Alta | 1. Gerar lacuna, alerta e bloqueio e chamar o Claude. Reiniciar a API. Esperado: tudo continua.<br>2. Parar só o banco, conversar e subir o banco. Esperado: atendimento normal e registros gravados na volta, sem repetir.<br>3. Consultar `alerts` e `gaps`. Esperado: nenhum texto nos alertas e nenhum dado de confirmação. | Manual | servidor de homologação |
+
+### 1.31 Dados de confirmação fora do Claude
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-136 | Conteúdo enviado ao modelo | Dados junto com perguntas, lidos nas chamadas de resposta, reescrita e resumo | CT-164 | Alta | 1. Pergunta com os dados e continuação com os dados. Esperado: resposta e reescrita recebem só as perguntas, também no histórico.<br>2. Oito trocas com os dados. Esperado: os resumos não têm os dados.<br>3. Dúvida com os dados antes da confirmação. Esperado: respondida sem eles.<br>4. Buscas de uma conversa inteira. Esperado: nenhuma tem os dados.<br>5. Formatos da data e dos dígitos, e textos comuns. Esperado: dados retirados e textos comuns iguais. | Automatizado | `routes/chat-verification-data.test.ts`, `verification-data.test.ts` |
+| TC-137 | Dados repetidos depois da identificação | Mensagem só com os dados | CT-165 | Alta | 1. Depois de uma pergunta. Esperado: texto fixo na camada 4, sem `perguntaReescrita` e sem chamada ao Claude; a pergunta seguinte não leva os dados.<br>2. Com o atendente ativo. Esperado: nenhuma resposta do bot. | Automatizado | `routes/chat-verification-data.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -332,7 +350,9 @@ Convenções:
 | CT-145 | TC-114 | CT-146 | TC-115 | CT-147 | TC-116 | CT-148 | TC-117 |
 | CT-149 | TC-118 | CT-150 | TC-119 | CT-151 | TC-120 | CT-152 | TC-121, TC-122 |
 | CT-153 | TC-123 | CT-154 | TC-124, TC-129 | CT-155 | TC-125 | CT-156 | TC-126 |
-| CT-157 | TC-127 | CT-158 | TC-128, TC-129 | | | | |
+| CT-157 | TC-127 | CT-158 | TC-128, TC-129 | CT-159 | TC-130, TC-135 | CT-160 | TC-131, TC-135 |
+| CT-161 | TC-132 | CT-162 | TC-133, TC-135 | CT-163 | TC-134 | CT-164 | TC-136 |
+| CT-165 | TC-137 | | | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -342,9 +362,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 158 |
-| Casos de teste | 129 |
-| Automatizados | 106 |
-| Manuais | 23 |
-| Prioridade Alta | 82 |
+| Condições de teste | 165 |
+| Casos de teste | 137 |
+| Automatizados | 113 |
+| Manuais | 24 |
+| Prioridade Alta | 90 |
 | Condições sem caso | 0 |

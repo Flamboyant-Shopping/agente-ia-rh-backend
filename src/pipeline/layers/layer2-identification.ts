@@ -20,10 +20,14 @@ function isPendingQuestion(message: string, text: string): boolean {
 /** Dúvidas guardadas antes da confirmação; as mais antigas saem */
 const MAX_PENDING = 3;
 
-/** Guarda a dúvida no fim da fila; repetida, só passa para o fim */
-function storePendingQuestion(session: Session, message: string, text: string) {
+/**
+ * Guarda a dúvida no fim da fila; repetida, só passa para o fim. Fica como foi escrita, porque é o texto original
+ * que decide se ela pode ser gravada: os dados de confirmação saem quando a esteira a responde (pipeline.ts)
+ */
+function storePendingQuestion(session: Session, originalMessage: string) {
+  const text = normalizeText(originalMessage);
   const queue = session.pendingQuestions.filter((question) => normalizeText(question) !== text);
-  queue.push(message);
+  queue.push(originalMessage);
   session.pendingQuestions = queue.slice(-MAX_PENDING);
 }
 
@@ -35,7 +39,7 @@ function parseVerification(message: string) {
 }
 
 // Camada 2: identificação do colaborador
-export const layer2Identification: Layer = async ({ employee, session, message, text }) => {
+export const layer2Identification: Layer = async ({ employee, session, message, originalMessage, text }) => {
   if (!employee.cadastrado) {
     session.state = 'bloqueado';
     return { replies: [messages.unregistered] };
@@ -47,17 +51,17 @@ export const layer2Identification: Layer = async ({ employee, session, message, 
   // Primeira mensagem: cumprimenta e guarda a dúvida, se houver, para depois da confirmação
   if (!session.verificationRequested) {
     session.verificationRequested = true;
-    if (isPendingQuestion(message, text)) storePendingQuestion(session, message, text);
+    if (isPendingQuestion(message, text)) storePendingQuestion(session, originalMessage);
     return { replies: [messages.askVerification(employee.primeiroNome)] };
   }
 
   // Outra coisa no lugar da confirmação (ex.: a dúvida repetida): não conta tentativa
-  if (!LOOKS_LIKE_VERIFICATION.test(message)) {
-    if (isPendingQuestion(message, text)) storePendingQuestion(session, message, text);
+  if (!LOOKS_LIKE_VERIFICATION.test(originalMessage)) {
+    if (isPendingQuestion(message, text)) storePendingQuestion(session, originalMessage);
     return { replies: [messages.verificationReminder] };
   }
 
-  const parsed = parseVerification(message);
+  const parsed = parseVerification(originalMessage);
   const correct =
     parsed !== null &&
     parsed.birthDate === employee.confirmacao.nascimento &&
@@ -90,7 +94,7 @@ export const layer2Identification: Layer = async ({ employee, session, message, 
   const remaining = recordFailedAttempt(employee.id);
   if (remaining === 0) {
     session.state = 'bloqueado';
-    recordAlert(employee.id, 'identificacao', message);
+    recordAlert(session, employee, 'identificacao', originalMessage);
     return { replies: [messages.locked] };
   }
   return { replies: [messages.verificationFailed(remaining)] };

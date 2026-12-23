@@ -166,13 +166,14 @@ Perguntas que a documentação não responde. Cada uma precisa de um responsáve
 | L-05 | Qual é o tom de voz oficial do assistente? | Pessoas e Cultura |
 | L-06 | Quais são os contatos de cada área para o transbordo e para as orientações? | Pessoas e Cultura |
 | L-07 | O horário de atendimento humano é mesmo de segunda a sexta, das 8h às 18h? Há plantão ou feriados? | DP |
-| L-08 | Por quanto tempo as conversas, alertas e lacunas devem ser guardados em produção (LGPD)? | Jurídico, TI |
+| L-08 | Por quanto tempo as conversas, alertas e lacunas devem ser guardados em produção (LGPD)? Até a resposta e a exclusão por prazo, as lacunas só podem ser gravadas com dados fictícios. | RH, Jurídico, TI |
 | L-09 | O bloqueio passou a valer por perfil (telefone) por 30 minutos, configurável. Falta o RH confirmar a duração e quem libera no produto. | RH, Segurança da Informação |
 | L-10 | Qual é o tempo de resposta aceitável para o colaborador no WhatsApp? | Pessoas e Cultura, TI |
 | L-11 | Quem revisa as lacunas registradas e com que frequência a base é atualizada? | RH |
 | L-12 | Qual é o critério de aceite para a qualidade das respostas geradas (precisão mínima, amostra revisada)? | RH, TI |
 | L-13 | Quais assuntos são sensíveis e devem ir direto ao atendente (ex.: desligamento, assédio, saúde)? | RH, Jurídico |
 | L-14 | Os alertas de conduta e burla devem ser notificados a alguém em tempo real? | RH, Segurança da Informação |
+| L-15 | **Pendência antes do piloto.** Quem relata uma ofensa ("meu chefe me chamou de burro") recebe a resposta de conduta e gera um alerta contra si, porque o filtro da camada 5 procura só a palavra. Como tratar esses relatos, e para quem encaminhar? O filtro não muda até a decisão. | RH |
 
 ## 5. Riscos de produto
 
@@ -190,6 +191,6 @@ Probabilidade (P) e impacto (I) em Alta, Média ou Baixa.
 | R-08 | Mudança na política da Meta para o WhatsApp Business (preço por mensagem, regras para bots de IA) | Média | Alta | Uma mensagem por resposta; acompanhar a política antes da produção |
 | R-09 | Busca lexical não reconhece paráfrases e manda perguntas válidas para a camada 8 | Alta | Média | Boas `variacoes`; embeddings em produção |
 | R-10 | Excesso de transbordos sobrecarrega o DP | Média | Média | Condução, fora de escopo e dado pessoal não contam para o transbordo automático |
-| R-11 | Perda de sessões, alertas e lacunas ao reiniciar a API | Alta | Baixa (demonstração) | Aceito na demonstração; persistência em produção |
+| R-11 | Perda de sessões, alertas e lacunas ao reiniciar a API | Baixa | Baixa (demonstração) | Tratado com o banco (CT-154 e CT-159). Sem banco, aceito na demonstração |
 | R-12 | Tom inadequado ou cumprimento repetido nas respostas geradas | Média | Baixa | Regras no prompt; revisão manual |
 | R-13 | Pergunta de dado pessoal respondida com item de benefício (ex.: "Qual é o valor do meu salário?" recebendo o valor do vale). Ocorreu no teste manual de 22/10/2026 com o híbrido | Baixa | Alta | **Tratado** no commit "Correções do teste manual: dado pessoal antes da camada 6 e regras do prompt": regra explícita de dado pessoal antes das camadas 6 e 7, sem exceção por similaridade, e trava de tema na camada 6 |

@@ -66,7 +66,7 @@ Situação atualizada no commit "Bloqueio por perfil e correções da revisão d
 
 ## 5. Próximos passos
 
-1. Levar as Lacunas L-01 a L-14 ao RH e à TI com responsável e prazo.
+1. Levar as Lacunas L-01 a L-15 ao RH e à TI com responsável e prazo. A L-15 (quem relata uma ofensa gera um alerta contra si) precisa de decisão antes do piloto.
 2. Confirmar com o RH a duração do bloqueio e quem libera no produto (L-09).
 3. Executar os casos manuais nos modos roteirizado e Claude antes da próxima demonstração e registrar os resultados.
 4. Atualizar este conjunto de documentos sempre que a base, a esteira ou as rotas mudarem.

@@ -1,4 +1,4 @@
-import type { Employee } from '../domain/types.js';
+import type { Employee, RegisteredEmployee } from '../domain/types.js';
 
 // Reconhece os dados da confirmação de identidade (data de nascimento e dígitos do CPF) no texto do colaborador
 
@@ -39,6 +39,88 @@ function hasOwnData(text: string, employee: Employee): boolean {
 export function hasVerificationData(text: string, employee: Employee): boolean {
   const simple = simplify(text);
   return VERIFICATION_FORMAT.test(simple) || MENTIONS_BIRTH.test(simple) || hasOwnData(simple, employee);
+}
+
+// Retirada dos dados do texto que segue para a esteira. Aqui o texto mantém os acentos, por isso as variações.
+
+/** Marca o lugar de cada dado retirado (caractere de uso privado, que ninguém digita) */
+const REMOVED = '\uE000';
+const SEPARATOR = String.raw`(?:\s*(?:[/.-]|de)\s*|\s+)`;
+
+/** Data e 3 dígitos em seguida, mesmo que não sejam os certos: é uma confirmação digitada com erro */
+const VERIFICATION_PAIR = new RegExp(
+  String.raw`(?<!\d)(?:0[1-9]|[12]\d|3[01])[/.-]?(?:0[1-9]|1[0-2])[/.-]?\d{4}[\s,;.:-]+\d{3}(?!\d|[,.]\d|\s*(?:reais|dias|horas))`,
+  'gu',
+);
+
+/** Palavras que só apresentam o dado: "meus dados são", "nasci em", "os 3 primeiros dígitos do meu CPF são" */
+const LABEL = [
+  String.raw`(?:3|tr[êe]s)\s+(?:primeiros\s+)?(?:d[íi]gitos|n[úu]meros)`,
+  String.raw`fa[çc]o\s+anos`,
+  'os?|as?|e|eu|meus?|minhas?|d[eoa]s?|n[oa]|em|dia|com|que|é|eh|s[ãa]o|foi|est[áa]|est[ãa]o',
+  'nasci|nascid[oa]|nascimento|data|anivers[áa]rio|dados|cpf|d[íi]gitos?|n[úu]meros?|primeir[oa]s?|come[çc]am?',
+  'confirma[çc][ãa]o|identifica[çc][ãa]o|seguem?|aqui',
+].join('|');
+/** Palavras que podem sobrar numa mensagem só com os dados */
+const FILLER = String.raw`bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|por\s+favor|de\s+novo|oi+|ol[áa]|opa|ok|certo|sim|isso|mesmo|obrigad[oa]|novamente|confirm\p{L}*`;
+
+const LABELS_BEFORE_DATA = new RegExp(String.raw`(?<![\p{L}\d])(?:(?:${LABEL})[\s:=-]+)+(?=${REMOVED})`, 'giu');
+const WORDS_WITHOUT_QUESTION = new RegExp(String.raw`(?<![\p{L}\d])(?:${FILLER}|${LABEL})(?![\p{L}\d])`, 'giu');
+const REMOVED_AND_PUNCTUATION = new RegExp(String.raw`[\s,;:=-]*(?:${REMOVED}[\s,;:.=-]*)+`, 'gu');
+
+/** Formatos dos dados desta pessoa, dos mais completos para os menores */
+function ownDataPatterns({ confirmacao }: RegisteredEmployee, mentionsCpf: boolean): RegExp[] {
+  const { nascimento, digitosCpf } = confirmacao;
+  const [dayText, monthText, year] = nascimento.split('/');
+  const day = `0?${Number(dayText)}`;
+  const month = `0?${Number(monthText)}`;
+  const monthName = String.raw`${MONTHS[Number(monthText) - 1].slice(0, 3)}\p{L}*`;
+  return [
+    // 12/03/1990, 12-3-90, 12031990, 12 de março de 1990, com ou sem os dígitos do CPF colados
+    String.raw`(?<!\d)${day}${SEPARATOR}?(?:${month}|${monthName})${SEPARATOR}?(?:${year}|${year.slice(-2)})(?:${digitosCpf}(?:\d{8})?)?(?!\d)`,
+    // 1990-03-12
+    String.raw`(?<!\d)${year}${SEPARATOR}?${month}${SEPARATOR}?${day}(?!\d)`,
+    // 12 de março, com qualquer ano
+    String.raw`(?<!\d)${day}${SEPARATOR}?${monthName}(?:${SEPARATOR}?(?:19|20)\d{2}(?!\d))?`,
+    // 12/03, sem outro ano depois
+    String.raw`(?<![\d/.-])${day}(?:\s*/\s*|[.-])${month}(?![/.-]?\d)`,
+    // "nasci em 1990"
+    String.raw`(?<=nasci\p{L}*[^.!?\n]{0,20})(?<!\d)${year}(?!\d)`,
+    // CPF completo, com ou sem pontuação
+    String.raw`(?<!\d)(?<!\d[.,])${digitosCpf}[.\s]?\d{3}[.\s]?\d{3}[\s-]?\d{2}(?!\d)`,
+    // Os 3 dígitos, com o resto do número. Dentro de um valor maior ("1.123,00") não são os dígitos do CPF
+    String.raw`(?:R\$\s*)?(?<!\d)(?<!\d[.,])${digitosCpf}${mentionsCpf ? String.raw`\d{0,8}` : ''}(?:[.,]\d+)*(?!\d)`,
+    // 1 2 3, 1-2-3
+    String.raw`(?<!\d)${digitosCpf.split('').join(String.raw`[\s.-]`)}(?![\s.-]?\d)`,
+  ].map((pattern) => new RegExp(pattern, 'giu'));
+}
+
+export interface TextWithoutVerificationData {
+  /** Vazio quando a mensagem só tinha os dados */
+  text: string;
+  onlyData: boolean;
+}
+
+/**
+ * Retira do texto a data de nascimento e os dígitos do CPF da pessoa, com as palavras que os apresentam.
+ * É esta versão que vai para a busca, a memória, o histórico e o Claude. Sem dados, o texto volta como estava.
+ */
+export function withoutVerificationData(text: string, employee: Employee): TextWithoutVerificationData {
+  if (!employee.cadastrado) return { text, onlyData: false };
+  // Uma letra por caractere acentuado, como nos padrões
+  const composed = text.normalize('NFC').replaceAll(REMOVED, ' ');
+  const patterns = [VERIFICATION_PAIR, ...ownDataPatterns(employee, MENTIONS_CPF.test(simplify(text)))];
+  const marked = patterns.reduce((current, pattern) => current.replace(pattern, REMOVED), composed);
+  if (!marked.includes(REMOVED)) return { text, onlyData: false };
+
+  const rest = marked
+    .replace(LABELS_BEFORE_DATA, '')
+    .replace(REMOVED_AND_PUNCTUATION, ' ')
+    .replace(/\(\s*\)/g, '')
+    .replace(/^[\s,;:.!?)-]+/, '')
+    .trim();
+  const onlyData = !/[\p{L}\d]/u.test(rest.replace(WORDS_WITHOUT_QUESTION, ''));
+  return { text: onlyData ? '' : rest, onlyData };
 }
 
 /** Regra mais rígida, para o que foi escrito enquanto o bot esperava a confirmação: na dúvida, não grava */

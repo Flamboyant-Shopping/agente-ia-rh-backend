@@ -8,10 +8,10 @@ API da página de demonstração de um agente de IA de RH que atende colaborador
 
 - roda na sua máquina com Node.js (Fastify + TypeScript);
 - usa só **dados fictícios** (perfis, telefones, datas de nascimento e CPFs inventados, marcados com `"ficticio": true`);
-- não depende de banco de dados: a base de conhecimento fica em arquivos JSON no repositório, e sessões, alertas e lacunas ficam em memória. O PostgreSQL do servidor está preparado, mas nenhuma funcionalidade o usa ainda (veja "Banco de dados");
+- não depende de banco de dados: a base de conhecimento fica em arquivos JSON no repositório, e sessões, alertas e lacunas ficam em memória. No servidor, um PostgreSQL guarda uma cópia, que volta depois de um reinício (veja "Banco de dados");
 - funciona sem IA (respostas roteirizadas) e, opcionalmente, com o Claude na camada 7.
 
-**Não é** um sistema de produção: não se conecta ao WhatsApp, não consulta o cadastro real de colaboradores, não guarda histórico e não tem autenticação.
+**Não é** um sistema de produção: não se conecta ao WhatsApp, não consulta o cadastro real de colaboradores e não tem autenticação.
 
 ## Pré-requisitos
 
@@ -102,19 +102,25 @@ O `docker-compose.yml` sobe o sistema inteiro no servidor (banco, migrations, AP
 
 ## Banco de dados
 
-PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, para elas continuarem depois de um reinício da API. Sem `DATABASE_URL`, ou com o banco fora do ar, o atendimento funciona só com a memória e o arquivo de estado.
+PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, as lacunas, os alertas, os bloqueios e o gasto com o Claude, para continuarem depois de um reinício da API. Sem `DATABASE_URL`, ou com o banco fora do ar, o atendimento funciona só com a memória e o arquivo de estado.
 
 | Tabela | Conteúdo |
 | --- | --- |
 | `conversations` | Uma linha por sessão (o `id` é o `sessaoId`): colaborador, canal, situação (`bot`, `human_agent` ou `closed`), estado em JSON com versão, resumo da memória, criação e última mensagem |
 | `messages` | Conversa, autor (`employee`, `bot` ou `human_agent`), texto, camada, tema e horário |
+| `gaps` | Lacunas: colaborador, conversa, pergunta mascarada e horário |
+| `alerts` | Alertas: colaborador, tipo (`verification`, `misconduct` ou `bypass`), conversa, mensagem e horário. Sem texto: o trecho vem de `messages` |
+| `identification_attempts` | Uma linha por colaborador: tentativas erradas, bloqueado até e última mudança |
+| `llm_usage` | Uma linha por chamada ao Claude: tipo (`rewrite`, `summary` ou `answer`), modelo, custo, dia em Brasília e horário |
 
 - **Gravação:** a sessão em memória continua valendo. Depois de cada resposta, uma cópia vai para o banco em segundo plano, em ordem e sem atrasar a resposta. O que não foi gravado fica em memória e vai quando o banco voltar. Ao encerrar, a API espera as gravações pendentes.
 - **Retomada:** quando o `sessaoId` não está em memória, a API busca a conversa no banco por até 3 segundos. Ela só volta se estiver aberta e for do mesmo colaborador; senão, começa uma sessão nova. Com a última mensagem há 30 minutos ou mais (`VERIFICATION_TTL_MINUTES`), os dados são confirmados de novo.
 - **Encerramento:** "sair" e `/chat/reiniciar` marcam a conversa como `closed`, sem apagar.
-- **Dados pessoais:** o texto do colaborador e o do atendente são gravados mascarados. Mensagens da identificação, e qualquer texto com a data de nascimento ou os dígitos do CPF da pessoa, nunca são gravados (`src/security/storable-text.ts`). Depois da identificação, a mensagem do colaborador com esses dados vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário; antes dela, não há registro. Ainda não há exclusão das mensagens antigas: o prazo depende do RH e do jurídico.
+- **Dados pessoais:** o texto do colaborador e o do atendente são gravados mascarados. Mensagens da identificação, e qualquer texto com a data de nascimento ou os dígitos do CPF da pessoa, nunca são gravados (`src/security/storable-text.ts`). Depois da identificação, a mensagem do colaborador com esses dados vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário; antes dela, não há registro. Ainda não há exclusão dos registros antigos: o prazo depende do RH e do jurídico. Até lá, só dados fictícios.
+- **Bloqueios e gasto do dia:** a memória decide, e o `estado.json` continua sendo gravado. No primeiro contato com o banco, vale a mudança mais recente de cada bloqueio e o maior total do gasto entre o arquivo e o banco. Se o arquivo tiver um total maior, a diferença conta no limite do dia, mas não vira linha em `llm_usage`.
+- **Claude suspenso:** se a API subir com o banco fora do ar e o `estado.json` perdido ou ilegível, o gasto do dia é desconhecido. O atendimento segue com as respostas aprovadas e roteirizadas, e o Claude volta quando o banco responder ou o dia virar.
 
-- **Reconexão:** a API conecta em segundo plano, sem atrasar a subida. Se falhar, tenta de novo depois de 1 segundo e dobra a espera até 1 minuto. Com o banco no ar, verifica a cada 30 segundos. O log registra só as mudanças, sem a senha: `connection ok`, `connection failed` e `connection restored`.
+- **Reconexão:** ao subir, a API espera o banco por até 3 segundos e depois atende de qualquer forma. Se a conexão falhar, tenta de novo depois de 1 segundo e dobra a espera até 1 minuto. Com o banco no ar, verifica a cada 30 segundos. O log registra só as mudanças, sem a senha: `connection ok`, `connection failed` e `connection restored`.
 - **Usuários:** `agente_rh` é administrador e fica só para as migrations. A API usa `agente_rh_app`, que lê, inclui, altera e exclui dados, mas não cria nem apaga tabelas, extensões ou usuários. O `prisma/app-user.mjs` cria esse usuário e as permissões, depois das migrations.
 - **`src/database/`:** único lugar que acessa o banco. `isDatabaseAvailable()` informa se ele está disponível. O gravador das conversas fica em `conversation-recorder.ts`, e a ligação com a sessão, em `src/pipeline/conversation-persistence.ts`. Os testes usam um cliente falso e tabelas em memória.
 - **`prisma/schema.prisma`:** modelos. O cliente gerado é todo em JavaScript (`engineType = "client"`, com o `@prisma/adapter-pg`), por isso a imagem da API não tem o CLI, o motor nativo nem o openssl.
@@ -150,7 +156,7 @@ Cada mensagem passa pelas camadas em ordem. A primeira que resolver responde e a
 | 1. Recepção e controle | Recusa mensagem vazia, com mais de 500 caracteres ou acima de `LIMITE_POR_MINUTO` (padrão 20) por minuto. O limite vale para o perfil, em qualquer sessão, e só conta mensagens da esteira do bot. Com o atendente ativo, a camada 1 não responde | `src/pipeline/layers/layer1-control.ts` |
 | 2. Identificação | Bloqueia número não cadastrado; pede data de nascimento e 3 primeiros dígitos do CPF. Mensagem sem cara de confirmação (sem data nem 3 dígitos) não conta tentativa: vira dúvida pendente e o bot pede os dados de novo. Ficam até 3 dúvidas pendentes, em ordem; depois da confirmação, a mais recente é respondida e as outras são lembradas no mesmo balão ("Você também perguntou sobre…"). As confirmações erradas se acumulam **por perfil** (no produto, por telefone): na 3ª, o perfil fica bloqueado por `BLOQUEIO_MINUTOS` em todas as sessões; abrir sessão nova ou reiniciar a conversa não libera. O registro fica em `src/pipeline/employee-control.ts` | `src/pipeline/layers/layer2-identification.ts` |
 | 3. Atendimento humano ativo | Com atendente na conversa, só encaminha; "encerrar atendimento" volta ao bot. Ofensa, assédio e burla geram alerta ao RH (`alerta: true`), mas a mensagem segue para o atendente | `src/pipeline/layers/layer3-human-agent.ts` |
-| 4. Comandos e mensagens padrão | Saudação, agradecimento, frases de condução ("tenho outra dúvida", "ok"), pedido de atendente (transbordo), "sair" e pedido de dado pessoal (salário, holerite, saldo de férias, banco de horas, descontos do mês), que recebe a orientação de consultar o portal do RM ou o DP. Se a base tem resposta aprovada para a pergunta, ela vence o dado pessoal | `src/pipeline/layers/layer4-commands.ts` |
+| 4. Comandos e mensagens padrão | Saudação, agradecimento, frases de condução ("tenho outra dúvida", "ok"), pedido de atendente (transbordo), "sair" e pedido de dado pessoal (salário, holerite, saldo de férias, banco de horas, descontos do mês), que recebe a orientação de consultar o portal do RM ou o DP. Se a base tem resposta aprovada para a pergunta, ela vence o dado pessoal. Mensagem só com a data de nascimento e os dígitos do CPF, já com a identificação feita, recebe um texto fixo; junto com uma pergunta, esses dados são retirados antes da busca e do Claude | `src/pipeline/layers/layer4-commands.ts` |
 | 5. Filtro de segurança | Ofensas e assédio (alerta de conduta), tentativas de burla (alerta de burla) e assuntos fora de escopo (esportes, entretenimento, notícias, clima, política, receitas), que recebem recusa educada sem lacuna. Listas em `src/pipeline/safety-lists.ts` | `src/pipeline/layers/layer5-safety.ts` |
 | 6. Respostas aprovadas | Busca a resposta aprovada mais parecida entre os itens liberados para o perfil. Item sensível faz transbordo. Pergunta com dados do próprio colaborador (datas, números, "eu entrei") ou que continua a conversa passa para a camada 7, para a regra ser aplicada ao caso | `src/pipeline/layers/layer6-approved.ts` |
 | 7. Resposta gerada | Claude (ou roteirizado) a partir dos itens mais próximos. Entende continuações ("como falei", "nesse caso") pela pergunta e pelo tema anteriores. Sem item relevante, não chama o Claude. Confiança abaixo de 0.5 ou resposta sem trecho da base seguem para a 8. Condução, fora de escopo e dado pessoal reconhecidos pelo Claude recebem o texto fixo | `src/pipeline/layers/layer7-generated.ts` |
@@ -301,7 +307,7 @@ Todos os arquivos são validados ao subir; se algo estiver fora do formato, a AP
 ## Limitações conhecidas
 
 - **Similaridade lexical (padrão):** a busca TF-IDF compara palavras. Sinônimos e paráfrases sem palavras em comum não são reconhecidos; em produção, isso seria feito com embeddings semânticos. Por isso, boas `variacoes` na base fazem diferença.
-- **Sessões em memória:** sessões, alertas, lacunas e o gasto do dia somem ao reiniciar a API. As sessões também expiram após 2 horas sem uso.
+- **Sessões em memória:** sem banco, sessões, alertas e lacunas somem ao reiniciar a API; os bloqueios e o gasto do dia voltam do `estado.json`. As sessões também saem da memória após 2 horas sem uso.
 - **Identificação simulada:** a confirmação compara com os dados fictícios de `employees.json`. Não há consulta ao cadastro real nem verificação do número de telefone.
 - **Atendimento humano simulado:** o transbordo só muda o estado da sessão; nenhuma pessoa recebe a mensagem.
-- **Um único processo:** o bloqueio por perfil, os limites por minuto e o orçamento diário valem por processo e somem ao reiniciar a API.
+- **Um único processo:** o bloqueio por perfil, os limites por minuto e o orçamento diário valem por processo: não rode duas instâncias. Só os limites por minuto somem ao reiniciar a API.

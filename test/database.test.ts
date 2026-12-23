@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp, STARTUP_WAIT_MS } from '../src/app.js';
 import {
   CHECK_INTERVAL_MS,
   DatabaseConnection,
@@ -15,6 +15,7 @@ import { clearEmployeeControl, recordFailedAttempt } from '../src/pipeline/emplo
 import type { StateStorage } from '../src/storage/storage.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
+import { MemoryRecordsRepository } from './helpers/memory-records.js';
 
 // Conexão com o banco, sempre com cliente falso: nenhum teste acessa um PostgreSQL de verdade
 
@@ -31,6 +32,7 @@ function fakeClient() {
     $queryRaw: vi.fn<DatabaseClient['$queryRaw']>(async () => [{ ok: 1 }]),
     $disconnect: vi.fn<DatabaseClient['$disconnect']>(async () => {}),
     conversations: new MemoryConversationRepository(),
+    records: new MemoryRecordsRepository(),
   };
 }
 
@@ -187,22 +189,24 @@ describe('API com banco', () => {
     await app.close();
   });
 
-  it('sobe e responde sem esperar um banco que não responde', async () => {
+  it('com um banco que não responde, espera no máximo 3 segundos e atende', async () => {
     const client = fakeClient();
     let failQuery = () => {};
     client.$queryRaw.mockImplementation(
       () => new Promise((_resolve, reject) => (failQuery = () => reject(new Error('fora do ar')))),
     );
+    const startedAt = performance.now();
     const app = await buildApp({
       logger: false,
       armazenamento: new MemoryStateStorage(),
       database: { url: URL_WITH_PASSWORD, createClient: async () => client },
     });
+    expect(performance.now() - startedAt).toBeLessThan(STARTUP_WAIT_MS + 2_000);
     expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
     failQuery();
     await app.close();
     expect(client.$disconnect).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 
   it('ao encerrar, fecha a conexão só depois da última gravação do estado', async () => {
     const events: string[] = [];
@@ -212,9 +216,10 @@ describe('API com banco', () => {
     });
     const storage: StateStorage = {
       load: async () => ({ perfis: {} }),
-      save: async () => {
+      // A conciliação da subida também grava o estado: aqui só interessa a gravação com a tentativa
+      save: async ({ perfis }) => {
         await new Promise((resolve) => setTimeout(resolve, 20));
-        events.push('saved');
+        if (perfis.bruno) events.push('saved');
       },
     };
     const app = await buildApp({

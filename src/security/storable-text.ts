@@ -4,6 +4,9 @@ import { hasVerificationData, mayBeVerification } from './verification-data.js';
 
 // Texto que pode ir para o banco
 
+/** Fica no lugar da mensagem com dados de confirmação. Só na tabela de mensagens e nos alertas: nunca vai para o estado nem para a memória */
+export const NOT_STORED_TEXT = '[MENSAGEM NÃO GRAVADA]';
+
 /** Tira o que o PostgreSQL recusa (caractere nulo e metades soltas de emoji): uma mensagem assim travaria as gravações */
 export function cleanText(text: string): string {
   return text.replaceAll('\u0000', '').replace(/\p{Surrogate}/gu, '\uFFFD');
