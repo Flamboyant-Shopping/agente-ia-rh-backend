@@ -1,6 +1,6 @@
 # Avaliação da busca · híbrida
 
-Gerado por `npm run avaliar:busca` (RETRIEVER=hibrido) em 2026-12-08, sobre `test/evaluation/perguntas.json`.
+Gerado por `npm run avaliar:busca` (RETRIEVER=hibrido) em 2026-12-22, sobre `test/evaluation/perguntas.json`.
 A busca é a híbrida (TF-IDF + embeddings `Xenova/multilingual-e5-small` por Reciprocal Rank Fusion), comparada com os dois modos, com o filtro de perfil, como no pipeline. Sem Claude.
 
 Perguntas: 94 (75 com resposta na base, 19 sem resposta). Fora desta avaliação: 11 de dado pessoal, condução ou lista de benefícios, que a esteira resolve sem a busca (ver avaliar:ponta-a-ponta).

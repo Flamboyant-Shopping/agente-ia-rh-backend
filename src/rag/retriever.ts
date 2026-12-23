@@ -1,18 +1,18 @@
 import type { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import type { Document } from '@langchain/core/documents';
 import type { Embeddings } from '@langchain/core/embeddings';
-import { itens as todosItens } from '../data/loader.js';
-import { itensParaPerfil } from '../domain/audience-filter.js';
-import type { ItemBase, Perfil } from '../domain/types.js';
+import { knowledgeItems as allItems } from '../data/loader.js';
+import { itemsForEmployee } from '../domain/audience-filter.js';
+import type { KnowledgeItem, Employee } from '../domain/types.js';
 import { env } from '../env.js';
-import { dentroDaMargem, ranquear } from '../pipeline/search.js';
+import { withinMargin, rank } from '../pipeline/search.js';
 import { createEmbeddings } from './embeddings.js';
 import { createSearchIndex, type ItemMetadata } from './search-index.js';
 
 export type RetrieverName = 'tfidf' | 'embeddings' | 'hibrido';
 
 export interface SearchResult {
-  item: ItemBase;
+  item: KnowledgeItem;
   score: number;
   /** Só no híbrido: o item pode sair como resposta aprovada (camada 6) */
   approved?: boolean;
@@ -33,7 +33,7 @@ export interface Retriever {
   readonly name: RetrieverName;
   readonly thresholds: Thresholds;
   /** Itens liberados para o perfil, do mais para o menos parecido; o filtro de perfil vem antes da busca */
-  search(question: string, employee: Perfil, k: number): Promise<SearchResult[]>;
+  search(question: string, employee: Employee, k: number): Promise<SearchResult[]>;
 }
 
 /** Busca lexical (TF-IDF com cosseno, ver pipeline/search.ts) */
@@ -42,33 +42,33 @@ export class TfidfRetriever implements Retriever {
 
   constructor(
     readonly thresholds: Thresholds = { approved: env.LIMIAR_APROVADA, generated: env.LIMIAR_GERADA },
-    private readonly items: ItemBase[] = todosItens,
+    private readonly items: KnowledgeItem[] = allItems,
   ) {}
 
-  async search(question: string, employee: Perfil, k: number): Promise<SearchResult[]> {
-    return ranquear(question, itensParaPerfil(employee, this.items))
+  async search(question: string, employee: Employee, k: number): Promise<SearchResult[]> {
+    return rank(question, itemsForEmployee(employee, this.items))
       .slice(0, k)
-      .map(({ item, similaridade }) => ({ item, score: similaridade }));
+      .map(({ item, similarity }) => ({ item, score: similarity }));
   }
 }
 
 /** Busca semântica por embeddings num MemoryVectorStore do LangChain */
 export class EmbeddingsRetriever implements Retriever {
   readonly name = 'embeddings';
-  private readonly byId: Map<string, ItemBase>;
+  private readonly byId: Map<string, KnowledgeItem>;
 
   constructor(
     private readonly store: MemoryVectorStore,
     private readonly embeddings: Embeddings,
     readonly thresholds: Thresholds = { approved: env.LIMIAR_APROVADA_EMB, generated: env.LIMIAR_GERADA_EMB },
-    private readonly items: ItemBase[] = todosItens,
+    private readonly items: KnowledgeItem[] = allItems,
   ) {
     this.byId = new Map(items.map((item) => [item.id, item]));
   }
 
-  async search(question: string, employee: Perfil, k: number): Promise<SearchResult[]> {
+  async search(question: string, employee: Employee, k: number): Promise<SearchResult[]> {
     // O filtro de perfil roda dentro do store, antes do cálculo de similaridade
-    const allowedIds = new Set(itensParaPerfil(employee, this.items).map((item) => item.id));
+    const allowedIds = new Set(itemsForEmployee(employee, this.items).map((item) => item.id));
     if (allowedIds.size === 0) return [];
     const filter = (document: Document) => allowedIds.has((document.metadata as ItemMetadata).itemId);
 
@@ -116,14 +116,14 @@ export class HybridRetriever implements Retriever {
     readonly thresholds: Thresholds = { approved: 1, generated: 0 },
   ) {}
 
-  async search(question: string, employee: Perfil, k: number): Promise<SearchResult[]> {
+  async search(question: string, employee: Employee, k: number): Promise<SearchResult[]> {
     const [lexical, semantic] = await Promise.all([
       this.tfidf.search(question, employee, Number.MAX_SAFE_INTEGER),
       this.embeddings.search(question, employee, Number.MAX_SAFE_INTEGER),
     ]);
     if (lexical.length === 0 && semantic.length === 0) return [];
 
-    const fusion = new Map<string, { item: ItemBase; rrf: number }>();
+    const fusion = new Map<string, { item: KnowledgeItem; rrf: number }>();
     for (const ranking of [lexical, semantic]) {
       ranking.forEach(({ item }, position) => {
         const current = fusion.get(item.id) ?? { item, rrf: 0 };
@@ -155,7 +155,7 @@ export class HybridRetriever implements Retriever {
       item,
       score: rrf / maxRrf,
       approved: agree && position === 0,
-      relevant: hasTopic && dentroDaMargem(position, rrf / maxRrf, topScore),
+      relevant: hasTopic && withinMargin(position, rrf / maxRrf, topScore),
     }));
   }
 }
@@ -166,9 +166,9 @@ export interface RetrieverLogger {
 
 async function createEmbeddingsRetriever(logger: RetrieverLogger): Promise<EmbeddingsRetriever> {
   const embeddings = createEmbeddings();
-  const index = await createSearchIndex(todosItens, embeddings);
+  const index = await createSearchIndex(allItems, embeddings);
   logger.info(
-    `[busca] Índice de embeddings (${env.EMBEDDINGS_MODELO}): ${index.documents} documentos de ${todosItens.length} itens em ${index.durationMs} ms`,
+    `[busca] Índice de embeddings (${env.EMBEDDINGS_MODELO}): ${index.documents} documentos de ${allItems.length} itens em ${index.durationMs} ms`,
   );
   return new EmbeddingsRetriever(index.store, embeddings);
 }

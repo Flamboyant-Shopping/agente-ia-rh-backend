@@ -1,135 +1,135 @@
-import { itens as todosItens, temas } from '../../data/loader.js';
-import { itensParaPerfil } from '../../domain/audience-filter.js';
-import type { ItemBase, Perfil } from '../../domain/types.js';
-import { dentroDaMargem, passaGerada, type ItemRelevante } from '../search.js';
-import type { Camada, Contexto } from '../context.js';
+import { knowledgeItems as allItems, topics } from '../../data/loader.js';
+import { itemsForEmployee } from '../../domain/audience-filter.js';
+import type { KnowledgeItem, Employee } from '../../domain/types.js';
+import { withinMargin, passesGenerated, type RankedItem } from '../search.js';
+import type { Layer, Context } from '../context.js';
 import {
-  ehAssuntoSemConteudo,
-  ehConducao,
-  ehListaBeneficios,
-  temasMencionados,
-  pareceContinuacao,
-  removerSaudacaoInicial,
-  TEMA_CONDUCAO,
-  TEMA_DADO_PESSOAL,
-  TEMA_FORA_DE_ESCOPO,
-  TEMAS_SEM_LACUNA,
+  isUncoveredSubject,
+  isConversationFlow,
+  isBenefitsList,
+  mentionedTopics,
+  looksLikeFollowUp,
+  removeLeadingGreeting,
+  CONVERSATION_FLOW_TOPIC,
+  PERSONAL_DATA_TOPIC,
+  OUT_OF_SCOPE_TOPIC,
+  INTERNAL_TOPICS,
 } from '../conversation.js';
-import { mensagens } from '../messages.js';
+import { messages } from '../messages.js';
 
 /** Abaixo disso, a resposta gerada não é usada e a pergunta vai para a camada 8 */
-export const CONFIANCA_MINIMA = 0.5;
+export const MIN_CONFIDENCE = 0.5;
 /** Abaixo disso (e acima da mínima), a resposta gerada leva a oferta de atendente */
-export const CONFIANCA_OFERTA_ATENDENTE = 0.7;
+export const HUMAN_AGENT_OFFER_CONFIDENCE = 0.7;
 
 /** Itens da base que vão para o gerador; vazio quando nenhum é relevante */
-async function escolherCandidatos({ ranking, limiares, principal, sessao, texto }: Contexto): Promise<ItemRelevante[]> {
+async function pickCandidates({ ranking, thresholds, mainItem, session, text }: Context): Promise<RankedItem[]> {
   // Itens sensíveis nunca entram numa resposta gerada
   // Os 3 primeiros relevantes e os seguintes quase empatados com o 1º (MARGEM_TRECHOS, até MAX_TRECHOS)
-  const candidatos = (await ranking())
-    .filter((resultado) => !resultado.item.sensivel && passaGerada(resultado, limiares))
-    .filter((resultado, posicao, lista) => dentroDaMargem(posicao, resultado.similaridade, lista[0].similaridade));
-  if (principal) {
+  const candidates = (await ranking())
+    .filter((result) => !result.item.sensivel && passesGenerated(result, thresholds))
+    .filter((result, position, list) => withinMargin(position, result.similarity, list[0].similarity));
+  if (mainItem) {
     // O item achado pela camada 6 vai na frente, para a resposta ser aplicada ao caso da pessoa
-    const indice = candidatos.findIndex(({ item }) => item.id === principal.id);
-    if (indice > 0) candidatos.unshift(...candidatos.splice(indice, 1));
+    const index = candidates.findIndex(({ item }) => item.id === mainItem.id);
+    if (index > 0) candidates.unshift(...candidates.splice(index, 1));
   }
-  if (candidatos.length > 0) return cobrirTemasCitados(candidatos, await ranking(), texto);
+  if (candidates.length > 0) return coverMentionedTopics(candidates, await ranking(), text);
 
   // Continuação da resposta anterior: usa os itens do tema dela
-  const anterior = sessao.ultimaResposta;
-  if (!anterior || !pareceContinuacao(texto)) return [];
-  return anterior.itensUsados
+  const previous = session.lastAnswer;
+  if (!previous || !looksLikeFollowUp(text)) return [];
+  return previous.usedItems
     .filter((item) => !item.sensivel)
-    .map((item) => ({ item, similaridade: anterior.confianca }));
+    .map((item) => ({ item, similarity: previous.confidence }));
 }
 
 /**
  * Pergunta que cita 2 ou mais temas ("o vale e o plano"): o melhor item de cada tema citado vai na frente,
  * para a resposta cobrir todos. Só reordena itens do ranking, que já vem filtrado pelo perfil.
  */
-function cobrirTemasCitados(candidatos: ItemRelevante[], ranking: ItemRelevante[], texto: string): ItemRelevante[] {
-  const citados = temasMencionados(texto, true);
-  if (citados.length < 2) return candidatos;
-  const frente = citados.flatMap(
-    (tema) => candidatos.find(({ item }) => item.tema === tema) ?? ranking.find(({ item }) => item.tema === tema && !item.sensivel) ?? [],
+function coverMentionedTopics(candidates: RankedItem[], ranking: RankedItem[], text: string): RankedItem[] {
+  const mentioned = mentionedTopics(text, true);
+  if (mentioned.length < 2) return candidates;
+  const front = mentioned.flatMap(
+    (topic) => candidates.find(({ item }) => item.tema === topic) ?? ranking.find(({ item }) => item.tema === topic && !item.sensivel) ?? [],
   );
-  const ids = new Set(frente.map(({ item }) => item.id));
-  return [...frente, ...candidatos.filter(({ item }) => !ids.has(item.id))];
+  const ids = new Set(front.map(({ item }) => item.id));
+  return [...front, ...candidates.filter(({ item }) => !ids.has(item.id))];
 }
 
 /** Um item por tema liberado para o perfil: o de público mais específico (ex.: o plano do nível da pessoa) */
-function umItemPorTema(perfil: Perfil): ItemRelevante[] {
-  const especificidade = (item: ItemBase) => Object.values(item.publico).filter((valores) => valores?.length).length;
-  const porTema = new Map<string, ItemBase>();
-  for (const item of itensParaPerfil(perfil, todosItens)) {
+function oneItemPerTopic(employee: Employee): RankedItem[] {
+  const specificity = (item: KnowledgeItem) => Object.values(item.publico).filter((values) => values?.length).length;
+  const byTopic = new Map<string, KnowledgeItem>();
+  for (const item of itemsForEmployee(employee, allItems)) {
     if (item.sensivel) continue;
-    const atual = porTema.get(item.tema);
-    if (!atual || especificidade(item) > especificidade(atual)) porTema.set(item.tema, item);
+    const current = byTopic.get(item.tema);
+    if (!current || specificity(item) > specificity(current)) byTopic.set(item.tema, item);
   }
-  const ordem = (tema: string) => temas.find(({ nome }) => nome === tema)?.ordem ?? Number.MAX_SAFE_INTEGER;
-  return [...porTema.values()]
-    .sort((a, b) => ordem(a.tema) - ordem(b.tema))
-    .map((item) => ({ item, similaridade: 1 }));
+  const order = (topic: string) => topics.find(({ nome }) => nome === topic)?.ordem ?? Number.MAX_SAFE_INTEGER;
+  return [...byTopic.values()]
+    .sort((a, b) => order(a.tema) - order(b.tema))
+    .map((item) => ({ item, similarity: 1 }));
 }
 
 /** Respostas fixas dos temas sem lacuna: o texto do Claude não é usado, porque não vem da base */
-const RESPOSTAS_FIXAS: Record<string, (nome?: string) => string> = {
-  [TEMA_CONDUCAO]: mensagens.convidarDuvida,
-  [TEMA_FORA_DE_ESCOPO]: mensagens.foraDeEscopo,
-  [TEMA_DADO_PESSOAL]: mensagens.dadoPessoal,
+const FIXED_REPLIES: Record<string, (name?: string) => string> = {
+  [CONVERSATION_FLOW_TOPIC]: messages.inviteQuestion,
+  [OUT_OF_SCOPE_TOPIC]: messages.outOfScope,
+  [PERSONAL_DATA_TOPIC]: messages.personalData,
 };
 
 // Camada 7: resposta gerada a partir dos itens mais próximos (Claude, ou roteirizada sem chave).
 // Só gera com itens da base: sem item relevante, o gerador não é chamado.
-export const camada7Gerada: Camada = async (contexto) => {
-  const { perfil, sessao, mensagem, texto, gerador, semNome } = contexto;
-  if (!perfil.cadastrado) return null;
-  const nome = semNome ? undefined : perfil.primeiroNome;
+export const layer7Generated: Layer = async (context) => {
+  const { employee, session, message, text, generator, omitName } = context;
+  if (!employee.cadastrado) return null;
+  const name = omitName ? undefined : employee.primeiroNome;
 
   // Assunto de Pessoas sem conteúdo na base (bônus, feriado...): camada 8, sem chamar o gerador
-  if (ehAssuntoSemConteudo(texto)) return null;
+  if (isUncoveredSubject(text)) return null;
 
   // "Quais benefícios eu tenho?": sem busca, um trecho por tema liberado para o perfil
-  const listaBeneficios = ehListaBeneficios(texto);
-  const candidatos = listaBeneficios ? umItemPorTema(perfil) : await escolherCandidatos(contexto);
-  if (candidatos.length === 0) {
+  const benefitsList = isBenefitsList(text);
+  const candidates = benefitsList ? oneItemPerTopic(employee) : await pickCandidates(context);
+  if (candidates.length === 0) {
     // Mensagem que só anuncia uma nova dúvida: convite fixo, sem chamar o gerador
-    if (ehConducao(texto)) {
-      return { respostas: [mensagens.convidarDuvida(nome)], confianca: 1, itensUsados: [], tema: TEMA_CONDUCAO };
+    if (isConversationFlow(text)) {
+      return { replies: [messages.inviteQuestion(name)], confidence: 1, usedItems: [], topic: CONVERSATION_FLOW_TOPIC };
     }
     return null;
   }
 
-  const { memoria, perguntaReescrita } = contexto;
-  const gerada = await gerador.gerar(mensagem, perfil, candidatos, await memoria.turns(), {
-    semNome,
-    resumo: memoria.summary,
-    perguntaReescrita,
-    listaBeneficios,
+  const { memory, rewrittenQuestion } = context;
+  const generated = await generator.generate(message, employee, candidates, await memory.turns(), {
+    omitName,
+    summary: memory.summary,
+    rewrittenQuestion,
+    benefitsList,
   });
   // O consumo conta mesmo quando a resposta é descartada
-  contexto.llm = gerada.llm;
-  contexto.custoLlmUsd += gerada.custoUsd;
-  if (gerada.llm.modo === 'claude') contexto.chamadas.push({ tipo: 'resposta', custoUsd: gerada.custoUsd });
-  if (gerada.confianca < CONFIANCA_MINIMA) return null;
+  context.llm = generated.llm;
+  context.llmCostUsd += generated.costUsd;
+  if (generated.llm.modo === 'claude') context.llmCalls.push({ tipo: 'resposta', custoUsd: generated.costUsd });
+  if (generated.confidence < MIN_CONFIDENCE) return null;
 
   // Condução, fora de escopo e dado pessoal não contam para o transbordo, nem para um lado nem para o outro
-  if (gerada.tema && TEMAS_SEM_LACUNA.has(gerada.tema)) {
-    const resposta = RESPOSTAS_FIXAS[gerada.tema](nome);
-    return { respostas: [resposta], confianca: gerada.confianca, itensUsados: [], tema: gerada.tema };
+  if (generated.topic && INTERNAL_TOPICS.has(generated.topic)) {
+    const reply = FIXED_REPLIES[generated.topic](name);
+    return { replies: [reply], confidence: generated.confidence, usedItems: [], topic: generated.topic };
   }
 
-  sessao.semCertezaSeguidas = 0;
+  session.consecutiveUncertain = 0;
   // Conversa já iniciada (ou resposta no balão da confirmação): sem novo "Oi, Bruno!", mesmo que o Claude cumprimente
-  const conversaIniciada = sessao.historico.length > 0 || semNome;
-  const resposta = conversaIniciada ? removerSaudacaoInicial(gerada.texto, perfil.primeiroNome) : gerada.texto;
+  const conversationStarted = session.history.length > 0 || omitName;
+  const reply = conversationStarted ? removeLeadingGreeting(generated.text, employee.primeiroNome) : generated.text;
   // Claude com pouca certeza: a oferta de atendente vai no mesmo balão (no roteirizado, a "confiança" é a similaridade)
-  const poucaCerteza = gerada.llm.modo === 'claude' && gerada.confianca < CONFIANCA_OFERTA_ATENDENTE;
+  const lowConfidence = generated.llm.modo === 'claude' && generated.confidence < HUMAN_AGENT_OFFER_CONFIDENCE;
   return {
-    respostas: [poucaCerteza ? `${resposta} ${mensagens.ofertaAtendente}` : resposta],
-    confianca: gerada.confianca,
-    itensUsados: gerada.itensUsados,
-    tema: gerada.tema,
+    replies: [lowConfidence ? `${reply} ${messages.humanAgentOffer}` : reply],
+    confidence: generated.confidence,
+    usedItems: generated.usedItems,
+    topic: generated.topic,
   };
 };

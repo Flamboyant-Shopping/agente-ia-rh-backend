@@ -145,6 +145,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | documentos do item | `documentsFor` | antes `documentosDo` |
 | índice da busca / criar índice | `SearchIndex` / `createSearchIndex` | antes `Indice`, `criarIndice`; campos `documents` e `durationMs` (antes `documentos` e `duracaoMs`) |
 | embeddings E5 / criar embeddings | `E5Embeddings` / `createEmbeddings` | antes `EmbeddingsE5`, `criarEmbeddings` |
+| embeddings do modelo local (Transformers.js) | `TransformersEmbeddings` | classe própria, no lugar do adaptador do `@langchain/community` |
 | híbrido | `hybrid` | |
 | confiança | `confidence` | |
 | itens usados | `usedItems` (API) / `usedItemIds` (saída do Claude) | |

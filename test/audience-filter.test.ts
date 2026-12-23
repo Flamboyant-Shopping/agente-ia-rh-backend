@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buscarPerfil, itens } from '../src/data/loader.js';
-import { itensParaPerfil } from '../src/domain/audience-filter.js';
+import { findEmployee, knowledgeItems } from '../src/data/loader.js';
+import { itemsForEmployee } from '../src/domain/audience-filter.js';
 
 function idsDo(perfilId: string): string[] {
-  const perfil = buscarPerfil(perfilId);
+  const perfil = findEmployee(perfilId);
   if (!perfil) throw new Error(`perfil ${perfilId} ausente`);
-  return itensParaPerfil(perfil, itens).map((item) => item.id);
+  return itemsForEmployee(perfil, knowledgeItems).map((item) => item.id);
 }
 
-describe('itensParaPerfil', () => {
+describe('itemsForEmployee', () => {
   it('Bruno (analista CLT) recebe CEN1 e não recebe NQC3 nem ESGO', () => {
     const ids = idsDo('bruno');
     expect(ids).toContain('ps-cen1');

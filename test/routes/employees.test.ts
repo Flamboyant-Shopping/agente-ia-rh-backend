@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { perfis } from '../../src/data/loader.js';
+import { employees } from '../../src/data/loader.js';
 import { criarAppDeTeste } from '../helpers/app.js';
 
 // Casos cobertos:
@@ -19,7 +19,7 @@ describe('GET /api/perfis', () => {
   it('nenhum perfil expõe os dados de confirmação', async () => {
     const corpo = (await teste.requisitar({ method: 'GET', url: '/api/perfis' })).body;
     for (const campo of ['confirmacao', 'nascimento', 'digitosCpf']) expect(corpo).not.toContain(`"${campo}"`);
-    for (const perfil of perfis) {
+    for (const perfil of employees) {
       if (!perfil.cadastrado) continue;
       expect(corpo).not.toContain(perfil.confirmacao.nascimento);
       expect(corpo).not.toContain(`"${perfil.confirmacao.digitosCpf}"`);

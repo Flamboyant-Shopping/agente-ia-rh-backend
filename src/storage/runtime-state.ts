@@ -1,4 +1,4 @@
-import { exportarControle, definirAoMudarControle, restaurarControle } from '../pipeline/employee-control.js';
+import { exportEmployeeControl, setEmployeeControlOnChange, restoreEmployeeControl } from '../pipeline/employee-control.js';
 import type { DailyBudget } from '../pipeline/budget.js';
 import type { PersistedState, StateStorage, StorageLogger } from './storage.js';
 
@@ -20,13 +20,13 @@ export class RuntimeState {
   async load() {
     const state = await this.storage.load();
     if (state.orcamento) this.budget.restore(state.orcamento);
-    restaurarControle(state.perfis);
+    restoreEmployeeControl(state.perfis);
     this.budget.onChange = () => this.schedule();
-    definirAoMudarControle(() => this.schedule());
+    setEmployeeControlOnChange(() => this.schedule());
   }
 
   snapshot(): PersistedState {
-    return { orcamento: this.budget.snapshot(), perfis: exportarControle() };
+    return { orcamento: this.budget.snapshot(), perfis: exportEmployeeControl() };
   }
 
   private schedule() {
@@ -50,6 +50,6 @@ export class RuntimeState {
   /** Para de gravar (fecha o app; nos testes, simula o processo que caiu) */
   shutdown() {
     this.budget.onChange = undefined;
-    definirAoMudarControle(undefined);
+    setEmployeeControlOnChange(undefined);
   }
 }

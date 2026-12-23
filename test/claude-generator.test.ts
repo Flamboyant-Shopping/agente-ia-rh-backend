@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { BaseMessage } from '@langchain/core/messages';
-import { buscarPerfil, itens } from '../src/data/loader.js';
-import { itensParaPerfil } from '../src/domain/audience-filter.js';
-import type { PerfilCadastrado } from '../src/domain/types.js';
-import { ranquear } from '../src/pipeline/search.js';
-import { calcularCustoUsd, MAX_TOKENS_REESCRITA } from '../src/pipeline/claude-generator.js';
+import { findEmployee, knowledgeItems } from '../src/data/loader.js';
+import { itemsForEmployee } from '../src/domain/audience-filter.js';
+import type { RegisteredEmployee } from '../src/domain/types.js';
+import { rank } from '../src/pipeline/search.js';
+import { calculateCostUsd, REWRITE_MAX_TOKENS } from '../src/pipeline/claude-generator.js';
 import { DailyBudget } from '../src/pipeline/budget.js';
-import { camada7Gerada } from '../src/pipeline/layers/layer7-generated.js';
-import type { Contexto } from '../src/pipeline/context.js';
-import { normalizarTexto } from '../src/pipeline/normalize.js';
-import { obterOuCriarSessao } from '../src/pipeline/sessions.js';
+import { layer7Generated } from '../src/pipeline/layers/layer7-generated.js';
+import type { Context } from '../src/pipeline/context.js';
+import { normalizeText } from '../src/pipeline/normalize.js';
+import { getOrCreateSession } from '../src/pipeline/sessions.js';
 import { ConversationMemory } from '../src/rag/memory.js';
 import { CUSTO_USO, CUSTO_USO_CURTO, montarGeradorFalso, PRECOS, USO } from './helpers/fake-chat.js';
 
-// GeradorClaude com o ChatAnthropic do LangChain substituído por um modelo falso (sem rede)
+// ClaudeGenerator com o ChatAnthropic do LangChain substituído por um modelo falso (sem rede)
 
-const bruno = buscarPerfil('bruno') as PerfilCadastrado;
+const bruno = findEmployee('bruno') as RegisteredEmployee;
 const pergunta = 'entrei dia 18, vou receber o vale cheio?';
-const candidatos = ranquear(pergunta, itensParaPerfil(bruno, itens));
+const candidatos = rank(pergunta, itemsForEmployee(bruno, knowledgeItems));
 
 const valido = {
   resposta: 'Bruno, no mês da admissão o vale é proporcional.',
@@ -31,10 +31,10 @@ const comValido = { resposta: async () => valido };
 /** Texto de todas as mensagens enviadas ao modelo numa chamada */
 const textoDas = (mensagens: BaseMessage[]) => JSON.stringify(mensagens.map((mensagem) => mensagem.content));
 
-describe('GeradorClaude', () => {
+describe('ClaudeGenerator', () => {
   it('monta o prompt sem CPF nem data de nascimento, com saída estruturada e cache no sistema', async () => {
     const { gerador, resposta, estruturados } = montarGeradorFalso(comValido);
-    await gerador.gerar(pergunta, bruno, candidatos, [{ pergunta: 'oi', respostas: ['Olá, Bruno!'] }]);
+    await gerador.generate(pergunta, bruno, candidatos, [{ question: 'oi', replies: ['Olá, Bruno!'] }]);
 
     const [mensagens] = resposta.mock.calls[0];
     const texto = textoDas(mensagens);
@@ -52,12 +52,12 @@ describe('GeradorClaude', () => {
   it('envia as últimas 4 trocas da conversa, com as respostas do bot', async () => {
     const { gerador, resposta } = montarGeradorFalso(comValido);
     const historico = Array.from({ length: 6 }, (_, i) => ({
-      pergunta: `pergunta ${i}`,
-      respostas: [`resposta do bot ${i}`],
+      question: `pergunta ${i}`,
+      replies: [`resposta do bot ${i}`],
     }));
-    await gerador.gerar('Como falei, neste caso quanto eu receberia?', bruno, candidatos, historico, {
-      resumo: 'O colaborador perguntou do vale.',
-      perguntaReescrita: 'Fui admitido no dia 10, quanto recebo de vale no primeiro mês?',
+    await gerador.generate('Como falei, neste caso quanto eu receberia?', bruno, candidatos, historico, {
+      summary: 'O colaborador perguntou do vale.',
+      rewrittenQuestion: 'Fui admitido no dia 10, quanto recebo de vale no primeiro mês?',
     });
 
     const [mensagens] = resposta.mock.calls[0];
@@ -74,10 +74,10 @@ describe('GeradorClaude', () => {
 
   it('retorno válido vira resposta', async () => {
     const { gerador } = montarGeradorFalso(comValido);
-    const resposta = await gerador.gerar(pergunta, bruno, candidatos, []);
-    expect(resposta.texto).toBe(valido.resposta);
-    expect(resposta.confianca).toBe(0.9);
-    expect(resposta.itensUsados.map((item) => item.id)).toEqual(['va-admissao-valor']);
+    const resposta = await gerador.generate(pergunta, bruno, candidatos, []);
+    expect(resposta.text).toBe(valido.resposta);
+    expect(resposta.confidence).toBe(0.9);
+    expect(resposta.usedItems.map((item) => item.id)).toEqual(['va-admissao-valor']);
     expect(resposta.llm).toMatchObject({
       modo: 'claude',
       tokensEntrada: 6500,
@@ -94,19 +94,19 @@ describe('GeradorClaude', () => {
     const avisos: string[] = [];
     const { gerador } = montarGeradorFalso(
       { resposta: async () => ({ ...valido, itensUsados: ids }) },
-      { registro: { warn: (mensagem) => avisos.push(mensagem) } },
+      { logger: { warn: (mensagem) => avisos.push(mensagem) } },
     );
-    const resposta = await gerador.gerar(pergunta, bruno, candidatos, []);
-    expect(resposta.confianca).toBe(0);
+    const resposta = await gerador.generate(pergunta, bruno, candidatos, []);
+    expect(resposta.confidence).toBe(0);
     expect(avisos.some((aviso) => aviso.includes('resposta sem base'))).toBe(true);
   });
 
   it('a observação dos itens não vai no prompt', async () => {
-    const plano = buscarPerfil('carla') as PerfilCadastrado;
-    const itensPlano = ranquear('qual meu plano de saúde?', itensParaPerfil(plano, itens));
+    const plano = findEmployee('carla') as RegisteredEmployee;
+    const itensPlano = rank('qual meu plano de saúde?', itemsForEmployee(plano, knowledgeItems));
     expect(itensPlano[0].item.observacao).toBeTruthy();
     const { gerador, resposta } = montarGeradorFalso(comValido);
-    await gerador.gerar('qual meu plano de saúde?', plano, itensPlano, []);
+    await gerador.generate('qual meu plano de saúde?', plano, itensPlano, []);
     const texto = textoDas(resposta.mock.calls[0][0]);
     expect(texto).toContain(itensPlano[0].item.id);
     expect(texto).not.toContain('observacao');
@@ -115,20 +115,20 @@ describe('GeradorClaude', () => {
 
   it('retorno inválido vira sem certeza', async () => {
     const { gerador } = montarGeradorFalso({ resposta: async () => ({ resposta: 'oi', confianca: 7 }) });
-    const resposta = await gerador.gerar(pergunta, bruno, candidatos, []);
-    expect(resposta.confianca).toBe(0);
+    const resposta = await gerador.generate(pergunta, bruno, candidatos, []);
+    expect(resposta.confidence).toBe(0);
     expect(resposta.llm.modo).toBe('claude');
-    expect(resposta.custoUsd).toBeGreaterThan(0);
+    expect(resposta.costUsd).toBeGreaterThan(0);
   });
 
   it('saída cortada pelo max_tokens vira sem certeza com aviso próprio', async () => {
     const avisos: string[] = [];
     const { gerador } = montarGeradorFalso(
       { resposta: async () => null, stopReason: 'max_tokens' },
-      { registro: { warn: (mensagem) => avisos.push(mensagem) } },
+      { logger: { warn: (mensagem) => avisos.push(mensagem) } },
     );
-    const resposta = await gerador.gerar(pergunta, bruno, candidatos, []);
-    expect(resposta.confianca).toBe(0);
+    const resposta = await gerador.generate(pergunta, bruno, candidatos, []);
+    expect(resposta.confidence).toBe(0);
     expect(avisos).toEqual([expect.stringContaining('max_tokens')]);
   });
 
@@ -138,10 +138,10 @@ describe('GeradorClaude', () => {
         throw Object.assign(new Error('limite de gasto atingido'), { status: 400 });
       },
     });
-    const resposta = await gerador.gerar(pergunta, bruno, candidatos, []);
+    const resposta = await gerador.generate(pergunta, bruno, candidatos, []);
     expect(resposta.llm).toEqual({ modo: 'fallback' });
-    expect(resposta.custoUsd).toBe(0);
-    expect(resposta.texto).toContain(candidatos[0].item.respostaAprovada);
+    expect(resposta.costUsd).toBe(0);
+    expect(resposta.text).toContain(candidatos[0].item.respostaAprovada);
   });
 
   it('timeout cai no fallback roteirizado', async () => {
@@ -154,59 +154,59 @@ describe('GeradorClaude', () => {
       },
       { timeoutMs: 20 },
     );
-    const resposta = await gerador.gerar(pergunta, bruno, candidatos, []);
+    const resposta = await gerador.generate(pergunta, bruno, candidatos, []);
     expect(resposta.llm.modo).toBe('fallback');
   });
 
   it('limite por minuto cai no fallback sem chamar a API', async () => {
-    const { gerador, resposta } = montarGeradorFalso(comValido, { limitePorMinuto: 1 });
-    await gerador.gerar(pergunta, bruno, candidatos, []);
-    const segunda = await gerador.gerar(pergunta, bruno, candidatos, []);
+    const { gerador, resposta } = montarGeradorFalso(comValido, { callsPerMinute: 1 });
+    await gerador.generate(pergunta, bruno, candidatos, []);
+    const segunda = await gerador.generate(pergunta, bruno, candidatos, []);
     expect(segunda.llm.modo).toBe('fallback');
     expect(resposta).toHaveBeenCalledTimes(1);
   });
 
   it('calcula o custo a partir do usage_metadata, descontando o cache da entrada', () => {
-    expect(calcularCustoUsd(USO, PRECOS)).toBeCloseTo(CUSTO_USO, 10);
-    expect(calcularCustoUsd(undefined, PRECOS)).toBe(0);
+    expect(calculateCostUsd(USO, PRECOS)).toBeCloseTo(CUSTO_USO, 10);
+    expect(calculateCostUsd(undefined, PRECOS)).toBe(0);
   });
 
   it('orçamento diário esgotado passa a usar o roteirizado até o dia seguinte', async () => {
     let agora = new Date('2026-10-21T15:00:00-03:00');
     const orcamento = new DailyBudget(0.0005, () => agora);
-    const { gerador, resposta } = montarGeradorFalso(comValido, { orcamento });
+    const { gerador, resposta } = montarGeradorFalso(comValido, { budget: orcamento });
 
-    const primeira = await gerador.gerar(pergunta, bruno, candidatos, []);
+    const primeira = await gerador.generate(pergunta, bruno, candidatos, []);
     expect(primeira.llm.modo).toBe('claude');
     expect(orcamento.spentTodayUsd()).toBeCloseTo(CUSTO_USO, 10);
 
-    const segunda = await gerador.gerar(pergunta, bruno, candidatos, []);
+    const segunda = await gerador.generate(pergunta, bruno, candidatos, []);
     expect(segunda.llm.modo).toBe('orcamento-esgotado');
     expect(resposta).toHaveBeenCalledTimes(1);
 
     // Meia-noite em Brasília zera o gasto
     agora = new Date('2026-10-22T00:01:00-03:00');
-    const terceira = await gerador.gerar(pergunta, bruno, candidatos, []);
+    const terceira = await gerador.generate(pergunta, bruno, candidatos, []);
     expect(terceira.llm.modo).toBe('claude');
   });
 });
 
-describe('GeradorClaude: reescrita e resumo', () => {
-  const historico = [{ pergunta: 'Entrei no dia 10. Quando vou receber o valor cheio?', respostas: ['No mês da admissão…'] }];
+describe('ClaudeGenerator: reescrita e resumo', () => {
+  const historico = [{ question: 'Entrei no dia 10. Quando vou receber o valor cheio?', replies: ['No mês da admissão…'] }];
 
   it('reescreve com max_tokens 80, enviando o histórico e somando o custo', async () => {
     const orcamento = new DailyBudget(0.5);
     const { gerador, texto, configs } = montarGeradorFalso(
       { texto: async () => 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?' },
-      { orcamento },
+      { budget: orcamento },
     );
-    const reescrita = await gerador.reescrever('Como falei, nesse caso quanto seria?', historico);
+    const reescrita = await gerador.rewrite('Como falei, nesse caso quanto seria?', historico);
 
     expect(reescrita).toEqual({
-      texto: 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?',
-      custoUsd: expect.closeTo(CUSTO_USO_CURTO, 10),
+      text: 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?',
+      costUsd: expect.closeTo(CUSTO_USO_CURTO, 10),
     });
-    expect(configs).toContainEqual({ maxTokens: MAX_TOKENS_REESCRITA });
+    expect(configs).toContainEqual({ maxTokens: REWRITE_MAX_TOKENS });
     const enviado = textoDas(texto.mock.calls[0][0]);
     expect(enviado).toContain('Entrei no dia 10');
     expect(enviado).toContain('Como falei, nesse caso quanto seria?');
@@ -216,8 +216,8 @@ describe('GeradorClaude: reescrita e resumo', () => {
   it('reescrita respeita orçamento e falhas: devolve null', async () => {
     const orcamento = new DailyBudget(0.5);
     orcamento.add(1);
-    const semOrcamento = montarGeradorFalso({}, { orcamento });
-    expect(await semOrcamento.gerador.reescrever('e quanto custa isso?', historico)).toBeNull();
+    const semOrcamento = montarGeradorFalso({}, { budget: orcamento });
+    expect(await semOrcamento.gerador.rewrite('e quanto custa isso?', historico)).toBeNull();
     expect(semOrcamento.texto).not.toHaveBeenCalled();
 
     const comErro = montarGeradorFalso({
@@ -225,23 +225,23 @@ describe('GeradorClaude: reescrita e resumo', () => {
         throw new Error('falha');
       },
     });
-    expect(await comErro.gerador.reescrever('e quanto custa isso?', historico)).toBeNull();
+    expect(await comErro.gerador.rewrite('e quanto custa isso?', historico)).toBeNull();
   });
 
   it('resume as trocas antigas junto com o resumo anterior', async () => {
     const { gerador, texto } = montarGeradorFalso({ texto: async () => 'Perguntou do vale na admissão.' });
-    const resumo = await gerador.resumir(historico, 'Resumo anterior.');
-    expect(resumo?.texto).toBe('Perguntou do vale na admissão.');
+    const resumo = await gerador.summarize(historico, 'Resumo anterior.');
+    expect(resumo?.text).toBe('Perguntou do vale na admissão.');
     const enviado = textoDas(texto.mock.calls[0][0]);
     expect(enviado).toContain('Resumo anterior.');
     expect(enviado).toContain('Entrei no dia 10');
   });
 });
 
-describe('GeradorClaude: dados pessoais do colaborador mascarados', () => {
+describe('ClaudeGenerator: dados pessoais do colaborador mascarados', () => {
   const CPF = '123.456.789-09';
   const TELEFONE = '(62) 99999-1234';
-  const comDados = [{ pergunta: `meu cpf é ${CPF}, tel ${TELEFONE}`, respostas: ['Não preciso desses dados.'] }];
+  const comDados = [{ question: `meu cpf é ${CPF}, tel ${TELEFONE}`, replies: ['Não preciso desses dados.'] }];
 
   it('na resposta: pergunta e histórico mascarados; o telefone do trecho da base fica intacto', async () => {
     const { gerador, resposta } = montarGeradorFalso(comValido);
@@ -250,7 +250,7 @@ describe('GeradorClaude: dados pessoais do colaborador mascarados', () => {
       ...primeiro,
       item: { ...primeiro.item, respostaAprovada: 'Fale com o DP no (62) 3333-4444.' },
     };
-    await gerador.gerar(`nasci em 25/12/1980, cpf ${CPF}`, bruno, [comTelefoneDoRh, ...demais], comDados);
+    await gerador.generate(`nasci em 25/12/1980, cpf ${CPF}`, bruno, [comTelefoneDoRh, ...demais], comDados);
 
     const texto = textoDas(resposta.mock.calls[0][0]);
     expect(texto).not.toContain(CPF);
@@ -264,8 +264,8 @@ describe('GeradorClaude: dados pessoais do colaborador mascarados', () => {
 
   it('na reescrita e no resumo, o texto do colaborador vai mascarado', async () => {
     const { gerador, texto } = montarGeradorFalso({ texto: async () => 'ok' });
-    await gerador.reescrever(`e o meu ${TELEFONE}?`, comDados);
-    await gerador.resumir(comDados);
+    await gerador.rewrite(`e o meu ${TELEFONE}?`, comDados);
+    await gerador.summarize(comDados);
 
     for (const [mensagens] of texto.mock.calls) {
       const enviado = textoDas(mensagens);
@@ -278,42 +278,42 @@ describe('GeradorClaude: dados pessoais do colaborador mascarados', () => {
 
   it('pergunta sem dado pessoal vai sem alteração', async () => {
     const { gerador, resposta } = montarGeradorFalso(comValido);
-    await gerador.gerar('o VA é R$ 600? quantos dias de férias tenho?', bruno, candidatos, []);
+    await gerador.generate('o VA é R$ 600? quantos dias de férias tenho?', bruno, candidatos, []);
     expect(textoDas(resposta.mock.calls[0][0])).toContain('o VA é R$ 600? quantos dias de férias tenho?');
   });
 });
 
 describe('camada 7 restrita à base', () => {
-  function contextoPara(mensagem: string, gerador: Contexto['gerador']): Contexto {
-    const sessao = obterOuCriarSessao(bruno.id);
-    sessao.estado = 'identificado';
+  function contextoPara(mensagem: string, gerador: Context['generator']): Context {
+    const sessao = getOrCreateSession(bruno.id);
+    sessao.state = 'identificado';
     return {
-      perfil: bruno,
-      sessao,
-      mensagem,
-      texto: normalizarTexto(mensagem),
-      semNome: false,
-      mensagensNoMinuto: 1,
-      gerador,
-      ranking: async () => ranquear(mensagem, itensParaPerfil(bruno, itens)),
-      limiares: { approved: 0.55, generated: 0.25 },
-      memoria: new ConversationMemory(),
-      rankingComContexto: false,
-      custoLlmUsd: 0,
-      chamadas: [],
+      employee: bruno,
+      session: sessao,
+      message: mensagem,
+      text: normalizeText(mensagem),
+      omitName: false,
+      messagesInLastMinute: 1,
+      generator: gerador,
+      ranking: async () => rank(mensagem, itemsForEmployee(bruno, knowledgeItems)),
+      thresholds: { approved: 0.55, generated: 0.25 },
+      memory: new ConversationMemory(),
+      rankingWithContext: false,
+      llmCostUsd: 0,
+      llmCalls: [],
     };
   }
 
   it('pergunta sem item relevante não chama o Claude e segue para a camada 8', async () => {
     const { gerador, resposta } = montarGeradorFalso(comValido);
-    const resultado = await camada7Gerada(contextoPara('como funciona o vale transporte intermunicipal?', gerador));
+    const resultado = await layer7Generated(contextoPara('como funciona o vale transporte intermunicipal?', gerador));
     expect(resultado).toBeNull();
     expect(resposta).toHaveBeenCalledTimes(0);
   });
 
   it('resposta com itensUsados vazio segue para a camada 8', async () => {
     const { gerador, resposta } = montarGeradorFalso({ resposta: async () => ({ ...valido, itensUsados: [] }) });
-    expect(await camada7Gerada(contextoPara(pergunta, gerador))).toBeNull();
+    expect(await layer7Generated(contextoPara(pergunta, gerador))).toBeNull();
     expect(resposta).toHaveBeenCalledTimes(1);
   });
 });

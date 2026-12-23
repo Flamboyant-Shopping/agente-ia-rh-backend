@@ -1,77 +1,77 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { AIMessage, HumanMessage, SystemMessage, type UsageMetadata } from '@langchain/core/messages';
 import { z } from 'zod';
-import type { PerfilCadastrado } from '../domain/types.js';
+import type { RegisteredEmployee } from '../domain/types.js';
 import { env } from '../env.js';
-import type { ItemRelevante } from './search.js';
-import { TEMAS_SEM_LACUNA } from './conversation.js';
+import type { RankedItem } from './search.js';
+import { INTERNAL_TOPICS } from './conversation.js';
 import {
-  GeradorRoteirizado,
-  type GeradorResposta,
-  type InfoLlm,
-  type ModoLlm,
-  type OpcoesGeracao,
-  type RespostaAuxiliar,
-  type RespostaGerada,
+  ScriptedGenerator,
+  type AnswerGenerator,
+  type LlmInfo,
+  type LlmMode,
+  type GenerationOptions,
+  type AuxiliaryResponse,
+  type GeneratedAnswer,
 } from './generator.js';
 import type { DailyBudget } from './budget.js';
 import { PROMPT_REESCRITA, PROMPT_RESUMO, PROMPT_SISTEMA } from './system-prompt.js';
-import type { Troca } from './sessions.js';
+import type { Turn } from './sessions.js';
 import { maskPersonalData } from '../security/mask.js';
 
 /** US$ por milhão de tokens */
-export interface PrecosLlm {
-  entrada: number;
-  saida: number;
-  cacheLeitura: number;
-  cacheEscrita: number;
+export interface LlmPrices {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
 }
 
-export interface Registro {
-  warn(mensagem: string): void;
+export interface GeneratorLogger {
+  warn(message: string): void;
 }
 
 /** Opções de chamada do LangChain que usamos (o sinal do timeout) */
-interface OpcoesChamada {
+interface CallOptions {
   signal?: AbortSignal;
 }
 
 /** Saída de withStructuredOutput com includeRaw: a mensagem bruta (com usage_metadata) e o objeto lido */
-interface SaidaEstruturada {
+interface StructuredOutput {
   raw: BaseMessage;
   parsed: unknown;
 }
 
 /** Só o que usamos do ChatAnthropic (facilita o mock nos testes) */
-export interface ModeloChat {
-  invoke(mensagens: BaseMessage[], opcoes?: OpcoesChamada): Promise<BaseMessage>;
+export interface ChatModel {
+  invoke(messages: BaseMessage[], options?: CallOptions): Promise<BaseMessage>;
   withStructuredOutput(
-    schema: typeof saidaFerramenta,
+    schema: typeof answerToolSchema,
     config: { name: string; includeRaw: true },
-  ): { invoke(mensagens: BaseMessage[], opcoes?: OpcoesChamada): Promise<SaidaEstruturada> };
+  ): { invoke(messages: BaseMessage[], options?: CallOptions): Promise<StructuredOutput> };
 }
 
 /** Cria o modelo de chat com os limites de cada uso (resposta, reescrita, resumo) */
 // Sem temperature: o claude-haiku-5-5 recusa o parâmetro ("temperature is deprecated for this model")
-export type CriarModeloChat = (config: { maxTokens: number }) => ModeloChat;
+export type CreateChatModel = (config: { maxTokens: number }) => ChatModel;
 
-export interface OpcoesClaude {
-  criarModelo: CriarModeloChat;
-  modelo: string;
+export interface ClaudeGeneratorOptions {
+  createModel: CreateChatModel;
+  model: string;
   maxTokens: number;
   timeoutMs: number;
-  limitePorMinuto: number;
-  precos: PrecosLlm;
-  orcamento: DailyBudget;
-  registro?: Registro;
+  callsPerMinute: number;
+  prices: LlmPrices;
+  budget: DailyBudget;
+  logger?: GeneratorLogger;
 }
 
-const MAX_TROCAS = 4;
-const JANELA_MS = 60 * 1000;
-export const MAX_TOKENS_REESCRITA = 80;
-export const MAX_TOKENS_RESUMO = 150;
+const MAX_TURNS = 4;
+const WINDOW_MS = 60 * 1000;
+export const REWRITE_MAX_TOKENS = 80;
+export const SUMMARY_MAX_TOKENS = 150;
 
-export const saidaFerramenta = z.object({
+export const answerToolSchema = z.object({
   resposta: z.string().min(1).describe('Mensagem de WhatsApp para o colaborador'),
   tema: z.string().describe('Tema da base ao qual a pergunta pertence'),
   confianca: z.number().min(0).max(1).describe('De 0 a 1, o quanto os trechos sustentam a resposta'),
@@ -79,268 +79,268 @@ export const saidaFerramenta = z.object({
 });
 
 /** Custo em US$ a partir do usage_metadata do LangChain (input_tokens já inclui os tokens de cache) */
-export function calcularCustoUsd(uso: UsageMetadata | undefined, precos: PrecosLlm): number {
-  if (!uso) return 0;
-  const cacheLeitura = uso.input_token_details?.cache_read ?? 0;
-  const cacheEscrita = uso.input_token_details?.cache_creation ?? 0;
-  const entrada = Math.max(0, uso.input_tokens - cacheLeitura - cacheEscrita);
+export function calculateCostUsd(usage: UsageMetadata | undefined, prices: LlmPrices): number {
+  if (!usage) return 0;
+  const cacheRead = usage.input_token_details?.cache_read ?? 0;
+  const cacheWrite = usage.input_token_details?.cache_creation ?? 0;
+  const input = Math.max(0, usage.input_tokens - cacheRead - cacheWrite);
   const tokens =
-    entrada * precos.entrada +
-    uso.output_tokens * precos.saida +
-    cacheLeitura * precos.cacheLeitura +
-    cacheEscrita * precos.cacheEscrita;
+    input * prices.input +
+    usage.output_tokens * prices.output +
+    cacheRead * prices.cacheRead +
+    cacheWrite * prices.cacheWrite;
   return tokens / 1_000_000;
 }
 
 // Só o texto do colaborador é mascarado: as respostas do bot e os trechos da base têm telefones do RH que o Claude precisa citar
-function formatarConversa(historico: Troca[]): string {
-  return historico
-    .map((troca) => `Colaborador: ${maskPersonalData(troca.pergunta)}\nAssistente: ${troca.respostas.join(' ')}`)
+function formatConversation(history: Turn[]): string {
+  return history
+    .map((turn) => `Colaborador: ${maskPersonalData(turn.question)}\nAssistente: ${turn.replies.join(' ')}`)
     .join('\n');
 }
 
 /** Trechos que vão para o Claude: os mais próximos ou, na lista de benefícios, um por tema (todos) */
-function trechosEnviados(itens: ItemRelevante[], opcoes: OpcoesGeracao): ItemRelevante[] {
-  return opcoes.listaBeneficios ? itens : itens.slice(0, env.MAX_TRECHOS);
+function sentSnippets(items: RankedItem[], options: GenerationOptions): RankedItem[] {
+  return options.benefitsList ? items : items.slice(0, env.MAX_TRECHOS);
 }
 
 /** Mensagem do usuário: perfil resumido (sem dados de confirmação), trechos, conversa e pergunta */
-export function montarMensagem(
-  pergunta: string,
-  perfil: PerfilCadastrado,
-  itens: ItemRelevante[],
-  historico: Troca[],
-  opcoes: OpcoesGeracao = {},
+export function buildUserMessage(
+  question: string,
+  employee: RegisteredEmployee,
+  items: RankedItem[],
+  history: Turn[],
+  options: GenerationOptions = {},
 ): string {
-  const perfilResumido = [
-    `Primeiro nome: ${perfil.primeiroNome}`,
-    `Cargo: ${perfil.cargo}`,
-    `Nível: ${perfil.nivel}`,
-    `Contrato: ${perfil.contrato}`,
-    `Área: ${perfil.area}`,
-    `Unidade: ${perfil.unidade}`,
+  const employeeSummary = [
+    `Primeiro nome: ${employee.primeiroNome}`,
+    `Cargo: ${employee.cargo}`,
+    `Nível: ${employee.nivel}`,
+    `Contrato: ${employee.contrato}`,
+    `Área: ${employee.area}`,
+    `Unidade: ${employee.unidade}`,
   ].join('\n');
 
-  const trechos = trechosEnviados(itens, opcoes)
+  const snippets = sentSnippets(items, options)
     .map(
       ({ item }) =>
         `[${item.id}] Tema: ${item.tema}\nPergunta: ${item.perguntaPrincipal}\nResposta aprovada: ${item.respostaAprovada}`,
     )
     .join('\n\n');
 
-  const conversa = formatarConversa(historico.slice(-MAX_TROCAS));
+  const conversation = formatConversation(history.slice(-MAX_TURNS));
 
   return [
-    `<perfil>\n${perfilResumido}\n</perfil>`,
-    `<trechos>\n${trechos || '(nenhum trecho encontrado)'}\n</trechos>`,
-    ...(opcoes.resumo ? [`<resumo_da_conversa>\n${opcoes.resumo}\n</resumo_da_conversa>`] : []),
-    `<conversa>\n${conversa || '(início da conversa)'}\n</conversa>`,
-    `<pergunta>\n${maskPersonalData(pergunta)}\n</pergunta>`,
+    `<perfil>\n${employeeSummary}\n</perfil>`,
+    `<trechos>\n${snippets || '(nenhum trecho encontrado)'}\n</trechos>`,
+    ...(options.summary ? [`<resumo_da_conversa>\n${options.summary}\n</resumo_da_conversa>`] : []),
+    `<conversa>\n${conversation || '(início da conversa)'}\n</conversa>`,
+    `<pergunta>\n${maskPersonalData(question)}\n</pergunta>`,
     // A pergunta completa, reescrita a partir do histórico, ajuda a entender continuações
-    ...(opcoes.perguntaReescrita && opcoes.perguntaReescrita !== pergunta
-      ? [`<pergunta_reescrita>\n${opcoes.perguntaReescrita}\n</pergunta_reescrita>`]
+    ...(options.rewrittenQuestion && options.rewrittenQuestion !== question
+      ? [`<pergunta_reescrita>\n${options.rewrittenQuestion}\n</pergunta_reescrita>`]
       : []),
-    ...(opcoes.listaBeneficios
+    ...(options.benefitsList
       ? [
           '<instrucao>\nA pessoa pediu a lista dos benefícios. Há um trecho por tema que a base tem para ela: cite cada tema com um resumo de 1 linha, use todos os trechos e diga que a lista completa é confirmada com o Departamento Pessoal.\n</instrucao>',
         ]
       : []),
     // A confirmação dos dados vai no mesmo balão e já chama a pessoa pelo nome
-    ...(opcoes.semNome
+    ...(options.omitName
       ? [
-          `<instrucao>\nA resposta vai logo depois de "Obrigado, ${perfil.primeiroNome}! Dados confirmados." na mesma mensagem: não comece com o nome nem com saudação.\n</instrucao>`,
+          `<instrucao>\nA resposta vai logo depois de "Obrigado, ${employee.primeiroNome}! Dados confirmados." na mesma mensagem: não comece com o nome nem com saudação.\n</instrucao>`,
         ]
       : []),
   ].join('\n\n');
 }
 
-function descreverErro(erro: unknown): string {
+function describeError(error: unknown): string {
   // Só o tipo e o status: a mensagem não é registrada, para nunca arriscar expor a chave
-  if (erro instanceof Error) {
-    const status = (erro as { status?: unknown }).status;
-    return status ? `${erro.name} (status ${String(status)})` : erro.name;
+  if (error instanceof Error) {
+    const status = (error as { status?: unknown }).status;
+    return status ? `${error.name} (status ${String(status)})` : error.name;
   }
   return 'erro desconhecido';
 }
 
-function textoDe(mensagem: BaseMessage): string {
-  return typeof mensagem.content === 'string'
-    ? mensagem.content
-    : mensagem.content
-        .map((bloco) => ('text' in bloco && typeof bloco.text === 'string' ? bloco.text : ''))
+function textOf(message: BaseMessage): string {
+  return typeof message.content === 'string'
+    ? message.content
+    : message.content
+        .map((block) => ('text' in block && typeof block.text === 'string' ? block.text : ''))
         .join('');
 }
 
-const usoDe = (mensagem: BaseMessage) => (AIMessage.isInstance(mensagem) ? mensagem.usage_metadata : undefined);
+const usageOf = (message: BaseMessage) => (AIMessage.isInstance(message) ? message.usage_metadata : undefined);
 
-export class GeradorClaude implements GeradorResposta {
-  readonly modo = 'claude';
-  private readonly roteirizado: GeradorResposta = new GeradorRoteirizado();
-  private readonly chamadasRecentes: number[] = [];
-  private readonly registro: Registro;
-  private readonly modeloResposta: ModeloChat;
-  private readonly modeloReescrita: ModeloChat;
-  private readonly modeloResumo: ModeloChat;
+export class ClaudeGenerator implements AnswerGenerator {
+  readonly mode = 'claude';
+  private readonly scripted: AnswerGenerator = new ScriptedGenerator();
+  private readonly recentCalls: number[] = [];
+  private readonly logger: GeneratorLogger;
+  private readonly answerModel: ChatModel;
+  private readonly rewriteModel: ChatModel;
+  private readonly summaryModel: ChatModel;
 
-  constructor(private readonly opcoes: OpcoesClaude) {
-    this.registro = opcoes.registro ?? { warn: (mensagem) => console.warn(mensagem) };
-    this.modeloResposta = opcoes.criarModelo({ maxTokens: opcoes.maxTokens });
-    this.modeloReescrita = opcoes.criarModelo({ maxTokens: MAX_TOKENS_REESCRITA });
-    this.modeloResumo = opcoes.criarModelo({ maxTokens: MAX_TOKENS_RESUMO });
+  constructor(private readonly options: ClaudeGeneratorOptions) {
+    this.logger = options.logger ?? { warn: (message) => console.warn(message) };
+    this.answerModel = options.createModel({ maxTokens: options.maxTokens });
+    this.rewriteModel = options.createModel({ maxTokens: REWRITE_MAX_TOKENS });
+    this.summaryModel = options.createModel({ maxTokens: SUMMARY_MAX_TOKENS });
   }
 
-  private async usarRoteirizado(
-    modo: ModoLlm,
-    motivo: string,
-    ...args: Parameters<GeradorResposta['gerar']>
-  ): Promise<RespostaGerada> {
-    this.registro.warn(`[camada 7] ${motivo}; usando o gerador roteirizado`);
-    const resposta = await this.roteirizado.gerar(...args);
-    return { ...resposta, llm: { modo } };
+  private async useScripted(
+    mode: LlmMode,
+    reason: string,
+    ...args: Parameters<AnswerGenerator['generate']>
+  ): Promise<GeneratedAnswer> {
+    this.logger.warn(`[camada 7] ${reason}; usando o gerador roteirizado`);
+    const answer = await this.scripted.generate(...args);
+    return { ...answer, llm: { modo: mode } };
   }
 
-  private dentroDoLimite(): boolean {
-    const agora = Date.now();
-    while (this.chamadasRecentes.length && agora - this.chamadasRecentes[0] >= JANELA_MS) {
-      this.chamadasRecentes.shift();
+  private withinRateLimit(): boolean {
+    const now = Date.now();
+    while (this.recentCalls.length && now - this.recentCalls[0] >= WINDOW_MS) {
+      this.recentCalls.shift();
     }
-    if (this.chamadasRecentes.length >= this.opcoes.limitePorMinuto) return false;
-    this.chamadasRecentes.push(agora);
+    if (this.recentCalls.length >= this.options.callsPerMinute) return false;
+    this.recentCalls.push(now);
     return true;
   }
 
   /** Orçamento, limite por minuto e timeout valem para toda chamada ao Claude */
-  private async chamar<T>(
-    descricao: string,
-    executar: (signal: AbortSignal) => Promise<T>,
-  ): Promise<{ ok: true; valor: T } | { ok: false; modo: ModoLlm; motivo: string }> {
-    if (this.opcoes.orcamento.isExhausted()) {
-      return { ok: false, modo: 'orcamento-esgotado', motivo: 'Orçamento diário do Claude esgotado' };
+  private async call<T>(
+    description: string,
+    run: (signal: AbortSignal) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; mode: LlmMode; reason: string }> {
+    if (this.options.budget.isExhausted()) {
+      return { ok: false, mode: 'orcamento-esgotado', reason: 'Orçamento diário do Claude esgotado' };
     }
-    if (!this.dentroDoLimite()) {
-      return { ok: false, modo: 'fallback', motivo: 'Limite de chamadas por minuto ao Claude atingido' };
+    if (!this.withinRateLimit()) {
+      return { ok: false, mode: 'fallback', reason: 'Limite de chamadas por minuto ao Claude atingido' };
     }
-    const controle = new AbortController();
-    const relogio = setTimeout(() => controle.abort(), this.opcoes.timeoutMs);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.options.timeoutMs);
     try {
-      return { ok: true, valor: await executar(controle.signal) };
-    } catch (erro) {
-      const motivo = controle.signal.aborted
-        ? `Claude não respondeu em ${this.opcoes.timeoutMs} ms (${descricao})`
-        : `Falha na chamada ao Claude (${descricao}): ${descreverErro(erro)}`;
-      return { ok: false, modo: 'fallback', motivo };
+      return { ok: true, value: await run(controller.signal) };
+    } catch (error) {
+      const reason = controller.signal.aborted
+        ? `Claude não respondeu em ${this.options.timeoutMs} ms (${description})`
+        : `Falha na chamada ao Claude (${description}): ${describeError(error)}`;
+      return { ok: false, mode: 'fallback', reason };
     } finally {
-      clearTimeout(relogio);
+      clearTimeout(timer);
     }
   }
 
-  private custo(uso: UsageMetadata | undefined): number {
-    const custoUsd = calcularCustoUsd(uso, this.opcoes.precos);
-    this.opcoes.orcamento.add(custoUsd);
-    return custoUsd;
+  private cost(usage: UsageMetadata | undefined): number {
+    const costUsd = calculateCostUsd(usage, this.options.prices);
+    this.options.budget.add(costUsd);
+    return costUsd;
   }
 
   /** Chamada curta de texto (reescrita ou resumo); null quando não dá para chamar o Claude */
-  private async auxiliar(
-    descricao: string,
-    modelo: ModeloChat,
-    sistema: string,
-    conteudo: string,
-  ): Promise<RespostaAuxiliar | null> {
-    const chamada = await this.chamar(descricao, (signal) =>
-      modelo.invoke([new SystemMessage(sistema), new HumanMessage(conteudo)], { signal }),
+  private async auxiliaryCall(
+    description: string,
+    model: ChatModel,
+    system: string,
+    content: string,
+  ): Promise<AuxiliaryResponse | null> {
+    const result = await this.call(description, (signal) =>
+      model.invoke([new SystemMessage(system), new HumanMessage(content)], { signal }),
     );
-    if (!chamada.ok) {
-      this.registro.warn(`[camada 7] ${chamada.motivo}; sem ${descricao}`);
+    if (!result.ok) {
+      this.logger.warn(`[camada 7] ${result.reason}; sem ${description}`);
       return null;
     }
-    const custoUsd = this.custo(usoDe(chamada.valor));
-    return { texto: textoDe(chamada.valor).trim(), custoUsd };
+    const costUsd = this.cost(usageOf(result.value));
+    return { text: textOf(result.value).trim(), costUsd };
   }
 
   /** Transforma histórico + mensagem numa pergunta completa e independente, para a busca */
-  async reescrever(mensagem: string, historico: Troca[], resumo?: string): Promise<RespostaAuxiliar | null> {
-    const conteudo = [
-      ...(resumo ? [`<resumo_da_conversa>\n${resumo}\n</resumo_da_conversa>`] : []),
-      `<conversa>\n${formatarConversa(historico.slice(-MAX_TROCAS)) || '(início da conversa)'}\n</conversa>`,
-      `<mensagem>\n${maskPersonalData(mensagem)}\n</mensagem>`,
+  async rewrite(message: string, history: Turn[], summary?: string): Promise<AuxiliaryResponse | null> {
+    const content = [
+      ...(summary ? [`<resumo_da_conversa>\n${summary}\n</resumo_da_conversa>`] : []),
+      `<conversa>\n${formatConversation(history.slice(-MAX_TURNS)) || '(início da conversa)'}\n</conversa>`,
+      `<mensagem>\n${maskPersonalData(message)}\n</mensagem>`,
     ].join('\n\n');
-    return this.auxiliar('reescrita', this.modeloReescrita, PROMPT_REESCRITA, conteudo);
+    return this.auxiliaryCall('reescrita', this.rewriteModel, PROMPT_REESCRITA, content);
   }
 
   /** Resume as trocas que saíram da janela da memória, junto com o resumo anterior */
-  async resumir(trocas: Troca[], resumoAnterior?: string): Promise<RespostaAuxiliar | null> {
-    const conteudo = [
-      ...(resumoAnterior ? [`<resumo_anterior>\n${resumoAnterior}\n</resumo_anterior>`] : []),
-      `<trocas>\n${formatarConversa(trocas)}\n</trocas>`,
+  async summarize(turns: Turn[], previousSummary?: string): Promise<AuxiliaryResponse | null> {
+    const content = [
+      ...(previousSummary ? [`<resumo_anterior>\n${previousSummary}\n</resumo_anterior>`] : []),
+      `<trocas>\n${formatConversation(turns)}\n</trocas>`,
     ].join('\n\n');
-    return this.auxiliar('resumo', this.modeloResumo, PROMPT_RESUMO, conteudo);
+    return this.auxiliaryCall('resumo', this.summaryModel, PROMPT_RESUMO, content);
   }
 
-  async gerar(
-    pergunta: string,
-    perfil: PerfilCadastrado,
-    itens: ItemRelevante[],
-    historico: Troca[],
-    opcoes: OpcoesGeracao = {},
-  ): Promise<RespostaGerada> {
-    const args = [pergunta, perfil, itens, historico, opcoes] as const;
-    const estruturado = this.modeloResposta.withStructuredOutput(saidaFerramenta, { name: 'responder', includeRaw: true });
-    const mensagensPrompt = [
+  async generate(
+    question: string,
+    employee: RegisteredEmployee,
+    items: RankedItem[],
+    history: Turn[],
+    options: GenerationOptions = {},
+  ): Promise<GeneratedAnswer> {
+    const args = [question, employee, items, history, options] as const;
+    const structured = this.answerModel.withStructuredOutput(answerToolSchema, { name: 'responder', includeRaw: true });
+    const promptMessages = [
       // Prompt de sistema fixo, com cache
       new SystemMessage({
         content: [{ type: 'text', text: PROMPT_SISTEMA, cache_control: { type: 'ephemeral' } }],
       }),
-      new HumanMessage(montarMensagem(pergunta, perfil, itens, historico, opcoes)),
+      new HumanMessage(buildUserMessage(question, employee, items, history, options)),
     ];
 
-    const chamada = await this.chamar('resposta', (signal) => estruturado.invoke(mensagensPrompt, { signal }));
-    if (!chamada.ok) return this.usarRoteirizado(chamada.modo, chamada.motivo, ...args);
+    const result = await this.call('resposta', (signal) => structured.invoke(promptMessages, { signal }));
+    if (!result.ok) return this.useScripted(result.mode, result.reason, ...args);
 
-    const { raw, parsed } = chamada.valor;
-    const uso = usoDe(raw);
-    const custoUsd = this.custo(uso);
-    const llm: InfoLlm = {
+    const { raw, parsed } = result.value;
+    const usage = usageOf(raw);
+    const costUsd = this.cost(usage);
+    const llm: LlmInfo = {
       modo: 'claude',
-      modelo: this.opcoes.modelo,
-      tokensEntrada: uso?.input_tokens,
-      tokensSaida: uso?.output_tokens,
-      tokensCacheLeitura: uso?.input_token_details?.cache_read ?? 0,
-      tokensCacheEscrita: uso?.input_token_details?.cache_creation ?? 0,
+      modelo: this.options.model,
+      tokensEntrada: usage?.input_tokens,
+      tokensSaida: usage?.output_tokens,
+      tokensCacheLeitura: usage?.input_token_details?.cache_read ?? 0,
+      tokensCacheEscrita: usage?.input_token_details?.cache_creation ?? 0,
     };
 
-    const saida = saidaFerramenta.safeParse(parsed);
-    if (!saida.success) {
+    const output = answerToolSchema.safeParse(parsed);
+    if (!output.success) {
       // Saída cortada pelo max_tokens chega incompleta: o aviso diz a causa, para ajustar LLM_MAX_TOKENS
-      const cortada = (raw.response_metadata as { stop_reason?: string } | undefined)?.stop_reason === 'max_tokens';
-      this.registro.warn(
-        cortada
+      const truncated = (raw.response_metadata as { stop_reason?: string } | undefined)?.stop_reason === 'max_tokens';
+      this.logger.warn(
+        truncated
           ? '[camada 7] Claude atingiu o max_tokens no meio da resposta; tratando como sem certeza (aumente LLM_MAX_TOKENS)'
           : '[camada 7] Claude devolveu uma saída fora do formato; tratando como sem certeza',
       );
-      return { texto: '', confianca: 0, itensUsados: [], llm, custoUsd };
+      return { text: '', confidence: 0, usedItems: [], llm, costUsd };
     }
 
     // Condução, fora de escopo e dado pessoal não usam a base: a camada 7 responde com o texto fixo
-    if (TEMAS_SEM_LACUNA.has(saida.data.tema)) {
-      return { texto: '', confianca: saida.data.confianca, itensUsados: [], tema: saida.data.tema, llm, custoUsd };
+    if (INTERNAL_TOPICS.has(output.data.tema)) {
+      return { text: '', confidence: output.data.confianca, usedItems: [], topic: output.data.tema, llm, costUsd };
     }
 
     // Toda resposta precisa citar ao menos um trecho enviado nesta chamada, e só trechos enviados
-    const enviados = new Map(trechosEnviados(itens, opcoes).map(({ item }) => [item.id, item]));
-    const ids = saida.data.itensUsados;
-    if (ids.length === 0 || ids.some((id) => !enviados.has(id))) {
-      this.registro.warn('[camada 7] Claude devolveu uma resposta sem base; tratando como sem certeza');
-      return { texto: '', confianca: 0, itensUsados: [], llm, custoUsd };
+    const sent = new Map(sentSnippets(items, options).map(({ item }) => [item.id, item]));
+    const ids = output.data.itensUsados;
+    if (ids.length === 0 || ids.some((id) => !sent.has(id))) {
+      this.logger.warn('[camada 7] Claude devolveu uma resposta sem base; tratando como sem certeza');
+      return { text: '', confidence: 0, usedItems: [], llm, costUsd };
     }
 
     return {
-      texto: saida.data.resposta,
-      confianca: saida.data.confianca,
-      itensUsados: ids.flatMap((id) => enviados.get(id) ?? []),
-      tema: saida.data.tema,
+      text: output.data.resposta,
+      confidence: output.data.confianca,
+      usedItems: ids.flatMap((id) => sent.get(id) ?? []),
+      topic: output.data.tema,
       llm,
-      custoUsd,
+      costUsd,
     };
   }
 }

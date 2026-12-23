@@ -11,12 +11,14 @@ vi.mock('../../src/data/loader.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/data/loader.js')>();
   return {
     ...original,
-    itens: original.itens.map((item) => (item.id === ITEM_SENSIVEL ? { ...item, sensivel: true } : item)),
+    knowledgeItems: original.knowledgeItems.map((item) =>
+      item.id === ITEM_SENSIVEL ? { ...item, sensivel: true } : item,
+    ),
   };
 });
 
-const { itens } = await import('../../src/data/loader.js');
-const sensivel = itens.find((item) => item.id === ITEM_SENSIVEL)!;
+const { knowledgeItems } = await import('../../src/data/loader.js');
+const sensivel = knowledgeItems.find((item) => item.id === ITEM_SENSIVEL)!;
 
 const teste = criarAppDeTeste();
 

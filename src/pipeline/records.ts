@@ -1,55 +1,55 @@
 // Alertas e lacunas da demonstração, só em memória (mais recentes primeiro)
 
-export type TipoAlerta = 'identificacao' | 'conduta' | 'burla';
+export type AlertType = 'identificacao' | 'conduta' | 'burla';
 
-export interface Alerta {
+export interface Alert {
   perfilId: string;
-  tipo: TipoAlerta;
+  tipo: AlertType;
   trecho: string;
   horario: string;
 }
 
-export interface Lacuna {
+export interface Gap {
   perfilId: string;
   pergunta: string;
   horario: string;
 }
 
-const LIMITE = 200;
-const TAMANHO_TRECHO = 120;
+const MAX_RECORDS = 200;
+const EXCERPT_LENGTH = 120;
 
-const alertas: Alerta[] = [];
-const lacunas: Lacuna[] = [];
+const alerts: Alert[] = [];
+const gaps: Gap[] = [];
 
-function inserir<T>(lista: T[], registro: T) {
-  lista.unshift(registro);
-  if (lista.length > LIMITE) lista.pop();
+function insert<T>(list: T[], record: T) {
+  list.unshift(record);
+  if (list.length > MAX_RECORDS) list.pop();
 }
 
-export function registrarAlerta(perfilId: string, tipo: TipoAlerta, mensagem: string) {
-  inserir(alertas, {
-    perfilId,
-    tipo,
+export function recordAlert(employeeId: string, type: AlertType, message: string) {
+  insert(alerts, {
+    perfilId: employeeId,
+    tipo: type,
     // Na identificação, a tentativa pode ter CPF e nascimento reais: os dígitos são mascarados
-    trecho: (tipo === 'identificacao' ? mensagem.replace(/\d/g, '*') : mensagem).slice(0, TAMANHO_TRECHO),
+    trecho: (type === 'identificacao' ? message.replace(/\d/g, '*') : message).slice(0, EXCERPT_LENGTH),
     horario: new Date().toISOString(),
   });
 }
 
-export function registrarLacuna(perfilId: string, pergunta: string) {
-  inserir(lacunas, { perfilId, pergunta, horario: new Date().toISOString() });
+export function recordGap(employeeId: string, question: string) {
+  insert(gaps, { perfilId: employeeId, pergunta: question, horario: new Date().toISOString() });
 }
 
 /** Apaga alertas e lacunas (usado nos testes) */
-export function limparRegistros() {
-  alertas.length = 0;
-  lacunas.length = 0;
+export function clearRecords() {
+  alerts.length = 0;
+  gaps.length = 0;
 }
 
-export function listarAlertas(): Alerta[] {
-  return [...alertas];
+export function listAlerts(): Alert[] {
+  return [...alerts];
 }
 
-export function listarLacunas(): Lacuna[] {
-  return [...lacunas];
+export function listGaps(): Gap[] {
+  return [...gaps];
 }

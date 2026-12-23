@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import { env as transformers } from '@huggingface/transformers';
-import { HuggingFaceTransformersEmbeddings } from '@langchain/community/embeddings/huggingface_transformers';
 import { Embeddings } from '@langchain/core/embeddings';
 import { env } from '../env.js';
+import { TransformersEmbeddings } from './transformers-embeddings.js';
 
 // Embeddings locais (Transformers.js). O modelo é baixado na primeira execução e fica em .cache/.
 transformers.cacheDir = resolve(process.cwd(), '.cache');
@@ -26,6 +26,6 @@ export class E5Embeddings extends Embeddings {
 }
 
 export function createEmbeddings(model = env.EMBEDDINGS_MODELO): Embeddings {
-  // O pipeline do LangChain já usa pooling "mean" com vetores normalizados, como o e5 pede
-  return new E5Embeddings(new HuggingFaceTransformersEmbeddings({ model }));
+  // O TransformersEmbeddings usa pooling "mean" com vetores normalizados, como o e5 pede
+  return new E5Embeddings(new TransformersEmbeddings(model));
 }

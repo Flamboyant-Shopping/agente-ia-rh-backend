@@ -1,7 +1,7 @@
 import { Embeddings } from '@langchain/core/embeddings';
 import { describe, expect, it } from 'vitest';
-import { buscarPerfil, itens } from '../src/data/loader.js';
-import type { Perfil } from '../src/domain/types.js';
+import { findEmployee, knowledgeItems } from '../src/data/loader.js';
+import type { Employee } from '../src/domain/types.js';
 import { EmbeddingsRetriever, TfidfRetriever } from '../src/rag/retriever.js';
 import { E5Embeddings } from '../src/rag/embeddings.js';
 import { createSearchIndex, documentsFor } from '../src/rag/search-index.js';
@@ -37,11 +37,11 @@ class EmbeddingsDeLetras extends Embeddings {
   }
 }
 
-const perfil = (id: string) => buscarPerfil(id) as Perfil;
+const perfil = (id: string) => findEmployee(id) as Employee;
 
 describe('índice', () => {
   it('cada item vira um documento para a pergunta e um por variação, sem a resposta aprovada', () => {
-    const item = itens.find((i) => i.id === 'va-valor')!;
+    const item = knowledgeItems.find((i) => i.id === 'va-valor')!;
     const documentos = documentsFor(item);
     expect(documentos).toHaveLength(item.variacoes.length + 1);
     expect(documentos.map((d) => d.metadata.source)).toEqual(['pergunta', ...item.variacoes.map(() => 'variacao')]);
@@ -71,11 +71,11 @@ describe('TfidfRetriever', () => {
 
 describe('EmbeddingsRetriever (embeddings falsos)', async () => {
   const embeddings = new EmbeddingsDeLetras();
-  const { store, documents: documentos } = await createSearchIndex(itens, embeddings);
+  const { store, documents: documentos } = await createSearchIndex(knowledgeItems, embeddings);
   const buscador = new EmbeddingsRetriever(store, embeddings, { approved: 0.95, generated: 0.89 });
 
   it('indexa todos os documentos', () => {
-    expect(documentos).toBe(itens.reduce((total, item) => total + item.variacoes.length + 1, 0));
+    expect(documentos).toBe(knowledgeItems.reduce((total, item) => total + item.variacoes.length + 1, 0));
   });
 
   it('agrupa por item, com um resultado por item e o melhor score', async () => {

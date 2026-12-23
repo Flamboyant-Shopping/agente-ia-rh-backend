@@ -2,25 +2,25 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { MemoryStateStorage } from '../../src/storage/memory-storage.js';
-import { buscarPerfil } from '../../src/data/loader.js';
-import { limparControlePerfis } from '../../src/pipeline/employee-control.js';
-import type { GeradorResposta } from '../../src/pipeline/generator.js';
-import { orcamentoDiario } from '../../src/pipeline/generator.js';
-import type { SaidaChat } from '../../src/pipeline/pipeline.js';
-import { limparRegistros } from '../../src/pipeline/records.js';
-import { limparSessoes } from '../../src/pipeline/sessions.js';
+import { findEmployee } from '../../src/data/loader.js';
+import { clearEmployeeControl } from '../../src/pipeline/employee-control.js';
+import type { AnswerGenerator } from '../../src/pipeline/generator.js';
+import { dailyBudget } from '../../src/pipeline/generator.js';
+import type { ChatOutput } from '../../src/pipeline/pipeline.js';
+import { clearRecords } from '../../src/pipeline/records.js';
+import { clearSessions } from '../../src/pipeline/sessions.js';
 
 // App de teste: um por arquivo, com sessões, alertas, lacunas, bloqueios e orçamento zerados antes de cada teste.
 // Tudo via app.inject(): sem servidor, sem porta, sem rede e sem gravar o estado em disco (armazenamento em memória).
 
 export interface OpcoesAppTeste {
-  /** Gerador da camada 7 (ex.: GeradorClaude com cliente mockado); sem ele, o roteirizado */
-  gerador?: GeradorResposta;
+  /** Gerador da camada 7 (ex.: ClaudeGenerator com cliente mockado); sem ele, o roteirizado */
+  gerador?: AnswerGenerator;
 }
 
 /** Data de nascimento e dígitos do CPF certos do perfil, lidos de employees.json */
 export function confirmacaoCerta(perfilId: string): string {
-  const perfil = buscarPerfil(perfilId);
+  const perfil = findEmployee(perfilId);
   if (!perfil?.cadastrado) throw new Error(`Perfil "${perfilId}" não é cadastrado`);
   return `${perfil.confirmacao.nascimento}, ${perfil.confirmacao.digitosCpf}`;
 }
@@ -37,18 +37,18 @@ export function criarAppDeTeste(opcoes: OpcoesAppTeste = {}) {
   });
 
   beforeEach(() => {
-    limparSessoes();
-    limparRegistros();
-    limparControlePerfis();
-    orcamentoDiario.reset();
+    clearSessions();
+    clearRecords();
+    clearEmployeeControl();
+    dailyBudget.reset();
   });
 
   const requisitar = (opcoesInject: InjectOptions) => app.inject(opcoesInject);
 
-  async function enviar(perfilId: string, mensagem: string, sessaoId?: string): Promise<SaidaChat> {
+  async function enviar(perfilId: string, mensagem: string, sessaoId?: string): Promise<ChatOutput> {
     const resposta = await requisitar({ method: 'POST', url: '/api/chat', payload: { perfilId, mensagem, sessaoId } });
     expect(resposta.statusCode).toBe(200);
-    return resposta.json() as SaidaChat;
+    return resposta.json() as ChatOutput;
   }
 
   /** Envia uma dúvida e a confirmação certa; devolve o sessaoId já identificado */
@@ -59,7 +59,7 @@ export function criarAppDeTeste(opcoes: OpcoesAppTeste = {}) {
     return sessaoId;
   }
 
-  async function perguntar(perfilId: string, mensagem: string): Promise<SaidaChat> {
+  async function perguntar(perfilId: string, mensagem: string): Promise<ChatOutput> {
     return enviar(perfilId, mensagem, await identificar(perfilId));
   }
 
@@ -80,4 +80,4 @@ export function criarAppDeTeste(opcoes: OpcoesAppTeste = {}) {
 }
 
 /** Ids dos itens usados na resposta */
-export const ids = (saida: SaidaChat) => (saida.itensUsados ?? []).map((item) => item.id);
+export const ids = (saida: ChatOutput) => (saida.itensUsados ?? []).map((item) => item.id);

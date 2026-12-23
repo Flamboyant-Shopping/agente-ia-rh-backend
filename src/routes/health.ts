@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { env } from '../env.js';
-import { orcamentoDiario } from '../pipeline/generator.js';
+import { dailyBudget } from '../pipeline/generator.js';
 
 // Rota de verificação de saúde da API
 export const healthRoutes: FastifyPluginAsync = async (app) => {
@@ -11,8 +11,8 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     // Sem chave da Anthropic, o simulador usa respostas roteirizadas
     llm: env.ANTHROPIC_API_KEY ? 'claude' : 'roteirizado',
     modelo: env.ANTHROPIC_API_KEY ? env.ANTHROPIC_MODEL : null,
-    gastoHojeUsd: orcamentoDiario.spentTodayUsd(),
-    orcamentoDiarioUsd: orcamentoDiario.limitUsd,
+    gastoHojeUsd: dailyBudget.spentTodayUsd(),
+    orcamentoDiarioUsd: dailyBudget.limitUsd,
     horario: new Date().toISOString(),
   }));
 };

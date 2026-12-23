@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buscarPerfil, itens } from '../src/data/loader.js';
-import type { ItemBase, Perfil } from '../src/domain/types.js';
+import { findEmployee, knowledgeItems } from '../src/data/loader.js';
+import type { Employee, KnowledgeItem } from '../src/domain/types.js';
 import { env } from '../src/env.js';
-import { dentroDaMargem } from '../src/pipeline/search.js';
-import { removerSaudacaoInicial } from '../src/pipeline/conversation.js';
+import { withinMargin } from '../src/pipeline/search.js';
+import { removeLeadingGreeting } from '../src/pipeline/conversation.js';
 import { HybridRetriever, RRF_K, type Retriever, type SearchResult } from '../src/rag/retriever.js';
 
 // Buscador híbrido com buscadores falsos (rankings fixos), sem modelo de embeddings
 
-const bruno = buscarPerfil('bruno') as Perfil;
-const item = (id: string) => itens.find((i) => i.id === id) as ItemBase;
+const bruno = findEmployee('bruno') as Employee;
+const item = (id: string) => knowledgeItems.find((i) => i.id === id) as KnowledgeItem;
 
 /** Buscador que devolve um ranking fixo e registra o perfil recebido */
 function falso(
@@ -17,7 +17,7 @@ function falso(
   ranking: [string, number][],
   limiares = nome === 'tfidf' ? { approved: 0.55, generated: 0.25 } : { approved: 0.95, generated: 0.89 },
 ) {
-  const perfis: Perfil[] = [];
+  const perfis: Employee[] = [];
   const buscador: Retriever = {
     name: nome,
     thresholds: limiares,
@@ -72,11 +72,11 @@ describe('HybridRetriever', () => {
     expect(resultados.map((r) => r.relevant)).toEqual([true, true, true, true, false]);
   });
 
-  it('dentroDaMargem: mínimo de 3, margem a partir do 1º e máximo de MAX_TRECHOS', () => {
-    expect(dentroDaMargem(2, 0.1, 1)).toBe(true);
-    expect(dentroDaMargem(3, 0.942, 0.992)).toBe(true);
-    expect(dentroDaMargem(3, 0.932, 0.992)).toBe(false);
-    expect(dentroDaMargem(env.MAX_TRECHOS, 1, 1)).toBe(false);
+  it('withinMargin: mínimo de 3, margem a partir do 1º e máximo de MAX_TRECHOS', () => {
+    expect(withinMargin(2, 0.1, 1)).toBe(true);
+    expect(withinMargin(3, 0.942, 0.992)).toBe(true);
+    expect(withinMargin(3, 0.932, 0.992)).toBe(false);
+    expect(withinMargin(env.MAX_TRECHOS, 1, 1)).toBe(false);
   });
 
   it.each([
@@ -96,7 +96,7 @@ describe('HybridRetriever', () => {
   });
 });
 
-describe('removerSaudacaoInicial', () => {
+describe('removeLeadingGreeting', () => {
   it.each([
     ['Oi, Bruno! No mês da admissão o valor é proporcional.', 'No mês da admissão o valor é proporcional.'],
     ['Olá Bruno, o valor é R$ 1.222,00.', 'O valor é R$ 1.222,00.'],
@@ -106,6 +106,6 @@ describe('removerSaudacaoInicial', () => {
     ['Oito dias depois o cartão fica pronto.', 'Oito dias depois o cartão fica pronto.'],
     ['Olá', 'Olá'],
   ])('"%s" → "%s"', (entrada, saida) => {
-    expect(removerSaudacaoInicial(entrada, 'Bruno')).toBe(saida);
+    expect(removeLeadingGreeting(entrada, 'Bruno')).toBe(saida);
   });
 });

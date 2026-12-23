@@ -1,11 +1,16 @@
 import { AIMessage, type BaseMessage, type UsageMetadata } from '@langchain/core/messages';
 import { vi } from 'vitest';
-import { GeradorClaude, type CriarModeloChat, type ModeloChat, type OpcoesClaude } from '../../src/pipeline/claude-generator.js';
+import {
+  ClaudeGenerator,
+  type CreateChatModel,
+  type ChatModel,
+  type ClaudeGeneratorOptions,
+} from '../../src/pipeline/claude-generator.js';
 import { DailyBudget } from '../../src/pipeline/budget.js';
 
 // Modelo de chat falso no formato do ChatAnthropic do LangChain: sem rede, com as chamadas registradas.
 
-export const PRECOS = { entrada: 0.1, saida: 0.5, cacheLeitura: 0.01, cacheEscrita: 0.125 };
+export const PRECOS = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 };
 
 /** usage_metadata do LangChain: input_tokens já soma os tokens de cache (3500 + 1000 + 2000) */
 export const USO: UsageMetadata = {
@@ -40,9 +45,9 @@ export function criarChatFalso(opcoes: OpcoesChatFalso = {}) {
   const configs: { maxTokens: number }[] = [];
   const estruturados: unknown[] = [];
 
-  const criarModelo: CriarModeloChat = (config) => {
+  const criarModelo: CreateChatModel = (config) => {
     configs.push(config);
-    const modelo: ModeloChat = {
+    const modelo: ChatModel = {
       async invoke(mensagens, chamada) {
         const conteudo = await texto(mensagens, chamada ?? {});
         return new AIMessage({ content: conteudo, usage_metadata: opcoes.usoCurto ?? USO_CURTO });
@@ -68,17 +73,17 @@ export function criarChatFalso(opcoes: OpcoesChatFalso = {}) {
   return { criarModelo, resposta, texto, configs, estruturados };
 }
 
-export function montarGeradorFalso(chat: OpcoesChatFalso = {}, extras: Partial<OpcoesClaude> = {}) {
+export function montarGeradorFalso(chat: OpcoesChatFalso = {}, extras: Partial<ClaudeGeneratorOptions> = {}) {
   const falso = criarChatFalso(chat);
-  const gerador = new GeradorClaude({
-    criarModelo: falso.criarModelo,
-    modelo: 'claude-haiku-5-5',
+  const gerador = new ClaudeGenerator({
+    createModel: falso.criarModelo,
+    model: 'claude-haiku-5-5',
     maxTokens: 400,
     timeoutMs: 1000,
-    limitePorMinuto: 20,
-    precos: PRECOS,
-    orcamento: new DailyBudget(0.5),
-    registro: { warn: () => {} },
+    callsPerMinute: 20,
+    prices: PRECOS,
+    budget: new DailyBudget(0.5),
+    logger: { warn: () => {} },
     ...extras,
   });
   return { gerador, ...falso };

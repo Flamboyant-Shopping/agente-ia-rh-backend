@@ -1,17 +1,17 @@
 import { env } from '../../env.js';
-import type { Camada } from '../context.js';
-import { mensagens } from '../messages.js';
+import type { Layer } from '../context.js';
+import { messages } from '../messages.js';
 
-export const TAMANHO_MAXIMO = 500;
+export const MAX_MESSAGE_LENGTH = 500;
 
 // Camada 1: recepção e controle.
 // Com o atendente ativo, o bot nunca responde: toda mensagem segue para a camada 3, mesmo vazia, longa ou acima do limite.
-export const camada1Controle: Camada = async ({ sessao, mensagem, mensagensNoMinuto }) => {
-  if (sessao.estado === 'com-atendente') return null;
-  if (mensagem.trim() === '') return { respostas: [mensagens.mensagemVazia] };
-  if (mensagem.length > TAMANHO_MAXIMO) return { respostas: [mensagens.mensagemLonga] };
-  if (mensagensNoMinuto > env.LIMITE_POR_MINUTO) {
-    return { respostas: [mensagens.excessoMensagens] };
+export const layer1Control: Layer = async ({ session, message, messagesInLastMinute }) => {
+  if (session.state === 'com-atendente') return null;
+  if (message.trim() === '') return { replies: [messages.emptyMessage] };
+  if (message.length > MAX_MESSAGE_LENGTH) return { replies: [messages.longMessage] };
+  if (messagesInLastMinute > env.LIMITE_POR_MINUTO) {
+    return { replies: [messages.tooManyMessages] };
   }
   return null;
 };

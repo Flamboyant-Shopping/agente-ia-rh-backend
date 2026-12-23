@@ -1,37 +1,37 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { buscarPerfil, itens, perfis, temas } from '../data/loader.js';
-import { itensParaPerfil } from '../domain/audience-filter.js';
-import { ErroHttp } from '../errors.js';
-import type { ItemBase, ItemPublico, Perfil } from '../domain/types.js';
+import { findEmployee, knowledgeItems, employees, topics } from '../data/loader.js';
+import { itemsForEmployee } from '../domain/audience-filter.js';
+import { HttpError } from '../errors.js';
+import type { KnowledgeItem, PublicKnowledgeItem, Employee } from '../domain/types.js';
 
 // Remove os dados de confirmação (nascimento e CPF) antes de expor o perfil
-function perfilPublico(perfil: Perfil) {
-  if (!perfil.cadastrado) return perfil;
+function publicEmployee(employee: Employee) {
+  if (!employee.cadastrado) return employee;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { confirmacao, ...resto } = perfil;
-  return resto;
+  const { confirmacao, ...rest } = employee;
+  return rest;
 }
 
 // Remove a observação, que é anotação interna para o RH
-function itemPublico(item: ItemBase): ItemPublico {
+function publicItem(item: KnowledgeItem): PublicKnowledgeItem {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { observacao, ...resto } = item;
-  return resto;
+  const { observacao, ...rest } = item;
+  return rest;
 }
 
 // Rotas de leitura da base de conhecimento e dos perfis de demonstração
-export const baseRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/perfis', async () => perfis.map(perfilPublico));
+export const knowledgeBaseRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/perfis', async () => employees.map(publicEmployee));
 
-  app.get('/temas', async () => temas);
+  app.get('/temas', async () => topics);
 
   app.get<{ Querystring: { perfilId?: string } }>('/base', async (request) => {
     const { perfilId } = request.query;
-    if (perfilId === undefined) return { itens: itens.map(itemPublico), temas };
+    if (perfilId === undefined) return { itens: knowledgeItems.map(publicItem), temas: topics };
 
-    const perfil = buscarPerfil(perfilId);
-    if (!perfil) throw new ErroHttp(404, `Perfil "${perfilId}" não encontrado.`);
+    const employee = findEmployee(perfilId);
+    if (!employee) throw new HttpError(404, `Perfil "${perfilId}" não encontrado.`);
 
-    return { itens: itensParaPerfil(perfil, itens).map(itemPublico), temas };
+    return { itens: itemsForEmployee(employee, knowledgeItems).map(publicItem), temas: topics };
   });
 };

@@ -1,118 +1,118 @@
-import { temas } from '../data/loader.js';
-import { ASSUNTOS_PESSOAS, casaAlguma } from './safety-lists.js';
-import { normalizarTexto, pareceConteudo, tokenizar } from './normalize.js';
+import { topics } from '../data/loader.js';
+import { PEOPLE_SUBJECTS, matchesAny } from './safety-lists.js';
+import { normalizeText, looksLikeContent, tokenize } from './normalize.js';
 
 // Sinais do contexto da conversa, usados pelas camadas 6 e 7. Recebem o texto normalizado.
 
 /** Tema das respostas que só conduzem a conversa: não geram lacuna nem contam para o transbordo */
-export const TEMA_CONDUCAO = 'conducao';
-export const TEMA_FORA_DE_ESCOPO = 'fora-de-escopo';
-export const TEMA_DADO_PESSOAL = 'dado-pessoal';
+export const CONVERSATION_FLOW_TOPIC = 'conducao';
+export const OUT_OF_SCOPE_TOPIC = 'fora-de-escopo';
+export const PERSONAL_DATA_TOPIC = 'dado-pessoal';
 
 /** Temas que não geram lacuna e não contam para o transbordo */
-export const TEMAS_SEM_LACUNA = new Set([TEMA_CONDUCAO, TEMA_FORA_DE_ESCOPO, TEMA_DADO_PESSOAL]);
+export const INTERNAL_TOPICS = new Set([CONVERSATION_FLOW_TOPIC, OUT_OF_SCOPE_TOPIC, PERSONAL_DATA_TOPIC]);
 
-const MAX_PALAVRAS_CURTA = 4;
+const MAX_SHORT_WORDS = 4;
 
 // Dados do próprio colaborador: a resposta aprovada precisa ser aplicada ao caso dele
-const CASO_ESPECIFICO =
+const SPECIFIC_CASE =
   /\d|\b(no meu caso|meu caso|minha situacao|eu entrei|entrei|fui admitid[oa]|quanto eu|eu (recebo|receberia|vou receber))\b/;
 
-export const CONTINUACAO =
+export const FOLLOW_UP =
   /\b(nesse caso|neste caso|como (eu )?(falei|disse)|e se|e quanto|isso|disso|nisso|entao|dai)\b/;
 
-const CONDUCAO = /\b(duvida|pergunta|questao|entendi|ok|certo|beleza)\b/;
+const CONVERSATION_FLOW = /\b(duvida|pergunta|questao|entendi|ok|certo|beleza)\b/;
 
 /** Até 4 palavras significativas */
-export function ehCurta(texto: string): boolean {
-  return tokenizar(texto).length <= MAX_PALAVRAS_CURTA;
+export function isShort(text: string): boolean {
+  return tokenize(text).length <= MAX_SHORT_WORDS;
 }
 
-export function ehCasoEspecifico(texto: string): boolean {
-  return CASO_ESPECIFICO.test(texto);
+export function isSpecificCase(text: string): boolean {
+  return SPECIFIC_CASE.test(text);
 }
 
 /** "Nesse caso", "como falei", "e se"... ou mensagem curta, sem tema próprio */
-export function pareceContinuacao(texto: string): boolean {
-  return CONTINUACAO.test(texto) || ehCurta(texto);
+export function looksLikeFollowUp(text: string): boolean {
+  return FOLLOW_UP.test(text) || isShort(text);
 }
 
 /** Só anuncia uma nova dúvida ou comenta ("queria tirar outra dúvida", "entendi") */
-export function ehConducao(texto: string): boolean {
-  return ehCurta(texto) && CONDUCAO.test(texto);
+export function isConversationFlow(text: string): boolean {
+  return isShort(text) && CONVERSATION_FLOW.test(text);
 }
 
-const escaparRegex = (texto: string) => texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Tira a saudação do começo da resposta ("Oi", "Olá", "Oi, Bruno!", "Olá Bruno,") e põe a primeira letra
  * do que sobra em maiúscula. Usada na camada 7 quando a conversa já começou.
  */
-export function removerSaudacaoInicial(texto: string, nome?: string): string {
-  const comNome = nome ? `(?:,?\\s*${escaparRegex(nome)})?` : '';
-  const saudacao = new RegExp(`^\\s*(?:oi+|ol[áa]|e a[íi]|bom dia|boa tarde|boa noite)(?!\\p{L})${comNome}\\s*[!,.]*\\s*`, 'iu');
-  const sem = texto.replace(saudacao, '');
-  if (sem === texto || sem.trim() === '') return texto;
-  return sem.charAt(0).toUpperCase() + sem.slice(1);
+export function removeLeadingGreeting(text: string, name?: string): string {
+  const namePattern = name ? `(?:,?\\s*${escapeRegex(name)})?` : '';
+  const greeting = new RegExp(`^\\s*(?:oi+|ol[áa]|e a[íi]|bom dia|boa tarde|boa noite)(?!\\p{L})${namePattern}\\s*[!,.]*\\s*`, 'iu');
+  const stripped = text.replace(greeting, '');
+  if (stripped === text || stripped.trim() === '') return text;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
 // Termos de cada tema (topics.json), normalizados uma vez
-const termosPorTema = new Map(
-  temas.map((tema) => [tema.nome, (tema.termos ?? []).map((termo) => normalizarTexto(termo))] as const),
+const keywordsByTopic = new Map(
+  topics.map((topic) => [topic.nome, (topic.termos ?? []).map((keyword) => normalizeText(keyword))] as const),
 );
 
 /**
- * A pergunta cita o tema? Com nomeTema, só os termos daquele tema; sem ele, de qualquer tema da base.
+ * A pergunta cita o tema? Com topicName, só os termos daquele tema; sem ele, de qualquer tema da base.
  * Tema sem termos cadastrados não trava (devolve true).
  */
-export function mencionaTema(texto: string, nomeTema?: string): boolean {
-  const termos = nomeTema ? termosPorTema.get(nomeTema) : [...termosPorTema.values()].flat();
-  if (!termos || (nomeTema && termos.length === 0)) return true;
-  const comEspacos = ` ${texto} `;
-  return termos.some((termo) => comEspacos.includes(` ${termo} `));
+export function mentionsTopic(text: string, topicName?: string): boolean {
+  const keywords = topicName ? keywordsByTopic.get(topicName) : [...keywordsByTopic.values()].flat();
+  if (!keywords || (topicName && keywords.length === 0)) return true;
+  const padded = ` ${text} `;
+  return keywords.some((keyword) => padded.includes(` ${keyword} `));
 }
 
 // Termos que descrevem um atributo de qualquer benefício ("a operadora do vale", "o cartão do plano"):
 // não contam para dizer que a pergunta cita mais de um tema
-const TERMOS_GENERICOS = new Set(['beneficio', 'cartao', 'operadora', 'seguradora']);
+const GENERIC_KEYWORDS = new Set(['beneficio', 'cartao', 'operadora', 'seguradora']);
 
-/** Temas da base (com termos cadastrados) que a pergunta cita; com semGenericos, só pelos termos próprios do tema */
-export function temasMencionados(texto: string, semGenericos = false): string[] {
-  const comEspacos = ` ${texto} `;
-  return [...termosPorTema]
-    .filter(([, termos]) =>
-      termos.some((termo) => !(semGenericos && TERMOS_GENERICOS.has(termo)) && comEspacos.includes(` ${termo} `)),
+/** Temas da base (com termos cadastrados) que a pergunta cita; com withoutGeneric, só pelos termos próprios do tema */
+export function mentionedTopics(text: string, withoutGeneric = false): string[] {
+  const padded = ` ${text} `;
+  return [...keywordsByTopic]
+    .filter(([, keywords]) =>
+      keywords.some((keyword) => !(withoutGeneric && GENERIC_KEYWORDS.has(keyword)) && padded.includes(` ${keyword} `)),
     )
-    .map(([nome]) => nome);
+    .map(([name]) => name);
 }
 
-const PEDIDO_DE_CONTA = /\b(soma|somad[oa]s?|somar|total|junt[oa]s?|mais|diferenca)\b/;
+const CALCULATION_REQUEST = /\b(soma|somad[oa]s?|somar|total|junt[oa]s?|mais|diferenca)\b/;
 
 /** Pergunta com 2 ou mais temas ou que pede conta/comparação: nunca recebe resposta pronta */
-export function ehPerguntaComposta(texto: string): boolean {
-  return temasMencionados(texto, true).length >= 2 || PEDIDO_DE_CONTA.test(texto);
+export function isCompoundQuestion(text: string): boolean {
+  return mentionedTopics(text, true).length >= 2 || CALCULATION_REQUEST.test(text);
 }
 
 /**
  * Assunto de Pessoas reconhecido que não tem conteúdo na base (bônus, feriado, vale transporte...).
  * O termo do assunto sai antes de procurar o tema: "vale transporte" não conta como o tema do vale alimentação.
  */
-export function ehAssuntoSemConteudo(texto: string): boolean {
-  if (!casaAlguma(texto, ASSUNTOS_PESSOAS)) return false;
-  const semAssunto = ASSUNTOS_PESSOAS.reduce((resto, padrao) => resto.replace(new RegExp(padrao.source, 'g'), ' '), texto);
-  return temasMencionados(semAssunto).length === 0;
+export function isUncoveredSubject(text: string): boolean {
+  if (!matchesAny(text, PEOPLE_SUBJECTS)) return false;
+  const withoutSubject = PEOPLE_SUBJECTS.reduce((rest, pattern) => rest.replace(new RegExp(pattern.source, 'g'), ' '), text);
+  return mentionedTopics(withoutSubject).length === 0;
 }
 
 /** A mensagem tem um sentido identificável: pergunta de conteúdo, tema da base ou assunto de Pessoas */
-export function temSentido(mensagem: string, texto: string): boolean {
-  return pareceConteudo(mensagem) || temasMencionados(texto).length > 0 || casaAlguma(texto, ASSUNTOS_PESSOAS);
+export function hasMeaning(message: string, text: string): boolean {
+  return looksLikeContent(message) || mentionedTopics(text).length > 0 || matchesAny(text, PEOPLE_SUBJECTS);
 }
 
-const LISTA_BENEFICIOS =
+const BENEFITS_LIST =
   /\b((quais|que) (sao )?(os )?(meus )?beneficios|meus beneficios|(lista|relacao) (de|dos) (meus )?beneficios|o que (eu )?recebo da empresa|beneficios (que )?eu tenho)\b/;
 
 /** "Quais benefícios eu tenho?" e variações, sem citar um tema específico */
-export function ehListaBeneficios(texto: string): boolean {
-  if (!LISTA_BENEFICIOS.test(texto)) return false;
-  return temasMencionados(texto.replace(/\bbeneficios?\b/g, ' ')).length === 0;
+export function isBenefitsList(text: string): boolean {
+  if (!BENEFITS_LIST.test(text)) return false;
+  return mentionedTopics(text.replace(/\bbeneficios?\b/g, ' ')).length === 0;
 }

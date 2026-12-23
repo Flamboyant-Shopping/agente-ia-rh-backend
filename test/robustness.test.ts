@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
-import { perfis } from '../src/data/loader.js';
+import { employees } from '../src/data/loader.js';
 
 let app: FastifyInstance;
 
@@ -51,7 +51,7 @@ describe('robustez', () => {
   });
 
   it('nenhuma rota devolve dados de confirmação', async () => {
-    const nascimentos = perfis.flatMap((perfil) => (perfil.cadastrado ? [perfil.confirmacao.nascimento] : []));
+    const nascimentos = employees.flatMap((perfil) => (perfil.cadastrado ? [perfil.confirmacao.nascimento] : []));
     const chat = await app.inject({ method: 'POST', url: '/api/chat', payload: { perfilId: 'bruno', mensagem: 'oi' } });
     const respostas = [
       chat,

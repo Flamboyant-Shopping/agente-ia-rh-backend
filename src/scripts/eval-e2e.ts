@@ -12,11 +12,11 @@ process.env.LLM_LIMITE_POR_MINUTO = '1000';
 
 const { buildApp } = await import('../app.js');
 const { MemoryStateStorage } = await import('../storage/memory-storage.js');
-const { buscarPerfil } = await import('../data/loader.js');
+const { findEmployee } = await import('../data/loader.js');
 const { env } = await import('../env.js');
-const { limparControlePerfis } = await import('../pipeline/employee-control.js');
-const { orcamentoDiario } = await import('../pipeline/generator.js');
-type SaidaChat = import('../pipeline/pipeline.js').SaidaChat;
+const { clearEmployeeControl } = await import('../pipeline/employee-control.js');
+const { dailyBudget } = await import('../pipeline/generator.js');
+type ChatOutput = import('../pipeline/pipeline.js').ChatOutput;
 
 interface Pergunta {
   id: string;
@@ -67,17 +67,17 @@ if (!process.argv.includes('--sim')) {
   }
 }
 
-// Estado em memória: a avaliação não mexe no arquivo do servidor (limparControlePerfis apagaria os bloqueios dele)
+// Estado em memória: a avaliação não mexe no arquivo do servidor (clearEmployeeControl apagaria os bloqueios dele)
 const app = await buildApp({ logger: false, armazenamento: new MemoryStateStorage() });
 
-async function enviar(perfilId: string, mensagem: string, sessaoId?: string): Promise<SaidaChat> {
+async function enviar(perfilId: string, mensagem: string, sessaoId?: string): Promise<ChatOutput> {
   const resposta = await app.inject({ method: 'POST', url: '/api/chat', payload: { perfilId, mensagem, sessaoId } });
-  return resposta.json() as SaidaChat;
+  return resposta.json() as ChatOutput;
 }
 
 interface Resultado {
   pergunta: Pergunta;
-  saida: SaidaChat;
+  saida: ChatOutput;
   custoUsd: number;
   acertou: boolean;
 }
@@ -85,8 +85,8 @@ interface Resultado {
 const resultados: Resultado[] = [];
 for (const pergunta of perguntas) {
   // Cada pergunta numa conversa nova, identificada; o limite de mensagens por minuto não entra na avaliação
-  limparControlePerfis();
-  const perfil = buscarPerfil(pergunta.perfilId);
+  clearEmployeeControl();
+  const perfil = findEmployee(pergunta.perfilId);
   if (!perfil?.cadastrado) throw new Error(`${pergunta.id}: perfil "${pergunta.perfilId}" não é cadastrado`);
   const { sessaoId } = await enviar(perfil.id, 'oi');
   await enviar(perfil.id, `${perfil.confirmacao.nascimento}, ${perfil.confirmacao.digitosCpf}`, sessaoId);
@@ -177,7 +177,7 @@ const linhas = [
 
 const relatorio = linhas.join('\n');
 console.log(relatorio);
-console.log(`\nGasto do dia registrado no orçamento: US$ ${orcamentoDiario.spentTodayUsd().toFixed(6)}`);
+console.log(`\nGasto do dia registrado no orçamento: US$ ${dailyBudget.spentTodayUsd().toFixed(6)}`);
 
 const indiceSalvar = process.argv.indexOf('--salvar');
 if (indiceSalvar !== -1) {

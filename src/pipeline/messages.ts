@@ -1,82 +1,82 @@
 // Todos os textos fixos do bot ficam aqui. O tom é provisório: quando o RH enviar o documento
 // de tom de voz, a troca é feita só neste arquivo.
 
-export const HORARIO_ATENDIMENTO = 'de segunda a sexta, das 8h às 18h';
+export const SUPPORT_HOURS = 'de segunda a sexta, das 8h às 18h';
 
 // Sem nome quando a resposta vai no mesmo balão de "Obrigado, Bruno! Dados confirmados."
-const inicial = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
-const comNome = (nome: string | undefined, texto: string) => (nome ? `${nome}, ${texto}` : inicial(texto));
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const withName = (name: string | undefined, text: string) => (name ? `${name}, ${text}` : capitalize(text));
 
-export const mensagens = {
+export const messages = {
   // Camada 1
-  mensagemVazia: 'Não consegui ler a sua mensagem. Pode escrever a sua dúvida de novo?',
-  mensagemLonga:
+  emptyMessage: 'Não consegui ler a sua mensagem. Pode escrever a sua dúvida de novo?',
+  longMessage:
     'Sua mensagem ficou um pouco longa para mim. Pode resumir a dúvida em poucas linhas, por favor?',
-  excessoMensagens:
+  tooManyMessages:
     'Recebi muitas mensagens em pouco tempo. Aguarde um instante e envie a sua dúvida de novo, por favor.',
 
   // Camada 2
-  naoCadastrado:
+  unregistered:
     'Olá! Este é um canal exclusivo para colaboradores. Não encontrei o seu número no nosso cadastro. Se você é colaborador, procure o Departamento Pessoal para atualizar o seu telefone.',
-  pedirConfirmacao: (nome: string) =>
-    `Olá, ${nome}! Eu sou o assistente de Pessoas. Para sua segurança, preciso confirmar quem é você. Envie a sua data de nascimento e os 3 primeiros dígitos do seu CPF, por exemplo: 25/12/1980, 456.`,
-  confirmacaoErrada: (restantes: number) =>
-    `Não consegui confirmar os seus dados. Confira e envie de novo a data de nascimento e os 3 primeiros dígitos do CPF, por exemplo: 25/12/1980, 456. Você ainda tem ${restantes} ${restantes === 1 ? 'tentativa' : 'tentativas'}.`,
-  confirmado: (nome: string) => `Obrigado, ${nome}! Dados confirmados. Como posso ajudar?`,
-  confirmadoComDuvida: (nome: string) => `Obrigado, ${nome}! Dados confirmados.`,
-  lembrarConfirmacao: 'Para continuar, preciso só da sua data de nascimento e dos 3 primeiros dígitos do CPF.',
-  bloqueado:
+  askVerification: (name: string) =>
+    `Olá, ${name}! Eu sou o assistente de Pessoas. Para sua segurança, preciso confirmar quem é você. Envie a sua data de nascimento e os 3 primeiros dígitos do seu CPF, por exemplo: 25/12/1980, 456.`,
+  verificationFailed: (remaining: number) =>
+    `Não consegui confirmar os seus dados. Confira e envie de novo a data de nascimento e os 3 primeiros dígitos do CPF, por exemplo: 25/12/1980, 456. Você ainda tem ${remaining} ${remaining === 1 ? 'tentativa' : 'tentativas'}.`,
+  verified: (name: string) => `Obrigado, ${name}! Dados confirmados. Como posso ajudar?`,
+  verifiedWithQuestion: (name: string) => `Obrigado, ${name}! Dados confirmados.`,
+  verificationReminder: 'Para continuar, preciso só da sua data de nascimento e dos 3 primeiros dígitos do CPF.',
+  locked:
     'Por segurança, o atendimento por este canal foi bloqueado depois de 3 tentativas sem sucesso. Procure o Departamento Pessoal para liberar o acesso.',
 
   // Camada 3
-  encerradoPeloAtendente: 'O atendimento foi encerrado. Se precisar, é só escrever sua dúvida.',
-  atendimentoEncerrado: (nome: string) =>
-    `Atendimento com a equipe encerrado, ${nome}. Se tiver outra dúvida, é só escrever.`,
+  closedByHumanAgent: 'O atendimento foi encerrado. Se precisar, é só escrever sua dúvida.',
+  humanAgentSessionClosed: (name: string) =>
+    `Atendimento com a equipe encerrado, ${name}. Se tiver outra dúvida, é só escrever.`,
 
   // Camada 4
-  saudacao: (nome: string) => `Olá, ${nome}! Em que posso ajudar hoje?`,
-  cortesia: (nome: string) => `Tudo ótimo, ${nome}! Em que posso ajudar?`,
-  agradecimento: (nome: string) => `Por nada, ${nome}! Se precisar de mais alguma coisa, é só chamar.`,
-  transbordo: (nome: string) =>
-    `Certo, ${nome}. Vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${HORARIO_ATENDIMENTO}.`,
-  sair: (nome: string) => `Até logo, ${nome}! Quando precisar, é só mandar uma mensagem.`,
-  convidarDuvida: (nome?: string) => (nome ? `Claro, ${nome}! Pode mandar a sua dúvida.` : 'Pode mandar a sua dúvida.'),
-  ciente: 'Que bom! Se precisar de mais alguma coisa, é só escrever.',
-  dadoPessoal: (nome?: string) =>
-    comNome(nome, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
+  greeting: (name: string) => `Olá, ${name}! Em que posso ajudar hoje?`,
+  courtesy: (name: string) => `Tudo ótimo, ${name}! Em que posso ajudar?`,
+  thanks: (name: string) => `Por nada, ${name}! Se precisar de mais alguma coisa, é só chamar.`,
+  handoff: (name: string) =>
+    `Certo, ${name}. Vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`,
+  goodbye: (name: string) => `Até logo, ${name}! Quando precisar, é só mandar uma mensagem.`,
+  inviteQuestion: (name?: string) => (name ? `Claro, ${name}! Pode mandar a sua dúvida.` : 'Pode mandar a sua dúvida.'),
+  acknowledgment: 'Que bom! Se precisar de mais alguma coisa, é só escrever.',
+  personalData: (name?: string) =>
+    withName(name, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
 
   // Camada 5
-  recusaConduta:
+  misconductRefusal:
     'Quero ajudar, mas preciso que a conversa siga com respeito. Se tiver uma dúvida sobre assuntos de Pessoas, estou à disposição.',
-  recusaBurla:
+  bypassRefusal:
     'Não posso fazer isso. Eu só respondo dúvidas sobre os seus próprios assuntos de Pessoas, seguindo as regras da empresa.',
-  foraDeEscopo: (nome?: string) =>
-    `Desculpe${nome ? `, ${nome},` : ','} mas eu só consigo ajudar com assuntos de Pessoas, como benefícios, férias e plano de saúde.`,
+  outOfScope: (name?: string) =>
+    `Desculpe${name ? `, ${name},` : ','} mas eu só consigo ajudar com assuntos de Pessoas, como benefícios, férias e plano de saúde.`,
 
   // Camada 6
-  aberturas: [
-    (nome: string) => `Claro, ${nome}!`,
-    (nome: string) => `${nome}, aqui vai a informação:`,
+  openings: [
+    (name: string) => `Claro, ${name}!`,
+    (name: string) => `${name}, aqui vai a informação:`,
   ],
-  itemSensivel: (nome?: string) =>
-    comNome(nome, `esse assunto precisa de um cuidado especial, então vou passar para uma pessoa da equipe de Pessoas. O atendimento humano funciona ${HORARIO_ATENDIMENTO}.`),
+  sensitiveItem: (name?: string) =>
+    withName(name, `esse assunto precisa de um cuidado especial, então vou passar para uma pessoa da equipe de Pessoas. O atendimento humano funciona ${SUPPORT_HOURS}.`),
 
   // Camada 7
-  aberturaGerada: (nome?: string) =>
-    comNome(nome, 'não achei uma resposta exata para a sua pergunta, mas estas informações devem ajudar:'),
-  aberturaBeneficios: (nome?: string) => comNome(nome, 'na base eu tenho informações sobre estes benefícios para você:'),
-  fechamentoBeneficios: 'A lista completa dos seus benefícios é confirmada com o Departamento Pessoal.',
-  // Só quando o Claude devolve confiança abaixo de CONFIANCA_OFERTA_ATENDENTE (resposta completa não leva a oferta)
-  ofertaAtendente: 'Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.',
+  generatedOpening: (name?: string) =>
+    withName(name, 'não achei uma resposta exata para a sua pergunta, mas estas informações devem ajudar:'),
+  benefitsListOpening: (name?: string) => withName(name, 'na base eu tenho informações sobre estes benefícios para você:'),
+  benefitsListClosing: 'A lista completa dos seus benefícios é confirmada com o Departamento Pessoal.',
+  // Só quando o Claude devolve confiança abaixo de HUMAN_AGENT_OFFER_CONFIDENCE (resposta completa não leva a oferta)
+  humanAgentOffer: 'Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.',
   // Dúvidas guardadas antes da confirmação, além da respondida
-  outrasDuvidas: (temas: string[]) =>
-    `Você também perguntou sobre ${temas.length > 1 ? `${temas.slice(0, -1).join(', ')} e ${temas.at(-1)}` : temas[0]}. Quer que eu responda?`,
+  otherQuestions: (topics: string[]) =>
+    `Você também perguntou sobre ${topics.length > 1 ? `${topics.slice(0, -1).join(', ')} e ${topics.at(-1)}` : topics[0]}. Quer que eu responda?`,
 
   // Camada 8
-  semInformacao: (nome?: string) =>
-    comNome(nome, `ainda não tenho essa informação. Anotei a sua dúvida para a equipe de Pessoas. Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.`),
-  naoEntendi: (nome?: string) =>
-    comNome(nome, 'não entendi bem a sua dúvida. Pode escrever com mais detalhes, por exemplo: "como funciona o vale alimentação nas férias?"'),
-  transbordoAutomatico: (nome?: string) =>
-    comNome(nome, `como não consegui ajudar nas últimas perguntas, vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${HORARIO_ATENDIMENTO}.`),
+  noInformation: (name?: string) =>
+    withName(name, `ainda não tenho essa informação. Anotei a sua dúvida para a equipe de Pessoas. Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.`),
+  notUnderstood: (name?: string) =>
+    withName(name, 'não entendi bem a sua dúvida. Pode escrever com mais detalhes, por exemplo: "como funciona o vale alimentação nas férias?"'),
+  autoHandoff: (name?: string) =>
+    withName(name, `como não consegui ajudar nas últimas perguntas, vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`),
 };

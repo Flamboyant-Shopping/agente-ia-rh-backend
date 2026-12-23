@@ -1,96 +1,96 @@
-import type { Camada } from '../context.js';
-import { registrarTentativaErrada, zerarTentativas } from '../employee-control.js';
-import { temSentido } from '../conversation.js';
-import { mensagens } from '../messages.js';
-import { normalizarTexto } from '../normalize.js';
-import { registrarAlerta } from '../records.js';
-import type { Sessao } from '../sessions.js';
-import { ehMensagemPadrao } from './layer4-commands.js';
+import type { Layer } from '../context.js';
+import { recordFailedAttempt, resetAttempts } from '../employee-control.js';
+import { hasMeaning } from '../conversation.js';
+import { messages } from '../messages.js';
+import { normalizeText } from '../normalize.js';
+import { recordAlert } from '../records.js';
+import type { Session } from '../sessions.js';
+import { isStandardMessage } from './layer4-commands.js';
 
 // Aceita "12/03/1990, 123", "12/03/1990 123", "12-03-1990 123" e "12031990 123"
-const FORMATO_CONFIRMACAO = /(\d{2})[/.-]?(\d{2})[/.-]?(\d{4})\D+(\d{3})/;
+const VERIFICATION_FORMAT = /(\d{2})[/.-]?(\d{2})[/.-]?(\d{4})\D+(\d{3})/;
 
 // Parece uma tentativa de confirmação: algo como uma data ou uma sequência de 3 dígitos
-const PARECE_CONFIRMACAO = /\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}|\d{8}|(^|\D)\d{3}(\D|$)/;
+const LOOKS_LIKE_VERIFICATION = /\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}|\d{8}|(^|\D)\d{3}(\D|$)/;
 
 // Apresentação, com ou sem saudação antes: "o meu nome é Bruno", "sou o Bruno Lima", "aqui é a Ana"
-const APRESENTACAO =
+const INTRODUCTION =
   /^((oi+|ola|opa|e ai|bom dia|boa tarde|boa noite) )*((o )?meu nome (e|eh)|me chamo|aqui (e|eh)( o| a)?|(eu )?sou( o| a)?|e( o| a)) [a-z]+( [a-z]+){0,2}$/;
 
 /** Só pergunta de conteúdo (mesma regra da lacuna) vira dúvida pendente: saudação, apresentação e "ok" não */
-function ehDuvidaPendente(mensagem: string, texto: string): boolean {
-  return temSentido(mensagem, texto) && !ehMensagemPadrao(texto) && !APRESENTACAO.test(texto);
+function isPendingQuestion(message: string, text: string): boolean {
+  return hasMeaning(message, text) && !isStandardMessage(text) && !INTRODUCTION.test(text);
 }
 
 /** Dúvidas guardadas antes da confirmação; as mais antigas saem */
-const MAX_PENDENTES = 3;
+const MAX_PENDING = 3;
 
 /** Guarda a dúvida no fim da fila; repetida, só passa para o fim */
-function guardarPendente(sessao: Sessao, mensagem: string, texto: string) {
-  const fila = sessao.perguntasPendentes.filter((pergunta) => normalizarTexto(pergunta) !== texto);
-  fila.push(mensagem);
-  sessao.perguntasPendentes = fila.slice(-MAX_PENDENTES);
+function storePendingQuestion(session: Session, message: string, text: string) {
+  const queue = session.pendingQuestions.filter((question) => normalizeText(question) !== text);
+  queue.push(message);
+  session.pendingQuestions = queue.slice(-MAX_PENDING);
 }
 
-function lerConfirmacao(mensagem: string) {
-  const achado = FORMATO_CONFIRMACAO.exec(mensagem);
-  if (!achado) return null;
-  const [, dia, mes, ano, digitos] = achado;
-  return { nascimento: `${dia}/${mes}/${ano}`, digitosCpf: digitos };
+function parseVerification(message: string) {
+  const match = VERIFICATION_FORMAT.exec(message);
+  if (!match) return null;
+  const [, day, month, year, digits] = match;
+  return { birthDate: `${day}/${month}/${year}`, cpfPrefix: digits };
 }
 
 // Camada 2: identificação do colaborador
-export const camada2Identificacao: Camada = async ({ perfil, sessao, mensagem, texto }) => {
-  if (!perfil.cadastrado) {
-    sessao.estado = 'bloqueado';
-    return { respostas: [mensagens.naoCadastrado] };
+export const layer2Identification: Layer = async ({ employee, session, message, text }) => {
+  if (!employee.cadastrado) {
+    session.state = 'bloqueado';
+    return { replies: [messages.unregistered] };
   }
 
   // O perfil bloqueado é tratado antes da esteira (pipeline.ts)
-  if (sessao.estado !== 'aguardando-confirmacao') return null;
+  if (session.state !== 'aguardando-confirmacao') return null;
 
   // Primeira mensagem: cumprimenta e guarda a dúvida, se houver, para depois da confirmação
-  if (!sessao.confirmacaoPedida) {
-    sessao.confirmacaoPedida = true;
-    if (ehDuvidaPendente(mensagem, texto)) guardarPendente(sessao, mensagem, texto);
-    return { respostas: [mensagens.pedirConfirmacao(perfil.primeiroNome)] };
+  if (!session.verificationRequested) {
+    session.verificationRequested = true;
+    if (isPendingQuestion(message, text)) storePendingQuestion(session, message, text);
+    return { replies: [messages.askVerification(employee.primeiroNome)] };
   }
 
   // Outra coisa no lugar da confirmação (ex.: a dúvida repetida): não conta tentativa
-  if (!PARECE_CONFIRMACAO.test(mensagem)) {
-    if (ehDuvidaPendente(mensagem, texto)) guardarPendente(sessao, mensagem, texto);
-    return { respostas: [mensagens.lembrarConfirmacao] };
+  if (!LOOKS_LIKE_VERIFICATION.test(message)) {
+    if (isPendingQuestion(message, text)) storePendingQuestion(session, message, text);
+    return { replies: [messages.verificationReminder] };
   }
 
-  const dados = lerConfirmacao(mensagem);
-  const certo =
-    dados !== null &&
-    dados.nascimento === perfil.confirmacao.nascimento &&
-    dados.digitosCpf === perfil.confirmacao.digitosCpf;
+  const parsed = parseVerification(message);
+  const correct =
+    parsed !== null &&
+    parsed.birthDate === employee.confirmacao.nascimento &&
+    parsed.cpfPrefix === employee.confirmacao.digitosCpf;
 
-  if (certo) {
-    sessao.estado = 'identificado';
-    zerarTentativas(perfil.id);
+  if (correct) {
+    session.state = 'identificado';
+    resetAttempts(employee.id);
     // A mais recente é respondida; as outras só são lembradas no mesmo balão
-    const pendentes = sessao.perguntasPendentes;
-    sessao.perguntasPendentes = [];
-    const pendente = pendentes.at(-1);
-    if (pendente) {
+    const pending = session.pendingQuestions;
+    session.pendingQuestions = [];
+    const latest = pending.at(-1);
+    if (latest) {
       return {
-        respostas: [mensagens.confirmadoComDuvida(perfil.primeiroNome)],
-        reprocessar: pendente,
-        outrasPendentes: pendentes.slice(0, -1),
+        replies: [messages.verifiedWithQuestion(employee.primeiroNome)],
+        reprocess: latest,
+        otherPendingQuestions: pending.slice(0, -1),
       };
     }
-    return { respostas: [mensagens.confirmado(perfil.primeiroNome)] };
+    return { replies: [messages.verified(employee.primeiroNome)] };
   }
 
   // As tentativas contam para o perfil: abrir outra sessão não dá novas chances
-  const restantes = registrarTentativaErrada(perfil.id);
-  if (restantes === 0) {
-    sessao.estado = 'bloqueado';
-    registrarAlerta(perfil.id, 'identificacao', mensagem);
-    return { respostas: [mensagens.bloqueado] };
+  const remaining = recordFailedAttempt(employee.id);
+  if (remaining === 0) {
+    session.state = 'bloqueado';
+    recordAlert(employee.id, 'identificacao', message);
+    return { replies: [messages.locked] };
   }
-  return { respostas: [mensagens.confirmacaoErrada(restantes)] };
+  return { replies: [messages.verificationFailed(remaining)] };
 };

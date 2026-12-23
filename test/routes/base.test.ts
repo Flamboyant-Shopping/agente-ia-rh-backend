@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itens } from '../../src/data/loader.js';
+import { knowledgeItems } from '../../src/data/loader.js';
 import { criarAppDeTeste } from '../helpers/app.js';
 
 // Casos cobertos:
@@ -21,7 +21,7 @@ describe('GET /api/base', () => {
   it('responde 200 sem filtro com todos os itens e os temas', async () => {
     const { status, corpo } = await base('/api/base');
     expect(status).toBe(200);
-    expect(corpo.itens).toHaveLength(itens.length);
+    expect(corpo.itens).toHaveLength(knowledgeItems.length);
     expect(corpo.temas).toHaveLength(9);
   });
 

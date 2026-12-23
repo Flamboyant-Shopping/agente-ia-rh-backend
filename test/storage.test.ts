@@ -6,9 +6,9 @@ import { buildApp } from '../src/app.js';
 import { FileStateStorage } from '../src/storage/file-storage.js';
 import type { StateStorage } from '../src/storage/storage.js';
 import { RuntimeState } from '../src/storage/runtime-state.js';
-import { buscarPerfil } from '../src/data/loader.js';
-import type { PerfilCadastrado } from '../src/domain/types.js';
-import { estaBloqueado, limparControlePerfis, registrarTentativaErrada } from '../src/pipeline/employee-control.js';
+import { findEmployee } from '../src/data/loader.js';
+import type { RegisteredEmployee } from '../src/domain/types.js';
+import { isLocked, clearEmployeeControl, recordFailedAttempt } from '../src/pipeline/employee-control.js';
 import { DailyBudget } from '../src/pipeline/budget.js';
 
 // Estado que sobrevive ao reinício: cada "instância" é um RuntimeState novo, com a memória zerada, lendo o mesmo arquivo
@@ -27,13 +27,13 @@ beforeEach(async () => {
   pasta = await mkdtemp(join(tmpdir(), 'estado-'));
   caminho = join(pasta, 'dados-runtime', 'estado.json');
   aviso = vi.fn<(mensagem: string) => void>();
-  limparControlePerfis();
+  clearEmployeeControl();
 });
 
 afterEach(async () => {
   instancia?.shutdown();
   instancia = undefined;
-  limparControlePerfis();
+  clearEmployeeControl();
   vi.useRealTimers();
   await rm(pasta, { recursive: true, force: true });
 });
@@ -41,7 +41,7 @@ afterEach(async () => {
 /** Sobe uma "instância": memória do controle zerada, orçamento novo, estado lido do arquivo */
 async function subir(armazenamento: StateStorage = new FileStateStorage(caminho, { warn: aviso })) {
   instancia?.shutdown();
-  limparControlePerfis();
+  clearEmployeeControl();
   const orcamento = new DailyBudget(1);
   instancia = new RuntimeState(armazenamento, orcamento, { warn: aviso });
   await instancia.load();
@@ -64,15 +64,15 @@ async function escrever(conteudo: string) {
 describe('reinício do servidor', () => {
   it('bloqueio, tentativas e gasto do dia continuam na nova instância', async () => {
     const primeira = await subir();
-    for (let i = 0; i < 3; i++) registrarTentativaErrada('bruno');
-    registrarTentativaErrada('carla');
+    for (let i = 0; i < 3; i++) recordFailedAttempt('bruno');
+    recordFailedAttempt('carla');
     primeira.orcamento.add(0.2);
     primeira.orcamento.add(0.15);
     await derrubar();
 
     const segunda = await subir();
-    expect(estaBloqueado('bruno')).toBe(true);
-    expect(registrarTentativaErrada('carla')).toBe(1);
+    expect(isLocked('bruno')).toBe(true);
+    expect(recordFailedAttempt('carla')).toBe(1);
     expect(segunda.orcamento.spentTodayUsd()).toBeCloseTo(0.35, 10);
     expect(aviso).not.toHaveBeenCalled();
   });
@@ -88,7 +88,7 @@ describe('reinício do servidor', () => {
   });
 
   it('pelo app: 3 confirmações erradas, fecha e sobe de novo, e o perfil continua bloqueado', async () => {
-    const bruno = buscarPerfil('bruno') as PerfilCadastrado;
+    const bruno = findEmployee('bruno') as RegisteredEmployee;
     const armazenamento = new FileStateStorage(caminho, { warn: aviso });
     const enviar = (app: Awaited<ReturnType<typeof buildApp>>, mensagem: string, sessaoId?: string) =>
       app.inject({ method: 'POST', url: '/api/chat', payload: { perfilId: bruno.id, mensagem, sessaoId } });
@@ -99,7 +99,7 @@ describe('reinício do servidor', () => {
       await enviar(app1, tentativa, sessaoId);
     }
     await app1.close();
-    limparControlePerfis();
+    clearEmployeeControl();
 
     const app2 = await buildApp({ logger: false, armazenamento });
     const resposta = (await enviar(app2, 'oi')).json();
@@ -111,7 +111,7 @@ describe('reinício do servidor', () => {
 describe('carga do arquivo', () => {
   it('arquivo ausente: estado vazio, sem aviso', async () => {
     const { orcamento } = await subir();
-    expect(estaBloqueado('bruno')).toBe(false);
+    expect(isLocked('bruno')).toBe(false);
     expect(orcamento.spentTodayUsd()).toBe(0);
     expect(aviso).not.toHaveBeenCalled();
   });
@@ -139,19 +139,19 @@ describe('carga do arquivo', () => {
     const salvo = { perfis: { bruno: { tentativasErradas: 3, bloqueadoAte: MEIO_DIA.getTime() - MINUTO } } };
     await escrever(JSON.stringify(salvo));
     await subir();
-    expect(estaBloqueado('bruno')).toBe(false);
-    expect(registrarTentativaErrada('bruno')).toBe(2);
+    expect(isLocked('bruno')).toBe(false);
+    expect(recordFailedAttempt('bruno')).toBe(2);
   });
 
   it('bloqueio que vence depois do reinício: continua até o horário e depois libera', async () => {
     await subir();
-    for (let i = 0; i < 3; i++) registrarTentativaErrada('bruno');
+    for (let i = 0; i < 3; i++) recordFailedAttempt('bruno');
     await derrubar();
     vi.setSystemTime(MEIO_DIA.getTime() + 29 * MINUTO);
     await subir();
-    expect(estaBloqueado('bruno')).toBe(true);
+    expect(isLocked('bruno')).toBe(true);
     vi.setSystemTime(MEIO_DIA.getTime() + 31 * MINUTO);
-    expect(estaBloqueado('bruno')).toBe(false);
+    expect(isLocked('bruno')).toBe(false);
   });
 
   it('gasto de um dia anterior é descartado', async () => {

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buscarPerfil } from '../../src/data/loader.js';
-import type { Perfil } from '../../src/domain/types.js';
+import { findEmployee } from '../../src/data/loader.js';
+import type { Employee } from '../../src/domain/types.js';
 import { env } from '../../src/env.js';
-import { GeradorClaude } from '../../src/pipeline/claude-generator.js';
-import { mensagens } from '../../src/pipeline/messages.js';
+import { ClaudeGenerator } from '../../src/pipeline/claude-generator.js';
+import { messages } from '../../src/pipeline/messages.js';
 import { DailyBudget } from '../../src/pipeline/budget.js';
-import { definirGerador } from '../../src/pipeline/pipeline.js';
+import { setGenerator } from '../../src/pipeline/pipeline.js';
 import { PROMPT_SISTEMA } from '../../src/pipeline/system-prompt.js';
 import { TfidfRetriever } from '../../src/rag/retriever.js';
 import { TURN_WINDOW } from '../../src/rag/memory.js';
@@ -54,7 +54,7 @@ describe('teste manual: dado pessoal antes das camadas 6 e 7', () => {
   it('"quanto eu ganho de vale refeição por mês?" cita o tema: não é dado pessoal e a busca acha o valor do vale', async () => {
     const pergunta = 'quanto eu ganho de vale refeição por mês?';
     expect((await perguntar('bruno', pergunta)).camada).not.toBe(4);
-    const [primeiro] = await new TfidfRetriever().search(pergunta, buscarPerfil('bruno') as Perfil, 3);
+    const [primeiro] = await new TfidfRetriever().search(pergunta, findEmployee('bruno') as Employee, 3);
     expect(primeiro.item.id).toBe('va-valor');
   });
 });
@@ -256,7 +256,7 @@ describe('teste manual 3: cortesia na camada 4', () => {
 describe('teste manual: busca', () => {
   // A busca decide quais trechos vão ao Claude; no modo roteirizado (sem chave), a confiança é a própria similaridade
   it('"por onde vou receber o vale?" traz o item do cartão em 1º, acima do limiar da camada 7', async () => {
-    const [primeiro] = await new TfidfRetriever().search('por onde vou receber o vale?', buscarPerfil('bruno') as Perfil, 3);
+    const [primeiro] = await new TfidfRetriever().search('por onde vou receber o vale?', findEmployee('bruno') as Employee, 3);
     expect(primeiro.item.id).toBe('va-admissao-prazo');
     expect(primeiro.score).toBeGreaterThanOrEqual(env.LIMIAR_GERADA);
   });
@@ -303,20 +303,20 @@ describe('teste manual 4: com o Claude (modelo falso)', () => {
   const promptDa = (indice: number) => JSON.stringify(chat.resposta.mock.calls[indice][0].map((m) => m.content));
 
   beforeAll(() => {
-    definirGerador(
-      new GeradorClaude({
-        criarModelo: chat.criarModelo,
-        modelo: 'claude-haiku-5-5',
+    setGenerator(
+      new ClaudeGenerator({
+        createModel: chat.criarModelo,
+        model: 'claude-haiku-5-5',
         maxTokens: 800,
         timeoutMs: 1000,
-        limitePorMinuto: 1000,
-        precos: PRECOS,
-        orcamento: new DailyBudget(1),
-        registro: { warn: () => {} },
+        callsPerMinute: 1000,
+        prices: PRECOS,
+        budget: new DailyBudget(1),
+        logger: { warn: () => {} },
       }),
     );
   });
-  afterAll(() => definirGerador());
+  afterAll(() => setGenerator());
   beforeEach(() => {
     chat.resposta.mockClear();
     chat.texto.mockClear();
@@ -355,7 +355,7 @@ describe('teste manual 4: com o Claude (modelo falso)', () => {
     saidaResposta = { resposta: 'Bruno, o vale é proporcional.', tema: 'Vale Alimentação / Refeição', confianca, itensUsados: ['va-admissao-valor'] };
     const saida = await perguntar('bruno', DESCONTO_15_DIAS);
     expect(saida.camada).toBe(7);
-    expect(saida.respostas[0].includes(mensagens.ofertaAtendente)).toBe(comOferta);
+    expect(saida.respostas[0].includes(messages.humanAgentOffer)).toBe(comOferta);
   });
 
   it('resposta da camada 6 com resumo da memória: llm.chamadas mostra o resumo e o custo dele', async () => {

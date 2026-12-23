@@ -1,21 +1,21 @@
-import type { ItemBase, Perfil, Publico } from './types.js';
+import type { Audience, Employee, KnowledgeItem } from './types.js';
 
 // Campo ausente no público = aceita qualquer valor
-function aceita<T>(permitidos: T[] | undefined, valor: T): boolean {
-  return permitidos === undefined || permitidos.includes(valor);
+function accepts<T>(allowed: T[] | undefined, value: T): boolean {
+  return allowed === undefined || allowed.includes(value);
 }
 
-function publicoCasa(publico: Publico, perfil: Perfil): boolean {
-  if (!perfil.cadastrado) return false;
+function audienceMatches(audience: Audience, employee: Employee): boolean {
+  if (!employee.cadastrado) return false;
   return (
-    aceita(publico.contratos, perfil.contrato) &&
-    aceita(publico.niveis, perfil.nivel) &&
-    aceita(publico.areas, perfil.area) &&
-    aceita(publico.unidades, perfil.unidade)
+    accepts(audience.contratos, employee.contrato) &&
+    accepts(audience.niveis, employee.nivel) &&
+    accepts(audience.areas, employee.area) &&
+    accepts(audience.unidades, employee.unidade)
   );
 }
 
 /** Itens da base que o perfil pode receber. Número não cadastrado não recebe nenhum. */
-export function itensParaPerfil(perfil: Perfil, itens: ItemBase[]): ItemBase[] {
-  return itens.filter((item) => publicoCasa(item.publico, perfil));
+export function itemsForEmployee(employee: Employee, items: KnowledgeItem[]): KnowledgeItem[] {
+  return items.filter((item) => audienceMatches(item.publico, employee));
 }

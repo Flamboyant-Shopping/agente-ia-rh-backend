@@ -22,16 +22,13 @@
     "avaliar:ponta-a-ponta": "tsx src/scripts/eval-e2e.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.137.0",
     "@fastify/cors": "^11.3.1",
     "@huggingface/transformers": "^4.3.1",
     "@langchain/anthropic": "^1.6.0",
     "@langchain/classic": "^1.0.55",
-    "@langchain/community": "^1.1.29",
     "@langchain/core": "^1.3.0",
     "dotenv": "^18.0.8",
     "fastify": "^5.12.7",
-    "langchain": "^1.5.19",
     "zod": "^4.6.7"
   },
   "devDependencies": {

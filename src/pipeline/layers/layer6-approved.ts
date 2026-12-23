@@ -1,57 +1,57 @@
-import { passaAprovada } from '../search.js';
-import type { Camada } from '../context.js';
+import { passesApproved } from '../search.js';
+import type { Layer } from '../context.js';
 import {
-  CONTINUACAO,
-  ehAssuntoSemConteudo,
-  ehCasoEspecifico,
-  ehListaBeneficios,
-  ehPerguntaComposta,
-  mencionaTema,
+  FOLLOW_UP,
+  isUncoveredSubject,
+  isSpecificCase,
+  isBenefitsList,
+  isCompoundQuestion,
+  mentionsTopic,
 } from '../conversation.js';
-import { mensagens } from '../messages.js';
+import { messages } from '../messages.js';
 
 // Camada 6: respostas aprovadas, pela similaridade do buscador configurado (TF-IDF ou embeddings, ver rag/retriever.ts).
-export const camada6Aprovadas: Camada = async (contexto) => {
-  const { perfil, sessao, ranking, semNome, texto, limiares } = contexto;
-  if (!perfil.cadastrado) return null;
+export const layer6Approved: Layer = async (context) => {
+  const { employee, session, ranking, omitName, text, thresholds } = context;
+  if (!employee.cadastrado) return null;
   // Lista de benefícios (resolvida sem busca) e assunto de Pessoas sem conteúdo na base: nunca resposta pronta
-  if (ehListaBeneficios(texto) || ehAssuntoSemConteudo(texto)) return null;
+  if (isBenefitsList(text) || isUncoveredSubject(text)) return null;
 
-  const melhor = (await ranking())[0];
-  if (!melhor || !passaAprovada(melhor, limiares)) return null;
+  const best = (await ranking())[0];
+  if (!best || !passesApproved(best, thresholds)) return null;
 
   // Trava: só há resposta pronta se a pergunta cita o tema do item ("vale", "plano", "ticket"... em topics.json).
   // Sem tema, a pergunta pode ser de outro assunto com palavras parecidas: a camada 7 decide com o Claude.
-  if (!mencionaTema(texto, melhor.item.tema)) {
-    contexto.principal = melhor.item;
+  if (!mentionsTopic(text, best.item.tema)) {
+    context.mainItem = best.item;
     return null;
   }
 
-  const nome = semNome ? undefined : perfil.primeiroNome;
-  if (melhor.item.sensivel) {
-    sessao.estado = 'com-atendente';
-    sessao.semCertezaSeguidas = 0;
+  const name = omitName ? undefined : employee.primeiroNome;
+  if (best.item.sensivel) {
+    session.state = 'com-atendente';
+    session.consecutiveUncertain = 0;
     return {
-      respostas: [mensagens.itemSensivel(nome)],
-      transbordo: true,
-      confianca: melhor.similaridade,
-      itensUsados: [melhor.item],
+      replies: [messages.sensitiveItem(name)],
+      handoff: true,
+      confidence: best.similarity,
+      usedItems: [best.item],
     };
   }
 
   // Continuação ou caso concreto da pessoa: a camada 7 aplica a regra em vez da resposta pronta.
   // Mensagem que depende da conversa ("e quanto custa isso?") nunca recebe resposta pronta, mesmo com score alto.
   // Pergunta com mais de um tema ou que pede conta ("somado", "diferença") também vai para a camada 7.
-  if (contexto.rankingComContexto || ehCasoEspecifico(texto) || CONTINUACAO.test(texto) || ehPerguntaComposta(texto)) {
-    contexto.principal = melhor.item;
+  if (context.rankingWithContext || isSpecificCase(text) || FOLLOW_UP.test(text) || isCompoundQuestion(text)) {
+    context.mainItem = best.item;
     return null;
   }
 
-  sessao.semCertezaSeguidas = 0;
-  const abertura = nome && mensagens.aberturas[sessao.historico.length % mensagens.aberturas.length](nome);
+  session.consecutiveUncertain = 0;
+  const opening = name && messages.openings[session.history.length % messages.openings.length](name);
   return {
-    respostas: [abertura ? `${abertura} ${melhor.item.respostaAprovada}` : melhor.item.respostaAprovada],
-    confianca: melhor.similaridade,
-    itensUsados: [melhor.item],
+    replies: [opening ? `${opening} ${best.item.respostaAprovada}` : best.item.respostaAprovada],
+    confidence: best.similarity,
+    usedItems: [best.item],
   };
 };

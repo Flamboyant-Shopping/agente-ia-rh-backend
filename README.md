@@ -231,7 +231,7 @@ As camadas 4 a 8 usam a busca configurada em `RETRIEVER`, pela interface `Retrie
 | `RETRIEVER` | Como funciona | Limiares |
 | --- | --- | --- |
 | `tfidf` | `TfidfRetriever`: TF-IDF com cosseno sobre a pergunta principal e as variações (`src/pipeline/search.ts`) | `LIMIAR_APROVADA` e `LIMIAR_GERADA` |
-| `embeddings` | `EmbeddingsRetriever`: LangChain.js com `HuggingFaceTransformersEmbeddings` (modelo local, formato e5 com `query: ` e `passage: `) num `MemoryVectorStore`. Cada item vira um documento para a pergunta principal e um por variação (a resposta aprovada fica fora do índice); o resultado fica com o melhor score de cada item | `LIMIAR_APROVADA_EMB` e `LIMIAR_GERADA_EMB` |
+| `embeddings` | `EmbeddingsRetriever`: `TransformersEmbeddings` (classe própria em `src/rag/transformers-embeddings.ts`: modelo local com o Transformers.js, formato e5 com `query: ` e `passage: `) num `MemoryVectorStore` do LangChain.js. Cada item vira um documento para a pergunta principal e um por variação (a resposta aprovada fica fora do índice); o resultado fica com o melhor score de cada item | `LIMIAR_APROVADA_EMB` e `LIMIAR_GERADA_EMB` |
 | `hibrido` (padrão) | `HybridRetriever`: roda os dois e combina os rankings por Reciprocal Rank Fusion (k=60). Camada 6 só quando o TF-IDF passa de `LIMIAR_APROVADA` e o 1º dele é também o 1º dos embeddings; camada 7 recebe os 3 primeiros da fusão e os seguintes a até `MARGEM_TRECHOS` do 1º (até `MAX_TRECHOS`), e o Claude escolhe; camada 8 sem Claude só quando os dois ficam abaixo dos próprios limiares de geração | Os dos dois buscadores |
 
 Com `embeddings` ou `hibrido` (o padrão), a API indexa a base ao subir e registra o tempo no log: cerca de 3 s com o modelo em cache. **Na primeira vez, ela baixa o modelo de cerca de 470 MB para `.cache/`**, então precisa de internet e de alguns minutos; rode `npm run dev` uma vez antes de uma demonstração. Sem internet e sem cache, use `RETRIEVER=tfidf`.
@@ -240,7 +240,7 @@ Em todos os modos, uma mensagem de continuação explícita ("e quanto…", "iss
 
 **Por que o padrão é `hibrido`:** na rodada final (`docs/avaliacao/busca-hibrida.md` e `docs/avaliacao/ponta-a-ponta.md`), o híbrido atendeu os três critérios: nenhuma resposta pronta com o item errado, item certo entregue ao Claude em 97,3% das perguntas com resposta e, de ponta a ponta com o Claude real, as 15 perguntas sem resposta terminando na camada 8. **A busca está congelada até o piloto:** melhorias vêm de conteúdo (variações no `base.json`), não de algoritmo.
 
-Instalação: o `.npmrc` usa `legacy-peer-deps`. O `@langchain/community` declara como dependência opcional o `@browserbasehq/stagehand`, que exige `zod` 3 e `dotenv` 16 (o projeto usa `zod` 4 e `dotenv` 18), e pede `@huggingface/transformers` 3 (o projeto usa o 4, que funciona com ele). Sem a opção, o `npm install` para no conflito. Não há como evitar instalando só subpacotes: o `HuggingFaceTransformersEmbeddings` só existe no `@langchain/community` (não há um `@langchain/huggingface`). Nada do stagehand é usado.
+Instalação: o `.npmrc` usa `legacy-peer-deps` por causa do `@langchain/community`, que declarava dependências opcionais em conflito com o projeto (`zod` 3, `dotenv` 16 e `@huggingface/transformers` 3). O pacote foi descontinuado, e o código não o usa mais: o adaptador de embeddings virou a classe `TransformersEmbeddings`, com o mesmo comportamento. Antes de tirar a opção do `.npmrc`, teste o `npm install` sem ela.
 
 ## Como trocar o conteúdo
 

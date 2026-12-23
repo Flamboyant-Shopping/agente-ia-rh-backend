@@ -241,6 +241,7 @@ Gerais
 - **CT-114** O índice dos embeddings tem só a pergunta principal e as variações, sem a resposta aprovada.
 - **CT-115** Com a conversa já iniciada, a resposta da camada 7 não começa com saudação ("Oi", "Olá", "Oi, Bruno!"); respostas sem saudação ficam iguais.
 - **CT-116** O prompt manda aplicar as condições da base literalmente e, quando o caso não se encaixa, dizer o que a base prevê ou que o DP confirma.
+- **CT-147** Os embeddings locais usam pooling "mean" com normalização, trocam quebra de linha por espaço, processam lotes de 512 e devolvem os vetores na ordem dos textos. O modelo é carregado uma única vez, mesmo com chamadas simultâneas; se o carregamento falhar, a próxima chamada tenta de novo.
 
 ### 5.14 Camada 6 conservadora e ponta a ponta
 

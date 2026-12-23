@@ -1,8 +1,8 @@
 // Teste manual com o Claude de verdade: npm run teste:claude (gasta alguns décimos de centavo de dólar)
-import { buscarPerfil } from '../data/loader.js';
-import type { PerfilCadastrado } from '../domain/types.js';
+import { findEmployee } from '../data/loader.js';
+import type { RegisteredEmployee } from '../domain/types.js';
 import { env } from '../env.js';
-import { processarMensagem } from '../pipeline/pipeline.js';
+import { processMessage } from '../pipeline/pipeline.js';
 
 const PERGUNTAS: { perfilId: string; mensagem: string }[] = [
   { perfilId: 'bruno', mensagem: 'entrei dia 18, vou receber o vale cheio?' },
@@ -22,10 +22,10 @@ const sessoes = new Map<string, string>();
 async function sessaoIdentificada(perfilId: string): Promise<string> {
   const existente = sessoes.get(perfilId);
   if (existente) return existente;
-  const perfil = buscarPerfil(perfilId) as PerfilCadastrado;
-  const { sessaoId } = await processarMensagem({ perfilId, mensagem: 'oi' });
+  const perfil = findEmployee(perfilId) as RegisteredEmployee;
+  const { sessaoId } = await processMessage({ perfilId, mensagem: 'oi' });
   const { nascimento, digitosCpf } = perfil.confirmacao;
-  await processarMensagem({ perfilId, mensagem: `${nascimento}, ${digitosCpf}`, sessaoId });
+  await processMessage({ perfilId, mensagem: `${nascimento}, ${digitosCpf}`, sessaoId });
   sessoes.set(perfilId, sessaoId);
   return sessaoId;
 }
@@ -35,7 +35,7 @@ console.log(`Modelo: ${env.ANTHROPIC_MODEL}\n`);
 
 for (const { perfilId, mensagem } of PERGUNTAS) {
   const sessaoId = await sessaoIdentificada(perfilId);
-  const saida = await processarMensagem({ perfilId, mensagem, sessaoId });
+  const saida = await processMessage({ perfilId, mensagem, sessaoId });
   total += saida.custo.llmUsd;
 
   const { llm } = saida;
