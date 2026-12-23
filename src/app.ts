@@ -14,6 +14,8 @@ import { buildLoggerOptions } from './logger-options.js';
 import { dailyBudget, llmMonitor, type AnswerGenerator } from './pipeline/generator.js';
 import { setRetriever, setGenerator } from './pipeline/pipeline.js';
 import { createRetrieverWithFallback, type Retriever } from './rag/retriever.js';
+import { isConversationExpired, parseRetentionPolicy, type RetentionEnv } from './retention/policy.js';
+import { RetentionJob, setRetentionJob } from './retention/retention-job.js';
 import { healthRoutes } from './routes/health.js';
 import { knowledgeBaseRoutes } from './routes/knowledge-base.js';
 import { chatRoutes } from './routes/chat.js';
@@ -29,6 +31,8 @@ interface OpcoesApp {
   armazenamento?: StateStorage;
   /** Banco com cliente falso, para os testes; sem ele, o de DATABASE_URL (vazia: sem banco) */
   database?: { url: string; createClient: DatabaseClientFactory };
+  /** Configuração da exclusão por prazo, para os testes; sem ela, as variáveis RETENTION_* */
+  retention?: RetentionEnv;
 }
 
 /** Espera máxima pelo banco antes de atender: depois disso, a conciliação termina em segundo plano */
@@ -83,30 +87,44 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     ? new DatabaseConnection(databaseUrl, databaseLogger, opcoes.database?.createClient)
     : undefined;
   setDatabase(database);
+  const retentionPolicy = parseRetentionPolicy(opcoes.retention ?? env);
   // Conversas no banco: gravadas depois de cada resposta e retomadas quando a sessão não está em memória
-  const recorder = database && new ConversationRecorder(database, databaseLogger);
+  const recorder =
+    database &&
+    new ConversationRecorder(database, databaseLogger, (lastMessageAt) => isConversationExpired(retentionPolicy, lastMessageAt));
   setConversationRecorder(recorder);
   // Gasto do dia, bloqueios e as listas de alertas e lacunas: juntados com o banco no primeiro contato
   const reconciliation = database && new StateReconciliation(database, dailyBudget, databaseLogger);
+  const registro = { warn: (mensagem: string) => app.log.warn(mensagem) };
+  const storage = opcoes.armazenamento ?? new FileStateStorage(env.ESTADO_ARQUIVO, registro);
+  setRetentionJob(undefined);
   if (database && recorder && reconciliation) {
+    // Exclusão por prazo: chamada a cada verificação do banco, roda uma vez por dia
+    const retention = new RetentionJob({
+      policy: retentionPolicy,
+      repository: () => database.availableClient()?.retention,
+      isStateReconciled: () => reconciliation.isReconciled(),
+      storage,
+      logger: {
+        info: (fields, message) => app.log.info(fields, message),
+        error: (fields, message) => app.log.error(fields, message),
+      },
+    });
+    retention.logConfiguration();
+    setRetentionJob(retention);
     database.onCheckOk = () => {
-      void reconciliation.sync();
+      void reconciliation.sync().then(() => retention.tick());
       recorder.flush();
     };
     app.addHook('onClose', () => database.stop());
     // Rodam antes do hook acima: esperam as gravações pendentes com a conexão ainda aberta
     app.addHook('onClose', () => recorder.waitForWrites());
     app.addHook('onClose', () => reconciliation.waitForWrites());
+    app.addHook('onClose', () => retention.stop());
   }
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log
-  const registro = { warn: (mensagem: string) => app.log.warn(mensagem) };
-  const estado = new RuntimeState(
-    opcoes.armazenamento ?? new FileStateStorage(env.ESTADO_ARQUIVO, registro),
-    dailyBudget,
-    registro,
-    reconciliation,
-  );
+  const estado = new RuntimeState(storage, dailyBudget, registro, reconciliation);
   await estado.load();
   if (database && reconciliation) {
     // Só depois do arquivo: a conciliação compara os dois

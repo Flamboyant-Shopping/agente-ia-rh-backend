@@ -58,6 +58,14 @@ export const envSchema = z.object({
   ),
   // Conversa retomada do banco: com a última mensagem mais antiga que isto, o colaborador confirma os dados de novo
   VERIFICATION_TTL_MINUTES: z.coerce.number().positive().default(30),
+  // Exclusão por prazo. Conferidas em src/retention/policy.ts, e não aqui: um valor ausente ou errado para a exclusão,
+  // não a API
+  RETENTION_MODE: z.string().optional(),
+  RETENTION_CONVERSATIONS_DAYS: z.string().optional(),
+  RETENTION_GAPS_DAYS: z.string().optional(),
+  RETENTION_ALERTS_DAYS: z.string().optional(),
+  RETENTION_ATTEMPTS_DAYS: z.string().optional(),
+  RETENTION_LLM_USAGE_DAYS: z.string().optional(),
   NODE_ENV: z.string().default('development'),
 });
 

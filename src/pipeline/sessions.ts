@@ -50,14 +50,21 @@ const MAX_HISTORY = 10;
 
 const sessions = new Map<string, Session>();
 
+const isExpired = (session: Session, now: number) => now - session.lastUsedAt.getTime() > EXPIRATION_MS;
+
 /** Tira da memória as sessões sem uso há mais de 2 horas */
 export function clearExpired(now: number) {
   for (const [id, session] of sessions) {
-    if (now - session.lastUsedAt.getTime() > EXPIRATION_MS) {
+    if (isExpired(session, now)) {
       sessions.delete(id);
       deleteMemory(id);
     }
   }
+}
+
+/** Sessões em uso: a exclusão por prazo não mexe nelas, porque a próxima gravação traria os dados de volta */
+export function activeSessionIds(now: number): string[] {
+  return [...sessions.values()].filter((session) => !isExpired(session, now)).map(({ id }) => id);
 }
 
 /** Devolve a sessão existente do perfil ou cria uma nova */

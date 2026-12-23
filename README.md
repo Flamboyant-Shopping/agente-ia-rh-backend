@@ -57,6 +57,8 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `MAX_TRECHOS` | `5` | Máximo de trechos enviados ao Claude na camada 7 (mínimo 3) |
 | `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_APP_PASSWORD` |
 | `VERIFICATION_TTL_MINUTES` | `30` | Conversa retomada do banco: se a última mensagem tiver esta idade ou mais, o histórico volta, mas o colaborador confirma os dados de novo |
+| `RETENTION_MODE` | sem padrão | Exclusão por prazo: `off`, `simulate` (só conta) ou `delete`. Com banco, ausente ou inválida, nada é excluído e o log mostra o erro |
+| `RETENTION_CONVERSATIONS_DAYS`, `RETENTION_GAPS_DAYS`, `RETENTION_ALERTS_DAYS`, `RETENTION_ATTEMPTS_DAYS`, `RETENTION_LLM_USAGE_DAYS` | sem padrão | Prazos em dias. No `.env.example`, os provisórios: 90, 180, 180, 30 e 365. Mínimo de 30 (7 nas tentativas). Com qualquer um ausente ou inválido, nada é excluído em nenhuma tabela |
 
 Os preços servem só para calcular o custo exibido; atualize-os se trocar de modelo.
 
@@ -75,7 +77,7 @@ npm run teste:claude # teste manual com o Claude de verdade (gasta centavos)
 
 Ao subir, a API registra um resumo com a porta, o modo da LLM, o modelo, o orçamento diário e a quantidade de itens e perfis. Ctrl+C encerra o servidor de forma limpa.
 
-Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log. As chamadas de `/api/health` só aparecem no log quando há erro.
+Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. Nenhum texto da conversa, dado de confirmação ou chave vai para o log. As chamadas de `/api/health` só aparecem no log quando há erro.
 
 Quando uma chamada ao Claude falha, o atendimento segue com o roteirizado e o log registra um erro `[llm] Claude call failed`, com o tipo (`invalid_api_key`, `credit_or_rate_limit`, `model_not_found`, `timeout`, `connection` ou `other`) e o status HTTP. Enquanto a falha continua, o log se repete no máximo uma vez por minuto; quando o Claude volta, aparece `[llm] Claude is responding again`. O campo `lastLlmCallFailed` do `/api/health` diz se a última chamada falhou.
 
@@ -118,7 +120,9 @@ PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, as
 - **Gravação:** a sessão em memória continua valendo. Depois de cada resposta, uma cópia vai para o banco em segundo plano, em ordem e sem atrasar a resposta. O que não foi gravado fica em memória e vai quando o banco voltar. Ao encerrar, a API espera as gravações pendentes.
 - **Retomada:** quando o `sessaoId` não está em memória, a API busca a conversa no banco por até 3 segundos. Ela só volta se estiver aberta e for do mesmo colaborador; senão, começa uma sessão nova. Com a última mensagem há 30 minutos ou mais (`VERIFICATION_TTL_MINUTES`), os dados são confirmados de novo.
 - **Encerramento:** "sair" e `/chat/reiniciar` marcam a conversa como `closed`, sem apagar.
-- **Dados pessoais:** o texto do colaborador e o do atendente são gravados mascarados. Mensagens da identificação, e qualquer texto com a data de nascimento ou os dígitos do CPF da pessoa, nunca são gravados (`src/security/storable-text.ts`). Depois da identificação, a mensagem do colaborador com esses dados vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário; antes dela, não há registro. Ainda não há exclusão dos registros antigos: o prazo depende do RH e do jurídico. Até lá, só dados fictícios.
+- **Dados pessoais:** o texto do colaborador e o do atendente são gravados mascarados. Mensagens da identificação, e qualquer texto com a data de nascimento ou os dígitos do CPF da pessoa, nunca são gravados (`src/security/storable-text.ts`). Depois da identificação, a mensagem do colaborador com esses dados vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário; antes dela, não há registro. Os prazos de guarda são provisórios, até a decisão do RH e do jurídico. Até lá, só dados fictícios.
+- **Exclusão por prazo** (`src/retention/`): uma vez por dia, a partir das 3h de Brasília, em lotes de 500. Se a API ou o banco estiverem fora do ar, roda quando os dois voltarem; depois de uma falha, tenta de novo em 30 minutos. Conversas em uso ficam para o dia seguinte. A conversa antiga que continua aberta perde as mensagens vencidas e o contexto. Bloqueio ativo nunca sai. O log tem só as quantidades, e o campo `retention` do `/api/health` mostra o modo, a última execução concluída desde a subida (`lastCompletedAt`), a falha (`lastRunFailed`) e a configuração inválida (`configInvalid`). Teste no servidor: [docs/publicacao.md](docs/publicacao.md), seção 9.
+- **Backup:** `scripts/backup.sh`, às 2h, pelo cron do servidor (seção 6 do mesmo guia).
 - **Bloqueios e gasto do dia:** a memória decide, e o `estado.json` continua sendo gravado. No primeiro contato com o banco, vale a mudança mais recente de cada bloqueio e o maior total do gasto entre o arquivo e o banco. Se o arquivo tiver um total maior, a diferença conta no limite do dia, mas não vira linha em `llm_usage`.
 - **Claude suspenso:** se a API subir com o banco fora do ar e o `estado.json` perdido ou ilegível, o gasto do dia é desconhecido. O atendimento segue com as respostas aprovadas e roteirizadas, e o Claude volta quando o banco responder ou o dia virar.
 
@@ -172,7 +176,7 @@ Todos ficam sob o prefixo `/api`. Os erros sempre voltam em JSON, no formato `{ 
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| GET | `/health` | Situação da API, modo da LLM, modelo, gasto do dia, orçamento e se a última chamada ao Claude falhou |
+| GET | `/health` | Situação da API, modo da LLM, modelo, gasto do dia, orçamento, se a última chamada ao Claude falhou e situação da exclusão por prazo |
 | GET | `/perfis` | Perfis de demonstração, sem os dados de confirmação |
 | GET | `/base` | Itens da base e temas; com `?perfilId=`, só os itens liberados para aquele perfil |
 | GET | `/temas` | Os 9 temas, em ordem, com a situação de cada um |

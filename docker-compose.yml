@@ -90,6 +90,13 @@ services:
       DATABASE_URL: *app-database-url
       # O env_file traria a senha do administrador para dentro da API
       DB_PASSWORD: ""
+      # Exclusão por prazo. Se faltar alguma no .env, chega vazia: a API sobe, registra o erro e não exclui nada
+      RETENTION_MODE: ${RETENTION_MODE:-}
+      RETENTION_CONVERSATIONS_DAYS: ${RETENTION_CONVERSATIONS_DAYS:-}
+      RETENTION_GAPS_DAYS: ${RETENTION_GAPS_DAYS:-}
+      RETENTION_ALERTS_DAYS: ${RETENTION_ALERTS_DAYS:-}
+      RETENTION_ATTEMPTS_DAYS: ${RETENTION_ATTEMPTS_DAYS:-}
+      RETENTION_LLM_USAGE_DAYS: ${RETENTION_LLM_USAGE_DAYS:-}
     depends_on:
       agente-rh-migrate:
         condition: service_completed_successfully

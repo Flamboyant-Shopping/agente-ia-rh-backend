@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-166) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-171) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -193,7 +193,7 @@ Convenções:
 | TC-092 | Condução com permissão para perguntar | Sem lacuna e sem transbordo | CT-123 | Média | 1. Enviar "Posso te perguntar algumas coisas importantes?", "posso te fazer umas perguntas rápidas?", "tenho algumas dúvidas" e "queria tirar umas dúvidas simples". Esperado: camada 4, convite, sem lacuna, sem transbordo.<br>2. Enviar "posso te perguntar algumas coisas sobre o vale?". Esperado: não é a camada 4.<br>3. Entre uma lacuna e duas conduções. Esperado: só 1 lacuna. | Automatizado | `routes/chat-manual-test.test.ts` › describe "teste manual: condução da conversa" |
 | TC-093 | Regras novas do prompt | Contas, lista de benefícios, palavras da base, desconto | CT-124 | Média | 1. Conferir o prompt de sistema enviado. Esperado: as 4 regras novas.<br>2. Comportamento com o Claude real: incluir no TC-041 "quanto fica o vale somado com o plano?", "quais benefícios eu tenho?", "por onde recebo o vale?" e "o desconto do plano é quanto?". | Automatizado | `routes/chat-claude.test.ts` › "o prompt traz as regras do teste manual (contas, lista de benefícios, palavras da base, desconto ambíguo)" |
 | TC-094 | Busca do cartão do vale | Item certo nos trechos | CT-125 | Média | 1. Buscar "por onde vou receber o vale?" no TF-IDF. Esperado: va-admissao-prazo em 1º, acima do limiar de geração.<br>2. No híbrido com o modelo real. Esperado: va-admissao-prazo entre os itens relevantes. | Automatizado | `routes/chat-manual-test.test.ts` › describe "teste manual: busca"; `rag/embeddings-retriever.test.ts` › "\"por onde vou receber o vale?\" envia o item do cartão (va-admissao-prazo) ao Claude" |
-| TC-095 | Log sem modo da LLM fora da camada 7 | Campos do log | CT-126 | Baixa | 1. Gerar os campos de uma resposta da camada 6. Esperado: `modoLlm` "nao-usada", sem tokens.<br>2. Camada 7. Esperado: modo e tokens; trecho com 40 caracteres. | Automatizado | `layer6-logs.test.ts` › describe "log do chat" |
+| TC-095 | Log sem modo da LLM fora da camada 7 | Campos do log | CT-126 | Baixa | 1. Gerar os campos de uma resposta da camada 6. Esperado: `modoLlm` "nao-usada", sem tokens.<br>2. Camada 7. Esperado: modo e tokens. | Automatizado | `layer6-logs.test.ts` › describe "log do chat" |
 
 ### 1.18 Correções do segundo teste manual (perfil Bruno)
 
@@ -228,7 +228,7 @@ Convenções:
 
 | ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TC-110 | Identificação fora do log | Log sem CPF e nascimento | CT-141 | Alta | 1. `camposDoLog` com saída marcada como identificação e "25/12/1980, 456". Esperado: trecho "(dados de identificação omitidos)".<br>2. Dúvida antes da confirmação e confirmação certa. Esperado: camada final diferente de 2, trecho omitido, sem a data no log.<br>3. Pergunta comum com CPF e telefone. Esperado: "cpf [CPF] tel [TELEFONE]".<br>4. `POST /api/chat` com a confirmação. Esperado: sem `mensagemDeIdentificacao` no JSON.<br>5. Confirmação acima do limite por minuto, com mais de 500 caracteres e repetida depois da identificação. Esperado: trecho omitido, sem a data nem os dígitos. | Automatizado | `layer6-logs.test.ts` › "mensagem de identificação não vai para o log", "confirmação com dúvida pendente …", "confirmação que para na camada 1 ou é repetida depois", "numa pergunta comum …"; `routes/alerts-gaps.test.ts` › "o POST /api/chat não devolve a marcação interna …" |
+| TC-110 | Identificação fora do log | Log sem CPF e nascimento | CT-141 | Alta | 1. Pergunta comum com CPF e telefone. Esperado: nem a pergunta, nem a reescrita, nem a resposta no log.<br>2. Dúvida antes da confirmação e confirmação certa. Esperado: camada final diferente de 2, sem a data no log.<br>3. Confirmação acima do limite por minuto, com mais de 500 caracteres e repetida depois da identificação. Esperado: sem a data nem os dígitos. | Automatizado | `layer6-logs.test.ts` › "nenhum texto da conversa vai para o log …", "confirmação com dúvida pendente …", "confirmação que para na camada 1 ou é repetida depois" |
 | TC-111 | Máscara no texto ao Claude | Só o texto do colaborador | CT-142 | Alta | 1. `gerar` com CPF, telefone e data na pergunta e no histórico, e um trecho com telefone do RH. Esperado: [CPF], [TELEFONE] e [DATA] no prompt, o telefone do trecho intacto.<br>2. `reescrever` e `resumir` com os mesmos dados. Esperado: mascarados.<br>3. "o VA é R$ 600? quantos dias de férias tenho?". Esperado: sem alteração. | Automatizado | `claude-generator.test.ts` › describe "GeradorClaude: dados pessoais do colaborador mascarados" |
 | TC-112 | Regras da máscara e lacunas | CPF, telefone e data; valores comuns intactos | CT-143 | Alta | 1. CPF completo, parcial e após "cpf"; telefones em vários formatos; datas. Esperado: [CPF], [TELEFONE], [DATA].<br>2. "R$ 600", "R$ 1.500,00", "30 dias", "44 horas", "1/3 de férias", "2024-2025". Esperado: sem alteração.<br>3. Pergunta sem resposta com data, CPF e telefone. Esperado: a lacuna no `GET /api/lacunas` mascarada. | Automatizado | `mask.test.ts`; `routes/alerts-gaps.test.ts` › "a lacuna guarda a pergunta com CPF, telefone e data mascarados" |
 
@@ -313,6 +313,17 @@ Convenções:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TC-138 | Falha e volta do Claude | Chave recusada, tempo esgotado e volta, com modelo falso | CT-166 | Alta | 1. Chave recusada (401). Esperado: resposta roteirizada, um log com o tipo e o status, sem a chave nem a pergunta, e `lastLlmCallFailed` true.<br>2. Tempo esgotado. Esperado: tipo `timeout`, sem status.<br>3. Claude volta. Esperado: um aviso e `lastLlmCallFailed` false.<br>4. Falhas seguidas. Esperado: um log por minuto.<br>5. Outros erros. Esperado: tipo certo para cada um. | Automatizado | `routes/claude-failures.test.ts` |
 
+### 1.33 Exclusão por prazo e backup
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-139 | Prazos inválidos | Variáveis ausentes ou erradas | CT-167 | Alta | 1. Prazo ausente, vazio, zero, negativo, com texto, abaixo do mínimo ou alto demais. Esperado: nada excluído e um erro só com o nome da variável.<br>2. Subir a API sem as seis. Esperado: atende, com `configInvalid` true.<br>3. Data limite recente direto no repositório. Esperado: recusada.<br>4. Compose. Esperado: passa as seis, sem exigir nenhuma. | Automatizado | `retention.test.ts` › "prazos", "API", "arquivos do servidor" |
+| TC-140 | Simulação e exclusão | Mesmos dados nos dois modos | CT-168 | Alta | 1. `simulate`. Esperado: quantidades certas e nada muda.<br>2. `delete`. Esperado: as mesmas quantidades, e só o vencido sai.<br>3. No limite exato e um milissegundo antes. Esperado: fica e sai.<br>4. Mais de um lote. Esperado: tudo sai.<br>5. Comandos do Prisma. Esperado: filtros e limite por lote. | Automatizado | `retention.test.ts` › "simulação e exclusão", "comandos enviados ao Prisma" |
+| TC-141 | Conversas e memória | Em uso, com atendente, antiga ainda aberta e bloqueio | CT-169 | Alta | 1. Vencida, com atendente ou encerrada. Esperado: sai.<br>2. Em uso. Esperado: fica até sair da memória.<br>3. Antiga ainda aberta. Esperado: sem o texto vencido e na mesma situação.<br>4. Tentativas, listas das rotas e cópia do estado. Esperado: sai o vencido; bloqueio ativo fica. | Automatizado | `retention.test.ts` › "situações das conversas", "memória da API" |
+| TC-142 | Horário e falhas | Relógio falso, quedas e encerramento | CT-170 | Alta | 1. 2h59 e 3h. Esperado: roda às 3h, uma vez por dia.<br>2. API desligada ou banco fora do ar. Esperado: roda na volta.<br>3. Falha no meio. Esperado: tenta de novo em 30 minutos, e o log não tem a mensagem do erro. | Automatizado | `retention.test.ts` › "horário e falhas", "API" |
+| TC-143 | Exclusão no servidor | Banco real | CT-167, CT-168, CT-169 | Alta | Roteiro da seção 9 de `docs/publicacao.md`: registros fictícios antigos, `simulate`, `delete` e configuração incompleta. | Manual | servidor de homologação |
+| TC-144 | Backup no servidor | `scripts/backup.sh` | CT-171 | Alta | 1. Rodar e testar a restauração em outro banco (seção 6 de `docs/publicacao.md`). Esperado: os dados voltam.<br>2. Rodar com o banco parado. Esperado: erro e nenhum backup apagado.<br>3. Com 4 arquivos, 2 deles com data de 40 dias (`touch -d`), rodar. Esperado: ficam os 3 mais recentes. | Manual | servidor de homologação |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -358,7 +369,8 @@ Convenções:
 | CT-153 | TC-123 | CT-154 | TC-124, TC-129 | CT-155 | TC-125 | CT-156 | TC-126 |
 | CT-157 | TC-127 | CT-158 | TC-128, TC-129 | CT-159 | TC-130, TC-135 | CT-160 | TC-131, TC-135 |
 | CT-161 | TC-132 | CT-162 | TC-133, TC-135 | CT-163 | TC-134 | CT-164 | TC-136 |
-| CT-165 | TC-137 | CT-166 | TC-138 | | | | |
+| CT-165 | TC-137 | CT-166 | TC-138 | CT-167 | TC-139, TC-143 | CT-168 | TC-140, TC-143 |
+| CT-169 | TC-141, TC-143 | CT-170 | TC-142 | CT-171 | TC-144 | | |
 
 ## 3. Condições sem caso de teste
 
@@ -368,9 +380,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 166 |
-| Casos de teste | 138 |
-| Automatizados | 114 |
-| Manuais | 24 |
-| Prioridade Alta | 91 |
+| Condições de teste | 171 |
+| Casos de teste | 144 |
+| Automatizados | 118 |
+| Manuais | 26 |
+| Prioridade Alta | 97 |
 | Condições sem caso | 0 |

@@ -86,6 +86,11 @@ const HEALTH_KEYS = [
   'gastoHojeUsd',
   'orcamentoDiarioUsd',
   'lastLlmCallFailed',
+  'retention',
+  'retention.mode',
+  'retention.lastCompletedAt',
+  'retention.lastRunFailed',
+  'retention.configInvalid',
   'horario',
 ];
 

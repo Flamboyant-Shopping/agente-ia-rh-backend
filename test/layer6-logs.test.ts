@@ -8,7 +8,7 @@ import { ScriptedGenerator } from '../src/pipeline/generator.js';
 import { normalizeText } from '../src/pipeline/normalize.js';
 import { env } from '../src/env.js';
 import { clearEmployeeControl, recordMessage } from '../src/pipeline/employee-control.js';
-import { OMITTED_MESSAGE, processMessage, type ChatOutput } from '../src/pipeline/pipeline.js';
+import { processMessage, type ChatOutput } from '../src/pipeline/pipeline.js';
 import { getOrCreateSession } from '../src/pipeline/sessions.js';
 import { ConversationMemory } from '../src/rag/memory.js';
 import { logFields } from '../src/routes/chat.js';
@@ -75,21 +75,27 @@ describe('log do chat', () => {
     }) as unknown as ChatOutput;
 
   it('fora da camada 7, modoLlm é "nao-usada" e não há tokens', () => {
-    const campos = logFields('bruno', 'qual o valor do vale?', saida(6), 12);
+    const campos = logFields('bruno', saida(6), 12);
     expect(campos).toMatchObject({ camada: 6, modoLlm: 'nao-usada', custoUsd: 0 });
     expect(campos).not.toHaveProperty('tokensEntrada');
   });
 
-  it('na camada 7, registra o modo e os tokens; o trecho da mensagem fica limitado a 40 caracteres', () => {
-    const campos = logFields('bruno', 'x'.repeat(60), saida(7), 900);
+  it('na camada 7, registra o modo e os tokens', () => {
+    const campos = logFields('bruno', saida(7), 900);
     expect(campos).toMatchObject({ camada: 7, modoLlm: 'claude', tokensEntrada: 100, tokensSaida: 20 });
-    expect(campos.trecho).toHaveLength(40);
   });
 
-  it('mensagem de identificação não vai para o log', () => {
-    const identificacao = { ...saida(2), mensagemDeIdentificacao: true } as ChatOutput;
-    const campos = logFields('bruno', '25/12/1980, 456', identificacao, 5);
-    expect(campos.trecho).toBe(OMITTED_MESSAGE);
+  it('nenhum texto da conversa vai para o log: nem a pergunta, nem a reescrita, nem a resposta', async () => {
+    clearEmployeeControl();
+    const { sessaoId } = await processMessage({ perfilId: 'bruno', mensagem: 'oi' });
+    const { nascimento, digitosCpf } = bruno.confirmacao;
+    await processMessage({ perfilId: 'bruno', mensagem: `${nascimento}, ${digitosCpf}`, sessaoId });
+    const mensagem = 'qual o valor do vale? cpf 123.456.789-09 tel (62) 99999-1234';
+    const resposta = await processMessage({ perfilId: 'bruno', mensagem, sessaoId });
+    const campos = logFields('bruno', { ...resposta, perguntaReescrita: mensagem }, 5);
+    expect(campos).not.toHaveProperty('trecho');
+    const linha = JSON.stringify(campos);
+    for (const texto of ['vale', '123.456', '99999', resposta.respostas[0]]) expect(linha).not.toContain(texto);
   });
 
   it('confirmação com dúvida pendente também fica fora do log, mesmo terminando em outra camada', async () => {
@@ -100,9 +106,7 @@ describe('log do chat', () => {
     const resposta = await processMessage({ perfilId: 'bruno', mensagem: confirmacao, sessaoId });
 
     expect(resposta.camada).not.toBe(2);
-    expect(resposta.mensagemDeIdentificacao).toBe(true);
-    const campos = logFields('bruno', confirmacao, resposta, 5);
-    expect(campos.trecho).toBe(OMITTED_MESSAGE);
+    const campos = logFields('bruno', resposta, 5);
     expect(JSON.stringify(campos)).not.toContain(nascimento);
   });
 
@@ -114,8 +118,8 @@ describe('log do chat', () => {
     async function conferirLog(mensagem: string, sessaoId: string, camada?: number) {
       const resposta = await processMessage({ perfilId: 'bruno', mensagem, sessaoId });
       if (camada !== undefined) expect(resposta.camada).toBe(camada);
-      const campos = logFields('bruno', mensagem, resposta, 5);
-      expect(campos.trecho).toBe(OMITTED_MESSAGE);
+      // Duração 0: outro número não pode coincidir com os dígitos
+      const campos = logFields('bruno', resposta, 0);
       expect(JSON.stringify(campos)).not.toContain(nascimento);
       expect(JSON.stringify(campos)).not.toContain(digitosCpf);
     }
@@ -140,10 +144,5 @@ describe('log do chat', () => {
       await processMessage({ perfilId: 'bruno', mensagem: confirmacao, sessaoId });
       await conferirLog(confirmacao, sessaoId);
     });
-  });
-
-  it('numa pergunta comum, CPF e telefone saem mascarados no trecho', () => {
-    const campos = logFields('bruno', 'cpf 123.456.789-09 tel (62) 99999-1234', saida(6), 5);
-    expect(campos.trecho).toBe('cpf [CPF] tel [TELEFONE]');
   });
 });

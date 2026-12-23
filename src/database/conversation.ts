@@ -27,6 +27,24 @@ export const conversationStateSchema = z.object({
 });
 
 export type ConversationState = z.infer<typeof conversationStateSchema>;
+
+/** Estado sem nenhum texto da conversa. Um formato desconhecido, que já não pode ser retomado, fica vazio */
+export function withoutContext(state: unknown): object {
+  const { success, data } = conversationStateSchema.safeParse(state);
+  if (!success) return {};
+  const { version, sessionState, verificationRequested, needsReverification, returnToHumanAgent, consecutiveUncertain } = data;
+  return {
+    version,
+    sessionState,
+    verificationRequested,
+    needsReverification,
+    returnToHumanAgent,
+    consecutiveUncertain,
+    pendingQuestions: [],
+    history: [],
+    memory: [],
+  } satisfies ConversationState;
+}
 export type StoredSessionState = ConversationState['sessionState'];
 export type ConversationStatus = 'bot' | 'human_agent' | 'closed';
 

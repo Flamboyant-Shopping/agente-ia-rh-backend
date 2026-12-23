@@ -63,6 +63,8 @@ export class ConversationRecorder {
   constructor(
     private readonly database: ConversationDatabase,
     private readonly logger: { warn(message: string): void },
+    /** A conversa já passou do prazo de guarda e não pode ser retomada */
+    private readonly isExpired: (lastMessageAt: Date) => boolean = () => false,
   ) {}
 
   /** Agenda a gravação da conversa, das mensagens e dos registros novos, sem esperar */
@@ -95,7 +97,7 @@ export class ConversationRecorder {
       });
       const row = await Promise.race([this.lookUp(conversationId, employeeId), timeout]);
       // Pode ter sido encerrada durante a busca
-      if (!row || this.closedIds.has(conversationId)) return undefined;
+      if (!row || this.closedIds.has(conversationId) || this.isExpired(row.lastMessageAt)) return undefined;
       return { ...row, state: conversationStateSchema.parse(row.state) };
     } catch (error) {
       this.warn('failed to load a conversation: starting a new one', error);

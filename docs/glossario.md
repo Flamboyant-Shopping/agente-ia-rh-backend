@@ -122,6 +122,12 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | tipo e código do erro | `errorLabel` | o que o log pode mostrar de uma falha do banco |
 | monitor das chamadas ao Claude / tipo da falha | `LlmMonitor` / `LlmFailureKind` | em `src/pipeline/llm-monitor.ts`; `classifyLlmFailure`, `recordFailure`, `recordSuccess` |
 | última chamada ao Claude falhou | `lastLlmCallFailed` | campo do `GET /api/health`, já em inglês |
+| exclusão por prazo / configuração | `retention` / `RetentionPolicy` | em `src/retention/`; variáveis `RETENTION_*`, modos `off`, `simulate` e `delete` |
+| rotina da exclusão / situação | `RetentionJob` / `RetentionStatus` | campo `retention` do `GET /api/health`: `mode`, `lastCompletedAt`, `lastRunFailed`, `configInvalid` |
+| data limite | `cutoff` | o que for anterior está vencido; `cutoffsFor`, `assertSafeCutoff` |
+| tabelas da exclusão | `RetentionRepository` | `PrismaRetentionRepository`; nos testes, `MemoryRetentionRepository` |
+| limpar o contexto da conversa | `clearContexts` / `withoutContext` | histórico, memória, resumo, dúvidas pendentes e última resposta |
+| esquecer o que venceu (memória) | `forgetExpiredRecords` / `forgetExpiredAttempts` | |
 | usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH
@@ -300,13 +306,13 @@ O `message` é o texto em português de hoje.
 
 | Português | Código |
 |---|---|
-| campos da linha do chat: `perfilId`, `trecho`, `camada`, `modoLlm`, `tokensEntrada`, `tokensSaida`, `tokensCacheLeitura`, `tokensCacheEscrita`, `chamadas`, `custoUsd`, `duracaoMs`, `limiteExcedido` | `employeeId`, `excerpt`, `layer`, `llmMode`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `calls`, `costUsd`, `durationMs`, `rateLimitExceeded` |
+| campos da linha do chat: `perfilId`, `camada`, `modoLlm`, `tokensEntrada`, `tokensSaida`, `tokensCacheLeitura`, `tokensCacheEscrita`, `chamadas`, `custoUsd`, `duracaoMs`, `limiteExcedido` | `employeeId`, `layer`, `llmMode`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `calls`, `costUsd`, `durationMs`, `rateLimitExceeded` |
 | campos da subida: `porta`, `modelo`, `orcamentoDiarioUsd`, `itensNaBase`, `perfis` | `port`, `model`, `dailyBudgetUsd`, `knowledgeBaseItems`, `employees` |
 | mensagens ("mensagem do chat", "API pronta", avisos da camada 7 e do estado) | em inglês ("chat message", "API ready"...) |
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `VERIFICATION_TTL_MINUTES`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|
@@ -382,4 +388,4 @@ Lista não exaustiva; os demais nomes seguem as tabelas de termos.
 | `mascararDadosPessoais` | `maskPersonalData` |
 | `registrarAlerta`, `registrarLacuna` | `recordAlert`, `recordGap` |
 | `camposDoLog` | `logFields` |
-| `MENSAGEM_OMITIDA`, `mensagemDeIdentificacao` | `OMITTED_MESSAGE`, `isVerificationMessage` |
+| `MENSAGEM_OMITIDA` | `OMITTED_MESSAGE` |

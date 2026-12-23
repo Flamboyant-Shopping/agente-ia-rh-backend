@@ -105,7 +105,7 @@ describe('POST /api/chat no modo claude (mock)', () => {
     expect(resposta.llmUsada).toBe(true);
     expect(resposta.custo.llmUsd).toBeCloseTo(CUSTO_USO, 10);
     expect(orcamento.spentTodayUsd()).toBeCloseTo(CUSTO_USO, 10);
-    expect(logFields('bruno', CASO_ESPECIFICO, resposta, 10)).toMatchObject({
+    expect(logFields('bruno', resposta, 10)).toMatchObject({
       camada: 8,
       modoLlm: 'claude',
       tokensEntrada: 6500,

@@ -38,6 +38,7 @@ nano .env
 | `CORS_ORIGIN` | `http://10.0.0.93:5080` |
 | `ANTHROPIC_API_KEY` | Chave da Anthropic. Vazia, o sistema usa respostas roteirizadas |
 | `LLM_ORCAMENTO_DIARIO_USD` | Gasto máximo por dia com a IA |
+| `RETENTION_*` | Exclusão por prazo (seção 9). São seis; se faltar alguma, a API sobe e não exclui nada |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
 Se o `.env` já existe, só acrescente a senha que faltar, sem mudar a outra. Faça isso antes de qualquer comando do compose: sem as duas, todos param com erro. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
@@ -99,21 +100,49 @@ docker compose logs agente-rh-api | grep embeddings | tail -n 1
 
 ## 6. Backup e restauração do banco
 
+O `scripts/backup.sh` gera `/opt/agente-ia-rh/backup/agente-rh-DATA_HORA.sql.gz`, legível só pelo dono, e confere se o arquivo está íntegro. Só depois apaga os `agente-rh-*.sql.gz` com mais de 30 dias, sempre mantendo os 3 mais recentes. Se algo falhar, ele para com erro e não apaga nada. Não usa senha nem lê o `.env`.
+
+**Instalar e testar.** Use o usuário que roda os comandos do Docker neste servidor, sem `sudo`:
+
 ```bash
-mkdir -p /opt/agente-ia-rh/backup && chmod 700 /opt/agente-ia-rh/backup
-ARQUIVO=/opt/agente-ia-rh/backup/agente_rh_$(date +%F_%H%M).dump
-docker compose exec -T agente-rh-db pg_dump -U agente_rh -d agente_rh -Fc > "$ARQUIVO"
-ls -lh "$ARQUIVO"    # não pode ter tamanho zero
+bash /opt/agente-ia-rh/agente-ia-rh-backend/scripts/backup.sh; echo "saída: $?"    # esperado: "created ..." e saída 0
+ls -lh /opt/agente-ia-rh/backup    # arquivos com permissão -rw-------
 ```
 
-Guarde uma cópia fora do servidor. A restauração **substitui** os dados atuais pelos do arquivo; se falhar, nada muda:
+Se aparecer `$'\r': command not found`, o arquivo está com fim de linha do Windows. Baixe de novo pelo git.
+
+**Agendar às 2h, antes da exclusão das 3h.** Veja o fuso do servidor com `timedatectl`. Rode `crontab -e` e acrescente uma linha:
+
+```text
+0 2 * * * /bin/bash /opt/agente-ia-rh/agente-ia-rh-backend/scripts/backup.sh >> /opt/agente-ia-rh/backup/backup.log 2>&1
+```
+
+Se o servidor estiver em UTC, troque `0 2` por `0 5`, que é 2h em Brasília. No dia seguinte, confira com `tail /opt/agente-ia-rh/backup/backup.log`. A exclusão não sabe se o backup falhou: confira esse log de tempos em tempos.
+
+**Testar a restauração** em um banco separado, sem tocar no atual:
 
 ```bash
+ARQUIVO=/opt/agente-ia-rh/backup/NOME_DO_ARQUIVO.sql.gz
+docker compose exec -T agente-rh-db createdb -U agente_rh agente_rh_restore_test
+gzip -t "$ARQUIVO" && gunzip -c "$ARQUIVO" | docker compose exec -T agente-rh-db \
+  psql -X -q -U agente_rh -d agente_rh_restore_test -v ON_ERROR_STOP=1 --single-transaction > /dev/null
+docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh_restore_test -c 'SELECT count(*) FROM conversations'
+docker compose exec -T agente-rh-db dropdb -U agente_rh agente_rh_restore_test
+```
+
+**Restaurar.** Os dados atuais são **substituídos** pelos do arquivo; se falhar, nada muda:
+
+```bash
+ARQUIVO=/opt/agente-ia-rh/backup/NOME_DO_ARQUIVO.sql.gz
 docker compose stop agente-rh-api
-docker compose exec -T agente-rh-db pg_restore -U agente_rh -d agente_rh \
-  --clean --if-exists --single-transaction < /opt/agente-ia-rh/backup/NOME_DO_ARQUIVO.dump
+gzip -t "$ARQUIVO" && gunzip -c "$ARQUIVO" | docker compose exec -T agente-rh-db \
+  psql -X -q -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction > /dev/null
 docker compose up -d
 ```
+
+Em um servidor novo, rode `docker compose up -d` uma vez antes de restaurar, para criar o usuário da API. O que já venceu e voltar com o backup sai na próxima execução da exclusão.
+
+Os backups antigos (`agente_rh_*.dump`) e as cópias fora do servidor não são apagados pelo script. Eles também têm conversas: apague à mão os que passarem de 30 dias.
 
 ## 7. Acessar o banco pela sua máquina
 
@@ -145,3 +174,113 @@ EOF
 ```
 
 O esperado é `usuário: agente_rh_app` e quatro linhas começando com `negado: permission denied`.
+
+## 9. Exclusão por prazo
+
+A API exclui os dados vencidos uma vez por dia, a partir das 3h de Brasília. Se ela ou o banco estiverem fora do ar, a exclusão roda assim que os dois voltarem. Variáveis no `.env`:
+
+```text
+RETENTION_MODE=simulate
+RETENTION_CONVERSATIONS_DAYS=90
+RETENTION_GAPS_DAYS=180
+RETENTION_ALERTS_DAYS=180
+RETENTION_ATTEMPTS_DAYS=30
+RETENTION_LLM_USAGE_DAYS=365
+```
+
+- **Modos:** `off` desliga, `simulate` só conta e `delete` exclui.
+- **Prazos:** provisórios, até a decisão do RH e do jurídico. O mínimo é 30 dias (7 para as tentativas).
+- **Valor ausente ou inválido:** nada é excluído em nenhuma tabela, e o log mostra `missing or invalid configuration`.
+- **Conferir:** `docker compose logs agente-rh-api | grep retention` mostra as quantidades. No `/api/health`, o campo `retention` traz o modo, a última execução concluída desde a subida da API e se houve falha ou configuração inválida.
+
+### Testar sem esperar as 3h
+
+A exclusão roda logo que a API sobe, se já passou das 3h e ela ainda não rodou desde a subida. Faça o teste depois das 3h de Brasília.
+
+**1.** Com a versão nova já no ar (seção 4), faça um backup (seção 6) e deixe as seis variáveis no `.env` como acima, em `simulate`.
+
+**2.** Crie os registros fictícios antigos:
+
+```bash
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction <<'EOF'
+-- 1: vencida; 2: vencida e com atendente; 3: antiga, mas usada há 5 dias
+INSERT INTO conversations (id, employee_id, channel, status, state, summary, created_at, last_message_at)
+SELECT id::uuid, 'teste-retencao', 'simulator', status::conversation_status,
+  '{"version":1,"sessionState":"verified","verificationRequested":true,"needsReverification":false,"returnToHumanAgent":false,"consecutiveUncertain":0,"pendingQuestions":[],"history":[{"question":"texto antigo","replies":["resposta"]}],"memory":[]}'::jsonb,
+  'resumo antigo', now() - interval '100 days', now() - age::interval
+FROM (VALUES
+  ('00000000-0000-4000-8000-000000000001', 'closed', '100 days'),
+  ('00000000-0000-4000-8000-000000000002', 'human_agent', '100 days'),
+  ('00000000-0000-4000-8000-000000000003', 'bot', '5 days')) AS t (id, status, age);
+
+INSERT INTO messages (id, conversation_id, author, text, created_at)
+SELECT id::uuid, conversation_id::uuid, 'employee', 'mensagem fictícia', now() - age::interval
+FROM (VALUES
+  ('00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000001', '101 days'),
+  ('00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000001', '100 days'),
+  ('00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000002', '100 days'),
+  ('00000000-0000-4000-8000-000000000014', '00000000-0000-4000-8000-000000000003', '100 days'),
+  ('00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-000000000003', '5 days')) AS t (id, conversation_id, age);
+
+INSERT INTO gaps (id, employee_id, question, created_at) VALUES
+  ('00000000-0000-4000-8000-000000000021', 'teste-retencao', 'lacuna fictícia vencida', now() - interval '200 days'),
+  ('00000000-0000-4000-8000-000000000022', 'teste-retencao', 'lacuna fictícia no prazo', now() - interval '100 days');
+
+INSERT INTO alerts (id, conversation_id, message_id, employee_id, type, created_at) VALUES
+  ('00000000-0000-4000-8000-000000000031', NULL, NULL, 'teste-retencao', 'bypass', now() - interval '200 days'),
+  ('00000000-0000-4000-8000-000000000032', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000012',
+   'teste-retencao', 'bypass', now() - interval '100 days');
+
+INSERT INTO identification_attempts (employee_id, failed_attempts, locked_until, updated_at) VALUES
+  ('teste-retencao', 2, NULL, now() - interval '40 days'),
+  ('teste-bloqueado', 3, now() + interval '1 hour', now() - interval '40 days');
+
+INSERT INTO llm_usage (id, kind, model, cost_usd, day, created_at) VALUES
+  ('00000000-0000-4000-8000-000000000041', 'answer', 'teste', 0.001, current_date - 400, now() - interval '400 days');
+EOF
+```
+
+**3.** Suba a API com a configuração nova e veja a simulação. Se o `.env` não mudou, use `docker compose restart agente-rh-api`:
+
+```bash
+docker compose up -d
+docker compose logs agente-rh-api | grep retention
+curl http://10.0.0.93:5080/api/health
+```
+
+Esperado, se não houver outros dados vencidos: `mode` simulate, `attempts` 1, `gaps` 1, `alerts` 1, `llmUsage` 1, `clearedContexts` 1, `messages` 4 e `conversations` 2.
+
+**4.** Confirme que nada mudou no banco:
+
+```bash
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh <<'EOF'
+SELECT (SELECT count(*) FROM conversations WHERE employee_id = 'teste-retencao') AS conversations,
+  (SELECT count(*) FROM messages WHERE id::text LIKE '00000000-0000-4000-8000-%') AS messages,
+  (SELECT count(*) FROM gaps WHERE employee_id = 'teste-retencao') AS gaps,
+  (SELECT count(*) FROM alerts WHERE employee_id = 'teste-retencao') AS alerts,
+  (SELECT count(*) FROM identification_attempts WHERE employee_id LIKE 'teste-%') AS attempts,
+  (SELECT count(*) FROM llm_usage WHERE model = 'teste') AS llm_usage;
+SELECT status, summary, state->'history' AS history FROM conversations WHERE employee_id = 'teste-retencao';
+SELECT message_id FROM alerts WHERE employee_id = 'teste-retencao';
+EOF
+```
+
+Esperado: 3, 5, 2, 2, 2 e 1.
+
+**5.** Troque para `RETENTION_MODE=delete` no `.env` e repita o passo 3. O log mostra as mesmas quantidades, com `mode` delete.
+
+**6.** Repita a consulta do passo 4. Esperado: 1, 1, 1, 1, 1 e 0. A conversa que ficou está com `summary` vazio e `history` `[]`, e o alerta que ficou está sem `message_id`. O `teste-bloqueado` ficou porque o bloqueio ainda está ativo; ele sai na primeira execução depois que o bloqueio vencer.
+
+**7.** Teste a configuração incompleta: apague do `.env` a linha `RETENTION_GAPS_DAYS` e rode `docker compose up -d`. Esperado: a API sobe, o log mostra o erro com o nome da variável e o `/api/health` traz `configInvalid` true. Devolva a linha e rode `docker compose up -d` de novo.
+
+**8.** Apague o que sobrou do teste:
+
+```bash
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction <<'EOF'
+DELETE FROM alerts WHERE employee_id = 'teste-retencao';
+DELETE FROM gaps WHERE employee_id = 'teste-retencao';
+DELETE FROM messages WHERE conversation_id = '00000000-0000-4000-8000-000000000003';
+DELETE FROM conversations WHERE employee_id = 'teste-retencao';
+EOF
+docker compose restart agente-rh-api
+```

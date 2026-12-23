@@ -5,7 +5,8 @@ export default defineConfig({
     // Os testes nunca chamam o Claude de verdade, mesmo que o .env tenha a chave,
     // e usam a busca TF-IDF (rápida e sem baixar o modelo de embeddings)
     // DATABASE_URL vazia: nenhum teste acessa o banco do .env
-    env: { ANTHROPIC_API_KEY: '', RETRIEVER: 'tfidf', DATABASE_URL: '' },
+    // RETENTION_MODE off: a exclusão por prazo só roda nos testes que passam a própria configuração
+    env: { ANTHROPIC_API_KEY: '', RETRIEVER: 'tfidf', DATABASE_URL: '', RETENTION_MODE: 'off' },
     // Os testes de embeddings baixam o modelo: rodam só em npm run test:rag
     exclude: [...configDefaults.exclude, 'test/rag/**'],
     coverage: {
