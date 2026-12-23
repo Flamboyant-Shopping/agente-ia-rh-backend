@@ -90,7 +90,7 @@ export const layer2Identification: Layer = async ({ employee, session, message, 
   const remaining = recordFailedAttempt(employee.id);
   if (remaining === 0) {
     session.state = 'bloqueado';
-    recordAlert(employee.id, 'identificacao', message);
+    recordAlert(session, employee, 'identificacao', message);
     return { replies: [messages.locked] };
   }
   return { replies: [messages.verificationFailed(remaining)] };

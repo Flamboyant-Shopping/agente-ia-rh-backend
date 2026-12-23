@@ -65,6 +65,8 @@ export interface AuxiliaryResponse {
 export interface AnswerGenerator {
   /** Modo quando tudo corre bem: "claude" ou "roteirizado" */
   readonly mode: 'claude' | 'roteirizado';
+  /** Modelo do Claude; ausente no roteirizado */
+  readonly model?: string;
   generate(
     question: string,
     employee: RegisteredEmployee,

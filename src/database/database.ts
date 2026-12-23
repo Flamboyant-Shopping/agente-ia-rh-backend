@@ -1,8 +1,9 @@
 import type { ConversationRepository } from './conversation.js';
 import { createPrismaClient } from './prisma-client.js';
+import type { RecordsRepository } from './records.js';
 
-// Conexão com o PostgreSQL do agente, que guarda as conversas. Sem DATABASE_URL, ou com o banco fora do ar, o
-// atendimento segue só com a memória e o arquivo de estado.
+// Conexão com o PostgreSQL do agente, que guarda as conversas e os registros. Sem DATABASE_URL, ou com o banco fora do
+// ar, o atendimento segue só com a memória e o arquivo de estado.
 
 /** Primeira espera depois de uma falha; dobra a cada nova falha, até o limite */
 export const FIRST_RETRY_MS = 1_000;
@@ -15,6 +16,7 @@ export interface DatabaseClient {
   $queryRaw(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<unknown>;
   $disconnect(): Promise<void>;
   conversations: ConversationRepository;
+  records: RecordsRepository;
 }
 
 export type DatabaseClientFactory = (databaseUrl: string) => Promise<DatabaseClient>;

@@ -62,6 +62,8 @@ O `agente-rh-migrate` atualiza o banco, cria ou atualiza o usuário da API e ter
 
 Se o banco cair, o log mostra `connection failed`, a API continua atendendo e tenta de novo sozinha, com espera de até 1 minuto. Quando ele volta, aparece `connection restored`. Não é preciso reiniciar.
 
+Se a API subir com o banco fora do ar e sem o `estado.json`, o log mostra `Claude is suspended`: o atendimento segue sem a IA, e quem estava bloqueado pode tentar de novo. Quando o banco volta, aparece `Claude is available again`, e os bloqueios voltam a valer.
+
 ## 4. Atualizar e voltar
 
 Antes de atualizar, faça um backup do banco (seção 6) e guarde a versão em uso:

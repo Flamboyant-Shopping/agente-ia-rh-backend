@@ -2,15 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { conversationStateSchema } from '../src/database/conversation.js';
-import { NOT_STORED_TEXT } from '../src/pipeline/conversation-persistence.js';
 import { clearEmployeeControl } from '../src/pipeline/employee-control.js';
 import type { ChatOutput } from '../src/pipeline/pipeline.js';
 import { clearRecords } from '../src/pipeline/records.js';
 import { clearSessions } from '../src/pipeline/sessions.js';
 import { memoryFor } from '../src/rag/memory.js';
+import { NOT_STORED_TEXT } from '../src/security/storable-text.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { confirmacaoCerta } from './helpers/app.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
+import { MemoryRecordsRepository } from './helpers/memory-records.js';
 
 // Conversas gravadas e retomadas pelas rotas, com o banco em memória. "Reiniciar a API" fecha o app, apaga tudo o que
 // estava na memória do processo e sobe outro com o mesmo banco e o mesmo arquivo de estado.
@@ -38,6 +39,7 @@ async function subir() {
         },
         $disconnect: async () => {},
         conversations: repository,
+        records: new MemoryRecordsRepository(repository),
       }),
     },
   });

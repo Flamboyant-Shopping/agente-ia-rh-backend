@@ -175,6 +175,7 @@ const usageOf = (message: BaseMessage) => (AIMessage.isInstance(message) ? messa
 
 export class ClaudeGenerator implements AnswerGenerator {
   readonly mode = 'claude';
+  readonly model: string;
   private readonly scripted: AnswerGenerator = new ScriptedGenerator();
   private readonly recentCalls: number[] = [];
   private readonly logger: GeneratorLogger;
@@ -183,6 +184,7 @@ export class ClaudeGenerator implements AnswerGenerator {
   private readonly summaryModel: ChatModel;
 
   constructor(private readonly options: ClaudeGeneratorOptions) {
+    this.model = options.model;
     this.logger = options.logger ?? { warn: (message) => console.warn(message) };
     this.answerModel = options.createModel({ maxTokens: options.maxTokens });
     this.rewriteModel = options.createModel({ maxTokens: REWRITE_MAX_TOKENS });
@@ -214,6 +216,13 @@ export class ClaudeGenerator implements AnswerGenerator {
     description: string,
     run: (signal: AbortSignal) => Promise<T>,
   ): Promise<{ ok: true; value: T } | { ok: false; mode: LlmMode; reason: string }> {
+    if (this.options.budget.isSuspended()) {
+      return {
+        ok: false,
+        mode: 'fallback',
+        reason: 'Gasto do dia desconhecido (arquivo de estado perdido e banco fora do ar)',
+      };
+    }
     if (this.options.budget.isExhausted()) {
       return { ok: false, mode: 'orcamento-esgotado', reason: 'Orçamento diário do Claude esgotado' };
     }

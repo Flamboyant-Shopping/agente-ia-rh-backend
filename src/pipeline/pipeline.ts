@@ -20,6 +20,7 @@ import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
 import { recordTurn, type SessionState, type Session } from './sessions.js';
 import { openSession, recordExchange } from './conversation-persistence.js';
+import { recordLlmUsage } from './records.js';
 import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
 import { hasVerificationData } from '../security/verification-data.js';
 
@@ -155,6 +156,7 @@ async function runLayers(
       if (rewritten) {
         context.llmCostUsd += rewritten.costUsd;
         context.llmCalls.push({ tipo: 'reescrita', custoUsd: rewritten.costUsd });
+        recordLlmUsage(session, 'rewrite', generator.model, rewritten.costUsd);
       }
       if (rewritten?.question) {
         const withRewrite = await searchItems(rewritten.question, employee);
@@ -305,6 +307,7 @@ export async function processMessage(input: {
     const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator));
     // A troca que tira as mais antigas da janela faz o Claude resumir, mesmo numa resposta da camada 6
     if (summaryCost > 0) llmCalls.push({ tipo: 'resumo', custoUsd: summaryCost });
+    recordLlmUsage(session, 'summary', generator.model, summaryCost);
     llmCostUsd += summaryCost;
   }
 

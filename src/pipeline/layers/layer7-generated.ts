@@ -16,6 +16,7 @@ import {
   INTERNAL_TOPICS,
 } from '../conversation.js';
 import { messages } from '../messages.js';
+import { recordLlmUsage } from '../records.js';
 
 /** Abaixo disso, a resposta gerada não é usada e a pergunta vai para a camada 8 */
 export const MIN_CONFIDENCE = 0.5;
@@ -112,6 +113,7 @@ export const layer7Generated: Layer = async (context) => {
   context.llm = generated.llm;
   context.llmCostUsd += generated.costUsd;
   if (generated.llm.modo === 'claude') context.llmCalls.push({ tipo: 'resposta', custoUsd: generated.costUsd });
+  recordLlmUsage(session, 'answer', generator.model, generated.costUsd);
   if (generated.confidence < MIN_CONFIDENCE) return null;
 
   // Condução, fora de escopo e dado pessoal não contam para o transbordo, nem para um lado nem para o outro

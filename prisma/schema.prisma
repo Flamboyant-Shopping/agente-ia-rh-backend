@@ -54,6 +54,9 @@ model Conversation {
   createdAt     DateTime            @map("created_at") @db.Timestamptz(3)
   lastMessageAt DateTime            @map("last_message_at") @db.Timestamptz(3)
   messages      Message[]
+  gaps          Gap[]
+  alerts        Alert[]
+  llmUsage      LlmUsage[]
 
   @@index([employeeId, lastMessageAt])
   @@map("conversations")
@@ -70,8 +73,86 @@ model Message {
   topic          String?
   createdAt      DateTime      @map("created_at") @db.Timestamptz(3)
   conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  alerts         Alert[]
 
   @@index([conversationId, createdAt])
   @@index([createdAt])
   @@map("messages")
+}
+
+enum AlertType {
+  verification
+  misconduct
+  bypass
+
+  @@map("alert_type")
+}
+
+enum LlmCallKind {
+  rewrite
+  summary
+  answer
+
+  @@map("llm_call_kind")
+}
+
+/// Pergunta sem resposta na base, mascarada. Só com dados fictícios até a regra de retenção (L-08) e a exclusão por prazo
+model Gap {
+  id             String        @id @db.Uuid
+  conversationId String?       @map("conversation_id") @db.Uuid
+  employeeId     String        @map("employee_id")
+  question       String
+  createdAt      DateTime      @map("created_at") @db.Timestamptz(3)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([createdAt])
+  @@index([conversationId])
+  @@map("gaps")
+}
+
+/// Sem texto: o trecho vem da mensagem ligada e some junto com ela
+model Alert {
+  id             String        @id @db.Uuid
+  conversationId String?       @map("conversation_id") @db.Uuid
+  /// Vazia na identificação, que não tem mensagem gravada
+  messageId      String?       @map("message_id") @db.Uuid
+  employeeId     String        @map("employee_id")
+  type           AlertType
+  createdAt      DateTime      @map("created_at") @db.Timestamptz(3)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  message        Message?      @relation(fields: [messageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([createdAt])
+  @@index([conversationId])
+  @@index([messageId])
+  @@map("alerts")
+}
+
+/// Situação atual de cada colaborador. Nunca guarda o que foi digitado
+model IdentificationAttempts {
+  employeeId     String    @id @map("employee_id")
+  failedAttempts Int       @map("failed_attempts") @db.SmallInt
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  updatedAt      DateTime  @map("updated_at") @db.Timestamptz(3)
+
+  @@index([updatedAt])
+  @@map("identification_attempts")
+}
+
+/// Uma linha por chamada ao Claude com custo
+model LlmUsage {
+  id             String        @id @db.Uuid
+  conversationId String?       @map("conversation_id") @db.Uuid
+  kind           LlmCallKind
+  model          String
+  costUsd        Decimal       @map("cost_usd") @db.Decimal(14, 8)
+  /// Dia em Brasília, o mesmo do limite diário
+  day            DateTime      @db.Date
+  createdAt      DateTime      @map("created_at") @db.Timestamptz(3)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([createdAt])
+  @@index([day])
+  @@index([conversationId])
+  @@map("llm_usage")
 }

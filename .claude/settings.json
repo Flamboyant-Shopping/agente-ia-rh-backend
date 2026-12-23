@@ -5,24 +5,40 @@
       "Edit",
       "Write",
       "NotebookEdit",
-      "Bash"
+      "Bash",
+      "PowerShell"
     ],
     "deny": [
+      "Read(.env)",
+      "Edit(.env)",
+      "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git push:*)",
       "Bash(git reset --hard:*)",
       "Bash(git checkout --:*)",
       "Bash(git restore:*)",
-      "Bash(vercel:*)",
-      "Bash(npx vercel:*)",
-      "Bash(npm publish:*)",
       "Bash(npm:*)",
       "Bash(npx:*)",
       "Bash(node:*)",
       "Bash(tsx:*)",
-      "Bash(git add:*)",
+      "Bash(vercel:*)",
+      "Bash(docker:*)",
       "Bash(scp:*)",
-      "Bash(ssh:*)"
+      "Bash(ssh:*)",
+      "PowerShell(git add:*)",
+      "PowerShell(git commit:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(git reset --hard:*)",
+      "PowerShell(git checkout --:*)",
+      "PowerShell(git restore:*)",
+      "PowerShell(npm:*)",
+      "PowerShell(npx:*)",
+      "PowerShell(node:*)",
+      "PowerShell(tsx:*)",
+      "PowerShell(vercel:*)",
+      "PowerShell(docker:*)",
+      "PowerShell(scp:*)",
+      "PowerShell(ssh:*)"
     ]
   }
 }

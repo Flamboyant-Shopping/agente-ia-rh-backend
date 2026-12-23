@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ConversationRecords } from './records.js';
 
 // Formato gravado das conversas e mensagens. Os campos consultados têm coluna própria; o restante fica no JSON "state".
 
@@ -55,8 +56,8 @@ export type ConversationRow = Omit<StoredConversation, 'state'> & { state: unkno
 
 /** Acesso às tabelas (os testes usam uma implementação em memória) */
 export interface ConversationRepository {
-  /** Grava a conversa e as mensagens novas, tudo ou nada */
-  save(conversation: StoredConversation, messages: StoredMessage[]): Promise<void>;
+  /** Grava a conversa, as mensagens e os registros novos, tudo ou nada */
+  save(conversation: StoredConversation, messages: StoredMessage[], records?: ConversationRecords): Promise<void>;
   /** Encerra sem apagar */
   close(conversationId: string): Promise<void>;
   /** Conversa não encerrada; com employeeId, só se for dele */

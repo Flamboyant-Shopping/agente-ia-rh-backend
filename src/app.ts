@@ -6,6 +6,7 @@ import { setConversationRecorder } from './pipeline/conversation-persistence.js'
 import type { StateStorage } from './storage/storage.js';
 import { FileStateStorage } from './storage/file-storage.js';
 import { RuntimeState } from './storage/runtime-state.js';
+import { StateReconciliation } from './storage/state-reconciliation.js';
 import { env } from './env.js';
 import { registerErrorHandlers } from './errors.js';
 import { findLegacyEnvVars } from './legacy-env.js';
@@ -28,6 +29,18 @@ interface OpcoesApp {
   armazenamento?: StateStorage;
   /** Banco com cliente falso, para os testes; sem ele, o de DATABASE_URL (vazia: sem banco) */
   database?: { url: string; createClient: DatabaseClientFactory };
+}
+
+/** Espera máxima pelo banco antes de atender: depois disso, a conciliação termina em segundo plano */
+export const STARTUP_WAIT_MS = 3_000;
+
+async function waitAtMost(work: Promise<void>, timeoutMs: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  await Promise.race([work, timeout]);
+  clearTimeout(timer);
 }
 
 // Cria e configura a instância do Fastify
@@ -53,8 +66,8 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
       })),
   );
 
-  // Banco opcional: conecta em segundo plano e tenta de novo sozinho. Os onClose rodam do último para o primeiro,
-  // então este (registrado antes do hook do estado) fecha o banco depois da última gravação
+  // Banco opcional: a subida espera pouco por ele, e a conexão tenta de novo sozinha em segundo plano. Os onClose rodam
+  // do último para o primeiro, então o primeiro (registrado antes do hook do estado) fecha o banco depois da última gravação
   const databaseUrl = opcoes.database?.url ?? env.DATABASE_URL;
   const databaseLogger = {
     info: (message: string) => app.log.info(message),
@@ -68,12 +81,17 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
   // Conversas no banco: gravadas depois de cada resposta e retomadas quando a sessão não está em memória
   const recorder = database && new ConversationRecorder(database, databaseLogger);
   setConversationRecorder(recorder);
-  if (database && recorder) {
-    database.onCheckOk = () => recorder.flush();
-    database.start();
+  // Gasto do dia, bloqueios e as listas de alertas e lacunas: juntados com o banco no primeiro contato
+  const reconciliation = database && new StateReconciliation(database, dailyBudget, databaseLogger);
+  if (database && recorder && reconciliation) {
+    database.onCheckOk = () => {
+      void reconciliation.sync();
+      recorder.flush();
+    };
     app.addHook('onClose', () => database.stop());
-    // Roda antes do hook acima: espera as gravações pendentes com a conexão ainda aberta
+    // Rodam antes do hook acima: esperam as gravações pendentes com a conexão ainda aberta
     app.addHook('onClose', () => recorder.waitForWrites());
+    app.addHook('onClose', () => reconciliation.waitForWrites());
   }
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log
@@ -82,8 +100,19 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     opcoes.armazenamento ?? new FileStateStorage(env.ESTADO_ARQUIVO, registro),
     dailyBudget,
     registro,
+    reconciliation,
   );
   await estado.load();
+  if (database && reconciliation) {
+    // Só depois do arquivo: a conciliação compara os dois
+    database.start();
+    await waitAtMost(reconciliation.sync(), STARTUP_WAIT_MS);
+    if (dailyBudget.isSuspended()) {
+      app.log.error(
+        '[state] state file missing or unreadable and database unavailable: Claude is suspended until the database answers, and previous lockouts are unknown',
+      );
+    }
+  }
   // Ao fechar (Ctrl+C, SIGTERM), espera a última gravação terminar
   app.addHook('onClose', async () => {
     estado.shutdown();

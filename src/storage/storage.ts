@@ -2,16 +2,24 @@ import { z } from 'zod';
 
 // Estado que sobrevive ao reinício: gasto do dia com o Claude e tentativas/bloqueios por perfil.
 // A memória é a fonte da verdade durante a execução; o armazenamento só guarda e devolve o snapshot.
-// Para trocar por Redis ou Postgres, basta outra implementação desta interface (as camadas não mudam).
+// Com DATABASE_URL, os mesmos dados também vão para o banco (state-reconciliation.ts), e o arquivo é a cópia que mantém
+// os dois limites quando a API reinicia com o banco fora do ar.
 // Com mais de uma instância, esta interface precisa virar operações assíncronas por chave.
 
 export const stateSchema = z.object({
-  /** Gasto do dia no fuso America/Sao_Paulo ("AAAA-MM-DD") */
+  /**
+   * Gasto do dia no fuso America/Sao_Paulo ("AAAA-MM-DD"). Ausente quando o gasto é desconhecido: não havia arquivo
+   * legível na subida e o banco, configurado, ainda não respondeu
+   */
   orcamento: z.object({ dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), gastoUsd: z.number().min(0) }).optional(),
-  /** Por perfil (no produto, por telefone): confirmações erradas e horário (ms) do fim do bloqueio */
+  /** Por perfil (no produto, por telefone): confirmações erradas, fim do bloqueio (ms) e última mudança (ms) */
   perfis: z.record(
     z.string(),
-    z.object({ tentativasErradas: z.number().int().min(0), bloqueadoAte: z.number().optional() }),
+    z.object({
+      tentativasErradas: z.number().int().min(0),
+      bloqueadoAte: z.number().optional(),
+      atualizadoEm: z.number().optional(),
+    }),
   ),
 });
 

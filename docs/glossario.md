@@ -106,7 +106,17 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | validade da identificação / precisa confirmar de novo | `VERIFICATION_TTL_MINUTES` / `needsReverification` | |
 | voltar para o atendente | `returnToHumanAgent` | depois da nova confirmação |
 | texto que pode ser gravado / dados de confirmação | `toStorableText` / `hasVerificationData` | em `src/security/` |
-| texto fixo da mensagem não gravada | `NOT_STORED_TEXT` | "[MENSAGEM NÃO GRAVADA]", só na tabela `messages` |
+| texto fixo da mensagem não gravada | `NOT_STORED_TEXT` | "[MENSAGEM NÃO GRAVADA]", só na tabela `messages` e no trecho dos alertas |
+| registros da conversa | `ConversationRecords` | lacunas, alertas e gasto gravados com ela; `noRecords`, `takeRecords`, `restoreRecords` |
+| lacuna / alerta (no banco) | `Gap` / `Alert` | tabelas `gaps` e `alerts`; tipos `StoredGap`, `StoredAlert` e `AlertRow` (com o texto da mensagem) |
+| tentativas de identificação (no banco) | `IdentificationAttempts` | tabela `identification_attempts` |
+| gasto por chamada (no banco) | `LlmUsage` | tabela `llm_usage`; registro em `recordLlmUsage` |
+| tabelas de registros | `RecordsRepository` | `PrismaRecordsRepository`; nos testes, `MemoryRecordsRepository` |
+| conciliação com o banco | `StateReconciliation` / `reconcile` | em `src/storage/`; método `sync`, interface `StateSync` |
+| Claude suspenso | `isSuspended` / `setSuspended` | gasto do dia desconhecido, em `DailyBudget` |
+| juntar tentativas / ainda não gravadas | `mergeEmployeeControl` / `unsyncedAttempts` | `markAttemptsSynced` marca as gravadas |
+| última mudança (arquivo de estado) | `updatedAt` | gravada como `atualizadoEm`, como as outras chaves do arquivo |
+| tipo e código do erro | `errorLabel` | o que o log pode mostrar de uma falha do banco |
 | usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH
@@ -197,8 +207,8 @@ Outros termos para itens futuros: Vale Alimentação sozinho `food-allowance`, V
 | estado da sessão | `aguardando-confirmacao`, `identificado`, `bloqueado`, `com-atendente` | `awaiting-verification`, `verified`, `locked`, `with-human-agent` |
 | resultado do passo da trilha | `passou`, `resolveu`, `pulou` | `passed`, `resolved`, `skipped` |
 | modo da LLM | `claude`, `roteirizado`, `fallback`, `orcamento-esgotado` | `claude`, `scripted`, `fallback`, `budget-exhausted` |
-| tipo de alerta | `identificacao`, `conduta`, `burla` | `verification`, `misconduct`, `bypass` |
-| tipo de chamada ao Claude | `reescrita`, `resumo`, `resposta` | `rewrite`, `summary`, `answer` |
+| tipo de alerta | `identificacao`, `conduta`, `burla` | `verification`, `misconduct`, `bypass` (já usados no banco) |
+| tipo de chamada ao Claude | `reescrita`, `resumo`, `resposta` | `rewrite`, `summary`, `answer` (já usados no banco) |
 | ação do atendente | `responder`, `encerrar` | `reply`, `close` |
 | autor da mensagem | `atendente`, `bot` | `human-agent`, `bot` |
 | canal da conversa (banco) | simulador | `simulator` |
