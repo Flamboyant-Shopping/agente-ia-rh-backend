@@ -120,6 +120,8 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | juntar tentativas / ainda não gravadas | `mergeEmployeeControl` / `unsyncedAttempts` | `markAttemptsSynced` marca as gravadas |
 | última mudança (arquivo de estado) | `updatedAt` | gravada como `atualizadoEm`, como as outras chaves do arquivo |
 | tipo e código do erro | `errorLabel` | o que o log pode mostrar de uma falha do banco |
+| monitor das chamadas ao Claude / tipo da falha | `LlmMonitor` / `LlmFailureKind` | em `src/pipeline/llm-monitor.ts`; `classifyLlmFailure`, `recordFailure`, `recordSuccess` |
+| última chamada ao Claude falhou | `lastLlmCallFailed` | campo do `GET /api/health`, já em inglês |
 | usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH

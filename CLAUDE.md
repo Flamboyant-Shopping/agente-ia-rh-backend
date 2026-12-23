@@ -44,6 +44,7 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - Dado pessoal (camada 4) roda antes das camadas 6 e 7, por regra explícita (`DADO_PESSOAL` em `safety-lists.ts`: salário, holerite, contracheque, saldo de férias, banco de horas da pessoa, descontos do mês, 13º, PLR, adiantamento). Só cede à base quando a pergunta cita um termo de tema (`topics.json` → `termos`), nunca por similaridade: no híbrido, "qual o valor do meu salário?" tinha score máximo no item do vale.
 - Trava da camada 6: resposta pronta só quando a pergunta cita o tema do item (`mencionaTema`). Tema novo na base precisa de `termos` em `topics.json`: sem eles, ou com tema inexistente, a subida falha (`verificarTemas` em `src/data/loader.ts`). Erros de formato em `base.json` e `employees.json` mostram o id e a posição (ex.: "item va-valor [12].revisadoEm").
 - Logs: `modoLlm` e tokens só quando a camada 7 foi usada (`nao-usada` nas outras), em `camposDoLog` (`src/routes/chat.ts`).
+- Falha de chamada ao Claude sempre passa pelo `LlmMonitor` (`src/pipeline/llm-monitor.ts`): log de erro com o tipo e o status, no máximo uma vez por minuto, e aviso quando volta. Nunca registrar o erro em si: ele tem os cabeçalhos e o texto da API.
 - `LLM_MAX_TOKENS` padrão 800: com 400, respostas longas cortavam a saída estruturada.
 - O índice dos embeddings tem só pergunta principal e variações (sem a resposta aprovada).
 - A camada 7 tira a saudação do começo da resposta do Claude quando a conversa já começou (`removerSaudacaoInicial`).

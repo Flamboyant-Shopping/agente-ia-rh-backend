@@ -305,6 +305,7 @@ Gerais
 - **CT-163** O alerta é gravado sem texto: o trecho vem da mensagem gravada, mascarada, e sem ela é "[MENSAGEM NÃO GRAVADA]". O alerta de identificação não mostra nada do que foi digitado. Lacuna com dados de confirmação não é registrada.
 - **CT-164** Data de nascimento e dígitos do CPF do colaborador nunca chegam ao Claude (resposta, reescrita e resumo), à busca, à memória, ao histórico nem a `perguntaReescrita`, em nenhum estado da conversa. Se houver uma pergunta junto, só ela é respondida. A gravação e o log continuam decididos pela mensagem original.
 - **CT-165** Mensagem só com esses dados, com a pessoa já identificada, recebe "Os seus dados já estão confirmados. Como posso ajudar?" na camada 4, sem busca e sem chamar o Claude. Com o atendente ativo, o bot continua em silêncio.
+- **CT-166** Toda chamada ao Claude que falha gera um log de erro com o tipo e o status HTTP, na primeira falha e depois no máximo uma vez por minuto, e a volta gera um aviso. O log nunca tem a chave, os cabeçalhos, a pergunta nem o texto enviado. O `/api/health` informa em `lastLlmCallFailed` se a última chamada falhou, sem mudar os outros campos, e o colaborador recebe a resposta roteirizada.
 
 ### 5.16 Apoio à demonstração (simulador)
 

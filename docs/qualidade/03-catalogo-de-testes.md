@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-165) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-166) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -307,6 +307,12 @@ Convenções:
 | TC-136 | Conteúdo enviado ao modelo | Dados junto com perguntas, lidos nas chamadas de resposta, reescrita e resumo | CT-164 | Alta | 1. Pergunta com os dados e continuação com os dados. Esperado: resposta e reescrita recebem só as perguntas, também no histórico.<br>2. Oito trocas com os dados. Esperado: os resumos não têm os dados.<br>3. Dúvida com os dados antes da confirmação. Esperado: respondida sem eles.<br>4. Buscas de uma conversa inteira. Esperado: nenhuma tem os dados.<br>5. Formatos da data e dos dígitos, e textos comuns. Esperado: dados retirados e textos comuns iguais. | Automatizado | `routes/chat-verification-data.test.ts`, `verification-data.test.ts` |
 | TC-137 | Dados repetidos depois da identificação | Mensagem só com os dados | CT-165 | Alta | 1. Depois de uma pergunta. Esperado: texto fixo na camada 4, sem `perguntaReescrita` e sem chamada ao Claude; a pergunta seguinte não leva os dados.<br>2. Com o atendente ativo. Esperado: nenhuma resposta do bot. | Automatizado | `routes/chat-verification-data.test.ts` |
 
+### 1.32 Falhas do Claude no log
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-138 | Falha e volta do Claude | Chave recusada, tempo esgotado e volta, com modelo falso | CT-166 | Alta | 1. Chave recusada (401). Esperado: resposta roteirizada, um log com o tipo e o status, sem a chave nem a pergunta, e `lastLlmCallFailed` true.<br>2. Tempo esgotado. Esperado: tipo `timeout`, sem status.<br>3. Claude volta. Esperado: um aviso e `lastLlmCallFailed` false.<br>4. Falhas seguidas. Esperado: um log por minuto.<br>5. Outros erros. Esperado: tipo certo para cada um. | Automatizado | `routes/claude-failures.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -352,7 +358,7 @@ Convenções:
 | CT-153 | TC-123 | CT-154 | TC-124, TC-129 | CT-155 | TC-125 | CT-156 | TC-126 |
 | CT-157 | TC-127 | CT-158 | TC-128, TC-129 | CT-159 | TC-130, TC-135 | CT-160 | TC-131, TC-135 |
 | CT-161 | TC-132 | CT-162 | TC-133, TC-135 | CT-163 | TC-134 | CT-164 | TC-136 |
-| CT-165 | TC-137 | | | | | | |
+| CT-165 | TC-137 | CT-166 | TC-138 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -362,9 +368,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 165 |
-| Casos de teste | 137 |
-| Automatizados | 113 |
+| Condições de teste | 166 |
+| Casos de teste | 138 |
+| Automatizados | 114 |
 | Manuais | 24 |
-| Prioridade Alta | 90 |
+| Prioridade Alta | 91 |
 | Condições sem caso | 0 |

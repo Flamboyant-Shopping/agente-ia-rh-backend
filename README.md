@@ -77,6 +77,8 @@ Ao subir, a API registra um resumo com a porta, o modo da LLM, o modelo, o orça
 
 Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log. As chamadas de `/api/health` só aparecem no log quando há erro.
 
+Quando uma chamada ao Claude falha, o atendimento segue com o roteirizado e o log registra um erro `[llm] Claude call failed`, com o tipo (`invalid_api_key`, `credit_or_rate_limit`, `model_not_found`, `timeout`, `connection` ou `other`) e o status HTTP. Enquanto a falha continua, o log se repete no máximo uma vez por minuto; quando o Claude volta, aparece `[llm] Claude is responding again`. O campo `lastLlmCallFailed` do `/api/health` diz se a última chamada falhou.
+
 ## Docker
 
 O `Dockerfile` compila a API e gera uma imagem só com as dependências de produção. Ela roda com o usuário `node` (uid 1000), na porta 3333, e não leva `.env`, chaves nem o modelo de embeddings.
@@ -170,7 +172,7 @@ Todos ficam sob o prefixo `/api`. Os erros sempre voltam em JSON, no formato `{ 
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| GET | `/health` | Situação da API, modo da LLM, modelo, gasto do dia e orçamento |
+| GET | `/health` | Situação da API, modo da LLM, modelo, gasto do dia, orçamento e se a última chamada ao Claude falhou |
 | GET | `/perfis` | Perfis de demonstração, sem os dados de confirmação |
 | GET | `/base` | Itens da base e temas; com `?perfilId=`, só os itens liberados para aquele perfil |
 | GET | `/temas` | Os 9 temas, em ordem, com a situação de cada um |
