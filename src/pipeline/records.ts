@@ -143,6 +143,17 @@ export function restoreRecords(storedAlerts: AlertRow[], storedGaps: StoredGap[]
   gaps = merge(gaps, storedGaps.map((gap) => ({ id: gap.id, record: toGap(gap) })));
 }
 
+/** Tira das listas o que venceu. O trecho do alerta vence antes dele, junto com a mensagem de onde veio */
+export function forgetExpiredRecords(cutoffs: { alerts: Date; gaps: Date; conversations: Date }) {
+  const isOlder = ({ record }: Listed<Alert | Gap>, cutoff: Date) => record.horario < cutoff.toISOString();
+  gaps = gaps.filter((gap) => !isOlder(gap, cutoffs.gaps));
+  alerts = alerts
+    .filter((alert) => !isOlder(alert, cutoffs.alerts))
+    .map((alert) =>
+      isOlder(alert, cutoffs.conversations) ? { ...alert, record: { ...alert.record, trecho: NOT_STORED_TEXT } } : alert,
+    );
+}
+
 /** Apaga alertas e lacunas (usado nos testes) */
 export function clearRecords() {
   alerts = [];

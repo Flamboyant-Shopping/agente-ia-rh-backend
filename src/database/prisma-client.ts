@@ -1,6 +1,7 @@
 import type { DatabaseClient } from './database.js';
 import { PrismaConversationRepository } from './prisma-conversation-repository.js';
 import { PrismaRecordsRepository } from './prisma-records-repository.js';
+import { PrismaRetentionRepository } from './prisma-retention-repository.js';
 
 /** Conexões abertas ao mesmo tempo pela API (o banco aceita 20 no total) */
 const MAX_CONNECTIONS = 5;
@@ -30,5 +31,6 @@ export async function createPrismaClient(databaseUrl: string): Promise<DatabaseC
     $disconnect: () => prisma.$disconnect(),
     conversations: new PrismaConversationRepository(prisma),
     records: new PrismaRecordsRepository(prisma),
+    retention: new PrismaRetentionRepository(prisma),
   };
 }

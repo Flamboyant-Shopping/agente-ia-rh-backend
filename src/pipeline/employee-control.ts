@@ -121,6 +121,21 @@ export function countMessages(employeeId: string): number {
   return recordFor(employeeId).recentMessages.filter((t) => now - t < WINDOW_MS).length;
 }
 
+/**
+ * Esquece as tentativas cuja última mudança é anterior a uma data, menos os bloqueios ativos. Com isso elas saem também
+ * do arquivo de estado, de onde voltariam para o banco num reinício. O limite por minuto continua contando.
+ */
+export function forgetExpiredAttempts(cutoff: Date) {
+  let changed = false;
+  for (const [employeeId, { updatedAt, lockedUntil, recentMessages }] of records) {
+    if (updatedAt === undefined || updatedAt >= cutoff.getTime()) continue;
+    if (lockedUntil !== undefined && Date.now() < lockedUntil) continue;
+    records.set(employeeId, { failedAttempts: 0, recentMessages, synced: true, restoredAt: 0, attemptsSinceStart: 0 });
+    changed = true;
+  }
+  if (changed) onChange?.();
+}
+
 /** Apaga todos os registros (usado nos testes) */
 export function clearEmployeeControl() {
   records.clear();

@@ -20,6 +20,7 @@ import { confirmacaoCerta } from './helpers/app.js';
 import { CUSTO_USO, montarGeradorFalso } from './helpers/fake-chat.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
+import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
 // Lacunas, alertas, bloqueio e gasto gravados e devolvidos pelas rotas, com o banco em memória. Reiniciar a API fecha o
 // app, apaga a memória do processo e sobe outro com o mesmo banco e o mesmo arquivo de estado.
@@ -60,6 +61,7 @@ async function start() {
         $disconnect: async () => {},
         conversations: tables,
         records,
+        retention: new MemoryRetentionRepository(records),
       }),
     },
   });

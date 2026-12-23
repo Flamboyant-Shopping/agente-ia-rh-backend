@@ -1,6 +1,9 @@
 # Texto sempre com LF no repositório (o Windows e o Linux da Vercel veem o mesmo conteúdo)
 * text=auto eol=lf
 
+# Rodam no Linux: com CRLF, o bash falha. Explícito, para valer mesmo se a regra acima mudar
+*.sh text eol=lf
+
 # Binários: sem conversão de fim de linha nem diff de texto
 *.png binary
 *.jpg binary

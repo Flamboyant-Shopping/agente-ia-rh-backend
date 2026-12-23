@@ -31,6 +31,8 @@ export interface StateStorage {
   /** Devolve o último estado salvo; sem estado (ou ilegível), o estado vazio */
   load(): Promise<PersistedState>;
   save(state: PersistedState): Promise<void>;
+  /** Apaga a cópia de um estado ilegível se ela for anterior à data: também tem identificadores de colaboradores */
+  removeCorruptedCopy?(before: Date): Promise<void>;
 }
 
 /** Só o que o armazenamento usa do log do Fastify */

@@ -59,8 +59,6 @@ export interface ChatOutput {
   llmUsada: boolean;
   /** Com o atendente ativo, o perfil passou do limite por minuto: a mensagem foi encaminhada e o log registra um aviso */
   limiteExcedido?: true;
-  /** Uso interno (log): a mensagem é da identificação ou tem CPF ou nascimento da pessoa. A rota não devolve. */
-  mensagemDeIdentificacao?: true;
 }
 
 export class EmployeeNotFoundError extends Error {}
@@ -300,7 +298,7 @@ export async function processMessage(input: {
   }
 
   // Mensagens da identificação não entram no histórico, que é usado na busca e na pergunta reescrita.
-  // As outras entram sem os dados de confirmação, mas é o texto original que decide a gravação e o log
+  // As outras entram sem os dados de confirmação, mas é o texto original que decide a gravação
   const isVerification = wasVerification || awaitingVerification;
   const received = withoutVerificationData(input.mensagem, employee);
   const question = isVerification || received.onlyData ? OMITTED_MESSAGE : received.text;
@@ -365,8 +363,5 @@ export async function processMessage(input: {
     llm: { ...(llm ?? { modo: generator.mode }), chamadas: llmCalls },
     llmUsada: llm !== undefined,
     ...(rateLimitExceeded && { limiteExcedido: rateLimitExceeded }),
-    // Com dúvida pendente, limite por minuto ou texto longo, a camada final é outra, mas a mensagem digitada era a
-    // confirmação. Vale também para os dados repetidos depois da identificação
-    ...(storableQuestion === undefined && { mensagemDeIdentificacao: true as const }),
   };
 }

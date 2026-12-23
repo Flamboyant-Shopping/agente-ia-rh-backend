@@ -281,7 +281,7 @@ Gerais
 - **CT-138** O `/api/chat` devolve `llm.chamadas` com cada chamada ao Claude da mensagem (reescrita, resumo, resposta) e o custo de cada uma; uma resposta da camada 6 que dispara o resumo da memória mostra só o resumo.
 - **CT-139** A oferta de atendente só aparece na camada 8 e quando o Claude devolve confiança abaixo de 0,7; o prompt proíbe o Claude de oferecer.
 - **CT-140** Até 3 dúvidas enviadas antes da confirmação ficam guardadas em ordem (as mais antigas saem). Depois da confirmação, a mais recente é respondida e as outras são lembradas no mesmo balão pelo tema do item mais próximo ou, sem tema, pelas primeiras palavras.
-- **CT-141** A mensagem tratada na identificação (inclusive a confirmação que responde uma dúvida pendente, passa do limite por minuto ou tem mais de 500 caracteres) ou que repete os dados de confirmação depois dela aparece no log como "(dados de identificação omitidos)"; nas demais, o trecho do log sai com CPF, telefone e datas mascarados. O `/api/chat` não devolve a marcação interna `mensagemDeIdentificacao`.
+- **CT-141** A mensagem tratada na identificação (inclusive a confirmação que responde uma dúvida pendente, passa do limite por minuto ou tem mais de 500 caracteres) ou que repete os dados de confirmação depois dela não aparece no log. O log do chat não tem nenhum texto da conversa, em nenhuma mensagem.
 - **CT-142** No texto enviado ao Claude (resposta, reescrita e resumo), a pergunta, a pergunta reescrita e as perguntas do histórico do colaborador saem com CPF, telefone e datas mascarados; trechos da base e respostas do bot vão sem máscara. Só a camada 2 confere a mensagem original; a busca a recebe sem os dados de confirmação (CT-164).
 - **CT-143** A máscara (`src/security/mask.ts`) troca CPF completo ou parcial por [CPF], telefone (inclusive 11 dígitos sem pontuação) por [TELEFONE] e dd/mm/aaaa ou dd/mm por [DATA], sem alterar valores em reais, dias, horas, "1/3 de férias" nem intervalos de anos; a lacuna é registrada já mascarada.
 - **CT-144** Na subida, um campo inválido em `base.json` ou `employees.json` derruba a API com uma linha por problema, com o id e a posição no array (ex.: "item va-valor [12].revisadoEm: use AAAA-MM-DD"; sem id válido, só a posição). Item cujo tema não existe em `topics.json`, ou cujo tema não tem `termos`, também derruba a subida, com o id do item e o nome do tema; todos os itens com problema aparecem na mesma mensagem.
@@ -306,6 +306,11 @@ Gerais
 - **CT-164** Data de nascimento e dígitos do CPF do colaborador nunca chegam ao Claude (resposta, reescrita e resumo), à busca, à memória, ao histórico nem a `perguntaReescrita`, em nenhum estado da conversa. Se houver uma pergunta junto, só ela é respondida. A gravação e o log continuam decididos pela mensagem original.
 - **CT-165** Mensagem só com esses dados, com a pessoa já identificada, recebe "Os seus dados já estão confirmados. Como posso ajudar?" na camada 4, sem busca e sem chamar o Claude. Com o atendente ativo, o bot continua em silêncio.
 - **CT-166** Toda chamada ao Claude que falha gera um log de erro com o tipo e o status HTTP, na primeira falha e depois no máximo uma vez por minuto, e a volta gera um aviso. O log nunca tem a chave, os cabeçalhos, a pergunta nem o texto enviado. O `/api/health` informa em `lastLlmCallFailed` se a última chamada falhou, sem mudar os outros campos, e o colaborador recebe a resposta roteirizada.
+- **CT-167** Com qualquer variável `RETENTION_*` ausente, vazia, zero, abaixo do mínimo ou inválida, a API sobe, registra o erro só com o nome da variável, informa `configInvalid` no `/api/health` e não exclui nada em nenhuma tabela. O compose não falha.
+- **CT-168** `simulate` conta o que `delete` excluiria, sem mudar banco, memória ou arquivo. `delete` exclui só o que passou do prazo de cada tabela, em lotes e na ordem que as ligações do banco exigem.
+- **CT-169** Conversa em uso não é tocada. A vencida sai mesmo com atendente e não pode ser retomada. A antiga ainda aberta perde as mensagens vencidas e o contexto. Bloqueio ativo fica. As listas em memória e o arquivo de estado perdem o que venceu.
+- **CT-170** A exclusão roda uma vez por dia, a partir das 3h de Brasília, ou quando a API e o banco voltarem. Depois de uma falha, tenta de novo em 30 minutos. O log e o `/api/health` não têm dados de colaborador.
+- **CT-171** O backup é conferido antes de qualquer limpeza, que só apaga `agente-rh-*.sql.gz` com mais de 30 dias e mantém os 3 mais recentes. Uma falha não apaga nada. O arquivo restaurado traz os dados de volta.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -322,7 +327,7 @@ As lacunas L-01 a L-15 estão em [01-revisao-do-recurso.md](01-revisao-do-recurs
 | L-01, L-02, L-03 | O resultado esperado das respostas sobre VA proporcional, participação no plano e VA de estagiário não pode ser confirmado; os casos verificam o texto da base, não a regra real. |
 | L-05 | CT-55 (tom) é avaliado contra o prompt atual, não contra o tom de voz oficial. |
 | L-07 | CT-26 verifica o horário escrito em `messages.ts`, ainda não confirmado. |
-| L-08 | CT-159 e CT-163 só podem ser testados com dados fictícios até haver prazo de guarda e exclusão. |
+| L-08 | CT-159, CT-163 e CT-167 a CT-171 só podem ser testados com dados fictícios até a decisão sobre os prazos: os atuais são provisórios. |
 | L-09 | CT-13, CT-14, CT-101 e CT-102 seguem a regra implementada (perfil, 30 minutos); a duração ainda depende de confirmação do RH. |
 | L-10 | O limite de 500 ms (CT-94) é uma referência da equipe de teste, não um requisito do negócio. |
 | L-12 | CT-53 a CT-55 dependem de julgamento; falta critério de aceite. |

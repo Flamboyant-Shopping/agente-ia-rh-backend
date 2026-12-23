@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { emptyState, stateSchema, type PersistedState, type StateStorage, type StorageLogger } from './storage.js';
 
@@ -40,9 +40,23 @@ export class FileStateStorage implements StateStorage {
     await rename(tempPath, this.path);
   }
 
+  private get corruptedPath(): string {
+    return `${this.path}.corrompido`;
+  }
+
+  async removeCorruptedCopy(before: Date): Promise<void> {
+    try {
+      const { mtime } = await stat(this.corruptedPath);
+      if (mtime < before) await unlink(this.corruptedPath);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== 'ENOENT') this.logger.warn(`[state] failed to remove the old copy of the state file. Reason: ${code}`);
+    }
+  }
+
   /** Guarda o arquivo ruim em .corrompido (sobrescrevendo o anterior) e devolve o estado vazio */
   private async discard(reason: string): Promise<PersistedState> {
-    const copyPath = `${this.path}.corrompido`;
+    const copyPath = this.corruptedPath;
     try {
       await copyFile(this.path, copyPath);
     } catch {

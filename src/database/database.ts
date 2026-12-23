@@ -1,6 +1,7 @@
 import type { ConversationRepository } from './conversation.js';
 import { createPrismaClient } from './prisma-client.js';
 import type { RecordsRepository } from './records.js';
+import type { RetentionRepository } from './retention.js';
 
 // Conexão com o PostgreSQL do agente, que guarda as conversas e os registros. Sem DATABASE_URL, ou com o banco fora do
 // ar, o atendimento segue só com a memória e o arquivo de estado.
@@ -17,6 +18,7 @@ export interface DatabaseClient {
   $disconnect(): Promise<void>;
   conversations: ConversationRepository;
   records: RecordsRepository;
+  retention: RetentionRepository;
 }
 
 export type DatabaseClientFactory = (databaseUrl: string) => Promise<DatabaseClient>;

@@ -32,6 +32,11 @@ export class StateReconciliation {
     private readonly logger: ReconciliationLogger,
   ) {}
 
+  /** O arquivo já foi juntado com o banco nesta execução */
+  isReconciled(): boolean {
+    return this.reconciled;
+  }
+
   /** Concilia, se ainda não conciliou, e grava as tentativas pendentes. Nunca rejeita */
   sync(): Promise<void> {
     this.running ??= this.run().finally(() => {

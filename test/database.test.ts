@@ -16,6 +16,7 @@ import type { StateStorage } from '../src/storage/storage.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
+import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
 // Conexão com o banco, sempre com cliente falso: nenhum teste acessa um PostgreSQL de verdade
 
@@ -28,11 +29,13 @@ const logger = {
 };
 
 function fakeClient() {
+  const records = new MemoryRecordsRepository();
   return {
     $queryRaw: vi.fn<DatabaseClient['$queryRaw']>(async () => [{ ok: 1 }]),
     $disconnect: vi.fn<DatabaseClient['$disconnect']>(async () => {}),
     conversations: new MemoryConversationRepository(),
-    records: new MemoryRecordsRepository(),
+    records,
+    retention: new MemoryRetentionRepository(records),
   };
 }
 

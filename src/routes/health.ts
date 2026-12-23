@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { env } from '../env.js';
 import { dailyBudget, llmMonitor } from '../pipeline/generator.js';
+import { retentionStatus } from '../retention/retention-job.js';
 
 // Rota de verificação de saúde da API
 export const healthRoutes: FastifyPluginAsync = async (app) => {
@@ -16,6 +17,8 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     orcamentoDiarioUsd: dailyBudget.limitUsd,
     // status continua "ok": a API atende com o roteirizado, e o Docker não deve reiniciá-la por isso
     lastLlmCallFailed: llmMonitor.lastCallFailed,
+    // Exclusão por prazo: modo, última execução concluída, falha e configuração inválida
+    retention: retentionStatus(),
     horario: new Date().toISOString(),
   }));
 };

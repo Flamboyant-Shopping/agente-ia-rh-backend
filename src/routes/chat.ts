@@ -4,10 +4,9 @@ import { findEmployee } from '../data/loader.js';
 import { HttpError, validateInput } from '../errors.js';
 import { unlockEmployee } from '../pipeline/employee-control.js';
 import { messages } from '../pipeline/messages.js';
-import { OMITTED_MESSAGE, EmployeeNotFoundError, processMessage, type ChatOutput } from '../pipeline/pipeline.js';
+import { EmployeeNotFoundError, processMessage, type ChatOutput } from '../pipeline/pipeline.js';
 import { listAlerts, listGaps } from '../pipeline/records.js';
 import { closeConversation, findOrResumeSession, recordHumanAgentStep } from '../pipeline/conversation-persistence.js';
-import { maskPersonalData } from '../security/mask.js';
 
 const chatInput = z.object({
   perfilId: z.string().min(1),
@@ -24,23 +23,17 @@ const humanAgentInput = z.discriminatedUnion('acao', [
   z.object({ sessaoId: z.string().min(1), acao: z.literal('encerrar') }),
 ]);
 
-/** Caracteres da mensagem do colaborador que podem ir para o log */
-const LOG_EXCERPT_LENGTH = 40;
-
 /**
- * Linha de log de cada mensagem. O modo da LLM e os tokens só aparecem quando a camada 7 chamou o gerador,
+ * Linha de log de cada mensagem, sem nenhum texto dela: o Docker não apaga o log por data.
+ * O modo da LLM e os tokens só aparecem quando a camada 7 chamou o gerador,
  * inclusive quando a resposta foi descartada e a mensagem terminou na camada 8 (o custo da chamada conta igual);
  * sem chamada, modoLlm é "nao-usada" (antes saía o modo configurado, o que parecia uso do Claude).
  */
-export function logFields(employeeId: string, message: string, output: ChatOutput, durationMs: number) {
+export function logFields(employeeId: string, output: ChatOutput, durationMs: number) {
   const usedLayer7 = output.camada === 7 || output.llmUsada;
   const { llm } = output;
   return {
     perfilId: employeeId,
-    // Identificação nunca vai para o log; nas demais, mascara antes de cortar (o corte não deixa meio CPF à mostra)
-    trecho: output.mensagemDeIdentificacao
-      ? OMITTED_MESSAGE
-      : maskPersonalData(message).slice(0, LOG_EXCERPT_LENGTH),
     camada: output.camada,
     modoLlm: usedLayer7 ? llm.modo : 'nao-usada',
     ...(usedLayer7 && {
@@ -64,12 +57,10 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
     const start = performance.now();
     try {
       const output = await processMessage(input);
-      const fields = logFields(input.perfilId, input.mensagem, output, Math.round(performance.now() - start));
+      const fields = logFields(input.perfilId, output, Math.round(performance.now() - start));
       // Com o atendente ativo, a mensagem acima do limite é encaminhada mesmo assim: só fica o aviso no log
       if (output.limiteExcedido) request.log.warn(fields, 'limite por minuto excedido com o atendente ativo');
       else request.log.info(fields, 'mensagem do chat');
-      // Marcação só para o log: não vai para o JSON
-      delete output.mensagemDeIdentificacao;
       return output;
     } catch (error) {
       if (error instanceof EmployeeNotFoundError) throw new HttpError(404, error.message);

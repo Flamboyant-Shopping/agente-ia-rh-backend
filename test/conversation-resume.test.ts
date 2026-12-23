@@ -12,6 +12,7 @@ import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { confirmacaoCerta } from './helpers/app.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
+import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
 // Conversas gravadas e retomadas pelas rotas, com o banco em memória. "Reiniciar a API" fecha o app, apaga tudo o que
 // estava na memória do processo e sobe outro com o mesmo banco e o mesmo arquivo de estado.
@@ -40,6 +41,7 @@ async function subir() {
         $disconnect: async () => {},
         conversations: repository,
         records: new MemoryRecordsRepository(repository),
+        retention: new MemoryRetentionRepository(new MemoryRecordsRepository(repository)),
       }),
     },
   });
