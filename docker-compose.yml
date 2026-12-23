@@ -1,0 +1,61 @@
+# Sistema completo no servidor: API e front. Guia de publicação em docs/publicacao.md.
+# As pastas agente-ia-rh-backend e agente-ia-rh-frontend precisam ficar lado a lado.
+name: agente-rh
+
+# Log de cada contêiner: até 3 arquivos de 10 MB
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # O nome do serviço é o endereço usado pelo nginx do front (http://agente-rh-api:3333)
+  agente-rh-api:
+    build: .
+    image: agente-rh-api:latest
+    env_file: .env
+    # Valem sobre o .env: o .env.example traz HOST=127.0.0.1, que deixaria a API fora do alcance do front
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3333"
+      TZ: America/Sao_Paulo
+    volumes:
+      # Gasto do dia e bloqueios. O volume novo herda da imagem o dono da pasta (uid 1000)
+      - runtime-data:/app/dados-runtime
+      # Modelo de busca. Sem a pasta no servidor, o compose avisa em vez de criar uma vazia
+      - type: bind
+        source: ${MODEL_CACHE_DIR:-/opt/agente-ia-rh/cache}
+        target: /app/.cache
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - app-network
+    mem_limit: 1536m
+    # Total de memória e swap somados
+    memswap_limit: 2560m
+    init: true
+    # Tempo para terminar uma resposta da IA em andamento e salvar o estado
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Único serviço com porta publicada. Sobe mesmo sem a API, que o nginx procura a cada requisição
+  agente-rh:
+    build: ../agente-ia-rh-frontend
+    image: agente-rh:latest
+    ports:
+      - "5080:8080"
+    networks:
+      - app-network
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
+
+networks:
+  app-network:
+
+volumes:
+  runtime-data:
