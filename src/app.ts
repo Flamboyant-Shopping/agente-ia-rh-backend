@@ -1,6 +1,8 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { DatabaseConnection, setDatabase, type DatabaseClientFactory } from './database/database.js';
+import { ConversationRecorder } from './database/conversation-recorder.js';
+import { setConversationRecorder } from './pipeline/conversation-persistence.js';
 import type { StateStorage } from './storage/storage.js';
 import { FileStateStorage } from './storage/file-storage.js';
 import { RuntimeState } from './storage/runtime-state.js';
@@ -56,15 +58,22 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
   const databaseUrl = opcoes.database?.url ?? env.DATABASE_URL;
   const databaseLogger = {
     info: (message: string) => app.log.info(message),
+    warn: (message: string) => app.log.warn(message),
     error: (message: string) => app.log.error(message),
   };
   const database = databaseUrl
     ? new DatabaseConnection(databaseUrl, databaseLogger, opcoes.database?.createClient)
     : undefined;
   setDatabase(database);
-  if (database) {
+  // Conversas no banco: gravadas depois de cada resposta e retomadas quando a sessão não está em memória
+  const recorder = database && new ConversationRecorder(database, databaseLogger);
+  setConversationRecorder(recorder);
+  if (database && recorder) {
+    database.onCheckOk = () => recorder.flush();
     database.start();
     app.addHook('onClose', () => database.stop());
+    // Roda antes do hook acima: espera as gravações pendentes com a conexão ainda aberta
+    app.addHook('onClose', () => recorder.waitForWrites());
   }
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log

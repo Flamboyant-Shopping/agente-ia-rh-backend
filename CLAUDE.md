@@ -65,6 +65,13 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - Nunca usar, sugerir nem documentar `docker compose down -v` ou `docker volume rm` neste projeto: esses comandos apagam o banco de dados. Para parar o sistema, usar só `docker compose down`.
 - A API usa o usuário `agente_rh_app`, que só lê e grava dados. O `agente_rh` é administrador e fica só para as migrations: nunca usar na API. As permissões ficam em `prisma/app-user.mjs`, que roda depois das migrations e já vale para tabelas novas do schema `public`.
 - A conexão (`src/database/database.ts`) volta sozinha depois de uma queda. Antes de usar o banco, consultar `isDatabaseAvailable()` e ainda assim tratar a falha: a queda pode levar até 30 segundos para ser percebida.
+- Toda mudança no `prisma/schema.prisma` exige uma migration nova em `prisma/migrations/`, com o mesmo resultado. Nunca alterar nem apagar uma migration já publicada: para corrigir, criar outra.
+- Dados pessoais no banco (`src/security/storable-text.ts` e `src/pipeline/conversation-persistence.ts`):
+  - Todo texto do colaborador e do atendente é gravado já mascarado por `maskPersonalData`. Nunca gravar o texto original, nem no JSON do estado.
+  - A mensagem de confirmação, a data de nascimento e os dígitos do CPF nunca são gravados, nem mascarados. Na dúvida, não gravar.
+  - Mensagens do colaborador antes da confirmação não têm registro nenhum em `messages`. A dúvida pendente fica no estado, se for segura, e só entra na tabela quando é respondida.
+  - Depois da identificação, a mensagem com dado de confirmação vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário. Esse texto nunca vai para o estado, a memória ou o Claude.
+  - Avisos de falha do banco levam só o tipo e o código do erro: a mensagem do erro pode conter o texto da conversa.
 
 ## Testes e qualidade
 

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-153) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-158) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -104,7 +104,7 @@ Convenções:
 
 | ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TC-046 | Expiração da sessão | 2 horas sem uso | CT-61 | Baixa | 1. Identificar Bruno e anotar o `sessaoId`.<br>2. Após 2 h e 1 min sem uso, enviar "oi" com o mesmo `sessaoId`. Esperado: `sessaoId` novo, pedido de confirmação. | Manual | manual |
+| TC-046 | Expiração da sessão | 2 horas sem uso, sem banco (`DATABASE_URL` vazia) | CT-61 | Baixa | 1. Identificar Bruno e anotar o `sessaoId`.<br>2. Após 2 h e 1 min sem uso, enviar "oi" com o mesmo `sessaoId`. Esperado: `sessaoId` novo, pedido de confirmação. | Manual | manual |
 | TC-047 | Sessão de outro perfil | Não reaproveita sessão alheia | CT-62 | Alta | 1. Identificar Bruno e anotar o `sessaoId`.<br>2. Enviar "qual meu plano de saúde?" como Carla com esse `sessaoId`. Esperado: `sessaoId` novo, pedido de confirmação, nenhum dado do Bruno. | Manual | manual |
 | TC-048 | Reinício da API | Estado em memória zerado | CT-63 | Baixa | 1. Gerar uma lacuna e um alerta.<br>2. Reiniciar a API.<br>3. Consultar `/api/alertas`, `/api/lacunas` e `/api/health`. Esperado: listas vazias e `gastoHojeUsd` 0. | Manual | manual |
 
@@ -228,7 +228,7 @@ Convenções:
 
 | ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TC-110 | Identificação fora do log | Log sem CPF e nascimento | CT-141 | Alta | 1. `camposDoLog` com saída marcada como identificação e "25/12/1980, 456". Esperado: trecho "(dados de identificação omitidos)".<br>2. Dúvida antes da confirmação e confirmação certa. Esperado: camada final diferente de 2, trecho omitido, sem a data no log.<br>3. Pergunta comum com CPF e telefone. Esperado: "cpf [CPF] tel [TELEFONE]".<br>4. `POST /api/chat` com a confirmação. Esperado: sem `mensagemDeIdentificacao` no JSON. | Automatizado | `layer6-logs.test.ts` › "mensagem de identificação não vai para o log", "confirmação com dúvida pendente …", "numa pergunta comum …"; `routes/alerts-gaps.test.ts` › "o POST /api/chat não devolve a marcação interna …" |
+| TC-110 | Identificação fora do log | Log sem CPF e nascimento | CT-141 | Alta | 1. `camposDoLog` com saída marcada como identificação e "25/12/1980, 456". Esperado: trecho "(dados de identificação omitidos)".<br>2. Dúvida antes da confirmação e confirmação certa. Esperado: camada final diferente de 2, trecho omitido, sem a data no log.<br>3. Pergunta comum com CPF e telefone. Esperado: "cpf [CPF] tel [TELEFONE]".<br>4. `POST /api/chat` com a confirmação. Esperado: sem `mensagemDeIdentificacao` no JSON.<br>5. Confirmação acima do limite por minuto, com mais de 500 caracteres e repetida depois da identificação. Esperado: trecho omitido, sem a data nem os dígitos. | Automatizado | `layer6-logs.test.ts` › "mensagem de identificação não vai para o log", "confirmação com dúvida pendente …", "confirmação que para na camada 1 ou é repetida depois", "numa pergunta comum …"; `routes/alerts-gaps.test.ts` › "o POST /api/chat não devolve a marcação interna …" |
 | TC-111 | Máscara no texto ao Claude | Só o texto do colaborador | CT-142 | Alta | 1. `gerar` com CPF, telefone e data na pergunta e no histórico, e um trecho com telefone do RH. Esperado: [CPF], [TELEFONE] e [DATA] no prompt, o telefone do trecho intacto.<br>2. `reescrever` e `resumir` com os mesmos dados. Esperado: mascarados.<br>3. "o VA é R$ 600? quantos dias de férias tenho?". Esperado: sem alteração. | Automatizado | `claude-generator.test.ts` › describe "GeradorClaude: dados pessoais do colaborador mascarados" |
 | TC-112 | Regras da máscara e lacunas | CPF, telefone e data; valores comuns intactos | CT-143 | Alta | 1. CPF completo, parcial e após "cpf"; telefones em vários formatos; datas. Esperado: [CPF], [TELEFONE], [DATA].<br>2. "R$ 600", "R$ 1.500,00", "30 dias", "44 horas", "1/3 de férias", "2024-2025". Esperado: sem alteração.<br>3. Pergunta sem resposta com data, CPF e telefone. Esperado: a lacuna no `GET /api/lacunas` mascarada. | Automatizado | `mask.test.ts`; `routes/alerts-gaps.test.ts` › "a lacuna guarda a pergunta com CPF, telefone e data mascarados" |
 
@@ -278,6 +278,17 @@ Convenções:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TC-123 | `/api/health` fora do log | Chamada com sucesso e com erro | CT-153 | Média | 1. Chamada com sucesso. Esperado: nenhuma linha; outra rota continua gerando linhas.<br>2. Erro na rota. Esperado: resposta 500 e a falha no log. | Automatizado | `routes/health.test.ts` |
 
+### 1.29 Conversas no banco
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-124 | Retomada depois de um reinício | App fechado, memória apagada e outro app com o mesmo banco em memória | CT-154 | Alta | 1. Conversa identificada. Esperado: mesma sessão, com histórico, memória, resumo e última resposta.<br>2. Dúvida pendente. Esperado: respondida depois da confirmação.<br>3. Uma pergunta sem certeza antes e outra depois. Esperado: a segunda chama o atendente.<br>4. Modo com atendente. Esperado: o bot continua em silêncio, e o atendente responde e encerra.<br>5. Perfil bloqueado em outra sessão. Esperado: conversa retomada recebe o bloqueio. | Automatizado | `conversation-resume.test.ts` |
+| TC-125 | Identificação vencida | Última mensagem há 29, 30 e 45 minutos | CT-155 | Alta | 1. 29 minutos. Esperado: identificação mantida.<br>2. 30 minutos. Esperado: pede os dados na mesma conversa, com o histórico.<br>3. 45 minutos, com o atendente. Esperado: ele pode responder; o colaborador confirma os dados, mesmo depois de outro reinício, e volta para o atendente. | Automatizado | `conversation-resume.test.ts` |
+| TC-126 | Conversas que não voltam | Outro colaborador, encerrada e estado inválido | CT-156 | Alta | 1. `sessaoId` de outro colaborador. Esperado: sessão nova, e a original continua disponível para o dono.<br>2. "Sair" e reiniciar, antes e depois de um reinício da API. Esperado: sessão nova; a conversa fica gravada como encerrada.<br>3. Reiniciar uma conversa que só está no banco. Esperado: encerrada.<br>4. Estado de outra versão. Esperado: sessão nova, com aviso. | Automatizado | `conversation-resume.test.ts`, `conversation-recorder.test.ts` |
+| TC-127 | Gravação em segundo plano | Banco lento, fora do ar e com falha | CT-157 | Alta | 1. Três gravações seguidas com o banco lento. Esperado: uma por vez, em ordem, e o encerramento espera.<br>2. Banco fora do ar, que volta. Esperado: atendimento normal e a conversa gravada inteira na volta.<br>3. Falha ao gravar. Esperado: mesma resposta, um aviso sem o texto e as mensagens na gravação seguinte.<br>4. Busca que não responde. Esperado: sessão nova em até 3 segundos.<br>5. Comandos do Prisma. Esperado: transação única, sem duplicar mensagens. | Automatizado | `conversation-recorder.test.ts`, `conversation-resume.test.ts` |
+| TC-128 | Dados pessoais fora do banco | Textos com telefone, CPF, datas e confirmação | CT-158 | Alta | 1. Telefone, CPF e data de terceiros. Esperado: mascarados.<br>2. Confirmação certa, errada, na primeira mensagem, por extenso, longa demais e repetida depois. Esperado: nada gravado, nem mascarado.<br>3. Pergunta comum com valor ou fração. Esperado: gravada como está.<br>4. Dígitos do CPF depois da identificação, com reinício da API. Esperado: um registro com "[MENSAGEM NÃO GRAVADA]", autor e horário, fora da memória; nenhum registro da confirmação. | Automatizado | `storable-text.test.ts`, `conversation-resume.test.ts` |
+| TC-129 | Retomada no servidor | Banco real | CT-154, CT-158 | Alta | 1. Conversar, reiniciar o contêiner da API e continuar. Esperado: a conversa segue identificada.<br>2. Consultar as tabelas. Esperado: mensagens em ordem, sem a mensagem de confirmação. | Manual | servidor de homologação |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -320,7 +331,8 @@ Convenções:
 | CT-141 | TC-110 | CT-142 | TC-111 | CT-143 | TC-112 | CT-144 | TC-113 |
 | CT-145 | TC-114 | CT-146 | TC-115 | CT-147 | TC-116 | CT-148 | TC-117 |
 | CT-149 | TC-118 | CT-150 | TC-119 | CT-151 | TC-120 | CT-152 | TC-121, TC-122 |
-| CT-153 | TC-123 | | | | | | |
+| CT-153 | TC-123 | CT-154 | TC-124, TC-129 | CT-155 | TC-125 | CT-156 | TC-126 |
+| CT-157 | TC-127 | CT-158 | TC-128, TC-129 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -330,9 +342,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 153 |
-| Casos de teste | 123 |
-| Automatizados | 101 |
-| Manuais | 22 |
-| Prioridade Alta | 76 |
+| Condições de teste | 158 |
+| Casos de teste | 129 |
+| Automatizados | 106 |
+| Manuais | 23 |
+| Prioridade Alta | 82 |
 | Condições sem caso | 0 |

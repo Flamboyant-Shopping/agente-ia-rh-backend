@@ -18,7 +18,10 @@ import { countMessages, isLocked, recordMessage } from './employee-control.js';
 import { createGenerator, type LlmCall, type AnswerGenerator, type LlmInfo } from './generator.js';
 import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
-import { getOrCreateSession, recordTurn, type SessionState, type Session } from './sessions.js';
+import { recordTurn, type SessionState, type Session } from './sessions.js';
+import { openSession, recordExchange } from './conversation-persistence.js';
+import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
+import { hasVerificationData } from '../security/verification-data.js';
 
 const LAYERS: { name: string; run: Layer }[] = [
   { name: 'Recepção e controle', run: layer1Control },
@@ -55,7 +58,7 @@ export interface ChatOutput {
   llmUsada: boolean;
   /** Com o atendente ativo, o perfil passou do limite por minuto: a mensagem foi encaminhada e o log registra um aviso */
   limiteExcedido?: true;
-  /** Uso interno (log): a mensagem foi tratada na identificação e pode ter CPF e nascimento. A rota não devolve. */
+  /** Uso interno (log): a mensagem é da identificação ou tem CPF ou nascimento da pessoa. A rota não devolve. */
   mensagemDeIdentificacao?: true;
 }
 
@@ -235,7 +238,11 @@ export async function processMessage(input: {
   const employee = findEmployee(input.perfilId);
   if (!employee) throw new EmployeeNotFoundError(`Perfil "${input.perfilId}" não encontrado.`);
 
-  const session = getOrCreateSession(employee.id, input.sessaoId);
+  const receivedAt = new Date();
+  const session = await openSession(employee, input.sessaoId);
+  const memory = memoryFor(session.id);
+  // Enquanto o bot espera a confirmação, a mensagem pode ter os dados dela mesmo parando na camada 1
+  const awaitingVerification = session.state === 'aguardando-confirmacao' || session.state === 'bloqueado';
   // O limite por minuto vale para o perfil: trocar de sessão não zera a contagem.
   // Só contam as mensagens da esteira do bot: com o atendente ativo, toda mensagem é encaminhada.
   const withHumanAgent = session.state === 'com-atendente';
@@ -255,21 +262,38 @@ export async function processMessage(input: {
   if (pendingQuestion) {
     round = await runLayers(employee, session, pendingQuestion, messagesInLastMinute, true);
     // A confirmação vai no mesmo balão da resposta: cada balão é uma mensagem cobrada no WhatsApp
+    // (sem resposta quando a dúvida é encaminhada ao atendente: fica só a confirmação)
     const [first, ...rest] = round.result.replies;
-    replies = [`${replies[0]} ${first}`, ...rest];
+    if (first !== undefined) replies = [`${replies[0]} ${first}`, ...rest];
     llm = round.llm ?? llm;
     llmCostUsd += round.llmCostUsd;
     llmCalls.push(...round.llmCalls);
-    // As outras dúvidas guardadas só são lembradas, no mesmo balão
-    if (otherPendingQuestions.length > 0) {
-      const topics = [...new Set(await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(other, employee))))];
-      replies[replies.length - 1] += ` ${messages.otherQuestions(topics)}`;
-    }
+  }
+
+  // Cópia para o banco. Só o texto do Claude poderia repetir um dado de confirmação; os outros são fixos ou aprovados
+  const storableReplies = replies
+    .filter((reply) => round.layer !== 7 || !hasVerificationData(reply, employee))
+    .map(cleanText);
+
+  // As outras dúvidas guardadas só são lembradas, no mesmo balão
+  if (pendingQuestion && otherPendingQuestions.length > 0) {
+    const topics = [...new Set(await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(other, employee))))];
+    const reminder = messages.otherQuestions(topics);
+    replies[replies.length - 1] += ` ${reminder}`;
+    // Sem tema na base, o lembrete cita as palavras do colaborador
+    const storableReminder = toStorablePendingQuestion(reminder, employee);
+    if (storableReminder && storableReplies.length > 0) storableReplies[storableReplies.length - 1] += ` ${storableReminder}`;
   }
 
   // Mensagens da identificação podem ter CPF e nascimento: não entram no histórico (que vai para o Claude)
-  const question = wasVerification ? OMITTED_MESSAGE : input.mensagem;
-  recordTurn(session, { question, replies });
+  const isVerification = wasVerification || awaitingVerification;
+  const question = isVerification ? OMITTED_MESSAGE : input.mensagem;
+  const storableQuestion = isVerification ? undefined : toStorableText(input.mensagem, employee);
+  recordTurn(session, {
+    question,
+    replies,
+    stored: { question: storableQuestion ?? OMITTED_MESSAGE, replies: storableReplies },
+  });
 
   const { result } = round;
   rememberAnswer(session, round.layer, result);
@@ -283,6 +307,21 @@ export async function processMessage(input: {
     if (summaryCost > 0) llmCalls.push({ tipo: 'resumo', custoUsd: summaryCost });
     llmCostUsd += summaryCost;
   }
+
+  // Só agenda a gravação no banco: a resposta não espera por ela.
+  // A dúvida guardada entra no lugar da mensagem de confirmação, que nunca é gravada
+  await recordExchange({
+    session,
+    employee,
+    memory,
+    receivedAt,
+    question: pendingQuestion ? toStorablePendingQuestion(pendingQuestion, employee) : storableQuestion,
+    // Só depois da identificação: antes dela, a mensagem fica sem registro nenhum
+    questionOmitted: !isVerification && storableQuestion === undefined,
+    replies: storableReplies,
+    layer: round.layer,
+    topic: result.topic ?? result.usedItems?.[0]?.tema,
+  });
 
   return {
     sessaoId: session.id,
@@ -304,7 +343,8 @@ export async function processMessage(input: {
     llm: { ...(llm ?? { modo: generator.mode }), chamadas: llmCalls },
     llmUsada: llm !== undefined,
     ...(rateLimitExceeded && { limiteExcedido: rateLimitExceeded }),
-    // Com dúvida pendente, a camada final é outra, mas a mensagem digitada era a confirmação
-    ...(wasVerification && { mensagemDeIdentificacao: true as const }),
+    // Com dúvida pendente, limite por minuto ou texto longo, a camada final é outra, mas a mensagem digitada era a
+    // confirmação. Vale também para os dados repetidos depois da identificação
+    ...(storableQuestion === undefined && { mensagemDeIdentificacao: true as const }),
   };
 }

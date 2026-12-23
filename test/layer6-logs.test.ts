@@ -6,7 +6,8 @@ import type { Context } from '../src/pipeline/context.js';
 import { mentionsTopic } from '../src/pipeline/conversation.js';
 import { ScriptedGenerator } from '../src/pipeline/generator.js';
 import { normalizeText } from '../src/pipeline/normalize.js';
-import { clearEmployeeControl } from '../src/pipeline/employee-control.js';
+import { env } from '../src/env.js';
+import { clearEmployeeControl, recordMessage } from '../src/pipeline/employee-control.js';
 import { OMITTED_MESSAGE, processMessage, type ChatOutput } from '../src/pipeline/pipeline.js';
 import { getOrCreateSession } from '../src/pipeline/sessions.js';
 import { ConversationMemory } from '../src/rag/memory.js';
@@ -101,6 +102,42 @@ describe('log do chat', () => {
     const campos = logFields('bruno', confirmacao, resposta, 5);
     expect(campos.trecho).toBe(OMITTED_MESSAGE);
     expect(JSON.stringify(campos)).not.toContain(nascimento);
+  });
+
+  describe('confirmação que para na camada 1 ou é repetida depois', () => {
+    const { nascimento, digitosCpf } = bruno.confirmacao;
+    const confirmacao = `${nascimento}, ${digitosCpf}`;
+
+    /** Envia a mensagem e confere que a linha do log não tem os dados */
+    async function conferirLog(mensagem: string, sessaoId: string, camada?: number) {
+      const resposta = await processMessage({ perfilId: 'bruno', mensagem, sessaoId });
+      if (camada !== undefined) expect(resposta.camada).toBe(camada);
+      const campos = logFields('bruno', mensagem, resposta, 5);
+      expect(campos.trecho).toBe(OMITTED_MESSAGE);
+      expect(JSON.stringify(campos)).not.toContain(nascimento);
+      expect(JSON.stringify(campos)).not.toContain(digitosCpf);
+    }
+
+    it('acima do limite por minuto', async () => {
+      clearEmployeeControl();
+      const { sessaoId } = await processMessage({ perfilId: 'bruno', mensagem: 'oi' });
+      for (let i = 0; i < env.LIMITE_POR_MINUTO; i++) recordMessage('bruno');
+      await conferirLog(confirmacao, sessaoId, 1);
+      clearEmployeeControl();
+    });
+
+    it('com mais de 500 caracteres', async () => {
+      clearEmployeeControl();
+      const { sessaoId } = await processMessage({ perfilId: 'bruno', mensagem: 'oi' });
+      await conferirLog(`${confirmacao} ${'x'.repeat(500)}`, sessaoId, 1);
+    });
+
+    it('repetida depois da identificação', async () => {
+      clearEmployeeControl();
+      const { sessaoId } = await processMessage({ perfilId: 'bruno', mensagem: 'oi' });
+      await processMessage({ perfilId: 'bruno', mensagem: confirmacao, sessaoId });
+      await conferirLog(confirmacao, sessaoId);
+    });
   });
 
   it('numa pergunta comum, CPF e telefone saem mascarados no trecho', () => {

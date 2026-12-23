@@ -1,5 +1,5 @@
 // Banco próprio do agente (PostgreSQL 15 com pgvector). Tabelas e colunas em inglês, conforme docs/glossario.md.
-// Ainda sem modelos: nenhuma funcionalidade usa o banco.
+// Toda mudança aqui exige uma migration nova em prisma/migrations, com o mesmo resultado.
 
 generator client {
   provider            = "prisma-client"
@@ -14,4 +14,64 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+/// Por enquanto, só o simulador da demonstração
+enum ConversationChannel {
+  simulator
+
+  @@map("conversation_channel")
+}
+
+/// Quem está com a conversa: o bot, o atendente ou ninguém (encerrada, não pode ser retomada)
+enum ConversationStatus {
+  bot
+  human_agent
+  closed
+
+  @@map("conversation_status")
+}
+
+enum MessageAuthor {
+  employee
+  bot
+  human_agent
+
+  @@map("message_author")
+}
+
+/// Cópia da sessão em memória, para a conversa continuar depois de um reinício
+model Conversation {
+  /// O mesmo sessaoId da API
+  id            String              @id @db.Uuid
+  employeeId    String              @map("employee_id")
+  channel       ConversationChannel
+  status        ConversationStatus
+  /// Restante do estado, com número de versão. Formato em src/database/conversation.ts
+  state         Json                @db.JsonB
+  /// Resumo das trocas que saíram da janela da memória
+  summary       String?
+  createdAt     DateTime            @map("created_at") @db.Timestamptz(3)
+  lastMessageAt DateTime            @map("last_message_at") @db.Timestamptz(3)
+  messages      Message[]
+
+  @@index([employeeId, lastMessageAt])
+  @@map("conversations")
+}
+
+/// Texto do colaborador sempre mascarado; mensagens da identificação nunca são gravadas
+model Message {
+  id             String        @id @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  author         MessageAuthor
+  text           String
+  /// Camada que respondeu (1 a 8); vazia nas mensagens do atendente
+  layer          Int?          @db.SmallInt
+  topic          String?
+  createdAt      DateTime      @map("created_at") @db.Timestamptz(3)
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([createdAt])
+  @@map("messages")
 }

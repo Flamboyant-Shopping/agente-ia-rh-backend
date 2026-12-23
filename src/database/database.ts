@@ -1,7 +1,8 @@
+import type { ConversationRepository } from './conversation.js';
 import { createPrismaClient } from './prisma-client.js';
 
-// Conexão com o PostgreSQL do agente. Nenhuma funcionalidade usa o banco ainda. Sem DATABASE_URL, ou com o banco
-// fora do ar, tudo segue com o arquivo de estado.
+// Conexão com o PostgreSQL do agente, que guarda as conversas. Sem DATABASE_URL, ou com o banco fora do ar, o
+// atendimento segue só com a memória e o arquivo de estado.
 
 /** Primeira espera depois de uma falha; dobra a cada nova falha, até o limite */
 export const FIRST_RETRY_MS = 1_000;
@@ -9,10 +10,11 @@ export const MAX_RETRY_MS = 60_000;
 /** Com o banco no ar, intervalo entre as verificações que percebem uma queda */
 export const CHECK_INTERVAL_MS = 30_000;
 
-/** Parte do cliente do Prisma usada aqui (os testes passam um cliente falso) */
+/** O que a API usa do banco (os testes passam um cliente falso) */
 export interface DatabaseClient {
   $queryRaw(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<unknown>;
   $disconnect(): Promise<void>;
+  conversations: ConversationRepository;
 }
 
 export type DatabaseClientFactory = (databaseUrl: string) => Promise<DatabaseClient>;
@@ -46,6 +48,8 @@ function describeError(error: unknown, databaseUrl: string): string {
  * O log registra só as mudanças: conexão, queda e volta.
  */
 export class DatabaseConnection {
+  /** Avisado a cada verificação com sucesso, inclusive na volta de uma queda */
+  onCheckOk?: () => void;
   private status: 'connecting' | 'up' | 'down' = 'connecting';
   private client: DatabaseClient | undefined;
   private retryDelayMs = FIRST_RETRY_MS;
@@ -67,6 +71,16 @@ export class DatabaseConnection {
   /** Resultado da última verificação: uma queda recente pode levar até CHECK_INTERVAL_MS para aparecer aqui */
   isAvailable(): boolean {
     return this.status === 'up' && !this.stopped;
+  }
+
+  /** Cliente para usar agora; undefined com o banco fora do ar */
+  availableClient(): DatabaseClient | undefined {
+    return this.isAvailable() ? this.client : undefined;
+  }
+
+  /** Espera só o resultado da primeira verificação; depois dela, não espera nada */
+  async whenChecked(): Promise<void> {
+    if (this.status === 'connecting') await this.running;
   }
 
   /** Para as tentativas, espera a que estiver em andamento e fecha as conexões. Uma falha aqui só vai para o log */
@@ -103,6 +117,7 @@ export class DatabaseConnection {
     this.status = 'up';
     this.retryDelayMs = FIRST_RETRY_MS;
     this.schedule(CHECK_INTERVAL_MS);
+    this.onCheckOk?.();
   }
 
   private markDown(error: unknown) {

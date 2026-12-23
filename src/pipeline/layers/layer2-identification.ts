@@ -5,13 +5,8 @@ import { messages } from '../messages.js';
 import { normalizeText } from '../normalize.js';
 import { recordAlert } from '../records.js';
 import type { Session } from '../sessions.js';
+import { LOOKS_LIKE_VERIFICATION, VERIFICATION_FORMAT } from '../../security/verification-data.js';
 import { isStandardMessage } from './layer4-commands.js';
-
-// Aceita "12/03/1990, 123", "12/03/1990 123", "12-03-1990 123" e "12031990 123"
-const VERIFICATION_FORMAT = /(\d{2})[/.-]?(\d{2})[/.-]?(\d{4})\D+(\d{3})/;
-
-// Parece uma tentativa de confirmação: algo como uma data ou uma sequência de 3 dígitos
-const LOOKS_LIKE_VERIFICATION = /\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}|\d{8}|(^|\D)\d{3}(\D|$)/;
 
 // Apresentação, com ou sem saudação antes: "o meu nome é Bruno", "sou o Bruno Lima", "aqui é a Ana"
 const INTRODUCTION =
@@ -69,12 +64,18 @@ export const layer2Identification: Layer = async ({ employee, session, message, 
     parsed.cpfPrefix === employee.confirmacao.digitosCpf;
 
   if (correct) {
-    session.state = 'identificado';
+    const { returnToHumanAgent } = session;
+    session.state = returnToHumanAgent ? 'com-atendente' : 'identificado';
+    session.returnToHumanAgent = false;
     resetAttempts(employee.id);
     // A mais recente é respondida; as outras só são lembradas no mesmo balão
     const pending = session.pendingQuestions;
     session.pendingQuestions = [];
     const latest = pending.at(-1);
+    // Conversa retomada que estava com o atendente: a dúvida é encaminhada para ele, sem resposta do bot
+    if (latest && returnToHumanAgent) {
+      return { replies: [messages.verifiedWithQuestion(employee.primeiroNome)], reprocess: latest };
+    }
     if (latest) {
       return {
         replies: [messages.verifiedWithQuestion(employee.primeiroNome)],

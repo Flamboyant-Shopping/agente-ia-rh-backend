@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { KnowledgeItem } from '../domain/types.js';
-import { clearMemories, deleteMemory } from '../rag/memory.js';
+import { clearMemories, deleteMemory, restoreMemory, type ConversationMemory } from '../rag/memory.js';
 
-// Sessões do simulador, só em memória
+// Sessões do simulador, em memória. A cópia no banco e a retomada ficam em conversation-persistence.ts
 
 export type SessionState = 'aguardando-confirmacao' | 'identificado' | 'bloqueado' | 'com-atendente';
 
 export interface Turn {
   question: string;
   replies: string[];
+  /** A mesma troca sem dados pessoais, para gravar no banco */
+  stored?: { question: string; replies: string[] };
 }
 
 /** Mensagem do atendente humano (simulado na demonstração) */
@@ -35,6 +37,10 @@ export interface Session {
   humanAgentMessages: HumanAgentMessage[];
   /** Tema e itens da última resposta resolvida nas camadas 6 ou 7, para entender continuações */
   lastAnswer?: { topic: string; usedItems: KnowledgeItem[]; confidence: number };
+  /** Conversa retomada com a identificação vencida: a próxima mensagem do colaborador pede os dados de novo */
+  needsReverification?: boolean;
+  /** Estava com o atendente quando a identificação venceu: volta para ele depois da nova confirmação */
+  returnToHumanAgent?: boolean;
 }
 
 const EXPIRATION_MS = 2 * 60 * 60 * 1000;
@@ -42,7 +48,8 @@ const MAX_HISTORY = 10;
 
 const sessions = new Map<string, Session>();
 
-function clearExpired(now: number) {
+/** Tira da memória as sessões sem uso há mais de 2 horas */
+export function clearExpired(now: number) {
   for (const [id, session] of sessions) {
     if (now - session.lastUsedAt.getTime() > EXPIRATION_MS) {
       sessions.delete(id);
@@ -76,6 +83,15 @@ export function getOrCreateSession(employeeId: string, sessionId?: string): Sess
   };
   sessions.set(created.id, created);
   return created;
+}
+
+/** Põe na memória uma sessão retomada do banco. Se outra requisição já a retomou, vale a que está em uso */
+export function restoreSession(session: Session, memory: ConversationMemory): Session {
+  const existing = sessions.get(session.id);
+  if (existing) return existing;
+  sessions.set(session.id, session);
+  restoreMemory(session.id, memory);
+  return session;
 }
 
 export function recordTurn(session: Session, turn: Turn) {

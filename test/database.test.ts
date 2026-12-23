@@ -14,6 +14,7 @@ import { envSchema } from '../src/env.js';
 import { clearEmployeeControl, recordFailedAttempt } from '../src/pipeline/employee-control.js';
 import type { StateStorage } from '../src/storage/storage.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
+import { MemoryConversationRepository } from './helpers/memory-conversations.js';
 
 // Conexão com o banco, sempre com cliente falso: nenhum teste acessa um PostgreSQL de verdade
 
@@ -29,6 +30,7 @@ function fakeClient() {
   return {
     $queryRaw: vi.fn<DatabaseClient['$queryRaw']>(async () => [{ ok: 1 }]),
     $disconnect: vi.fn<DatabaseClient['$disconnect']>(async () => {}),
+    conversations: new MemoryConversationRepository(),
   };
 }
 

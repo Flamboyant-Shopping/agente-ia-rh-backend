@@ -23,10 +23,18 @@ function toTurns(messages: BaseMessage[]): Turn[] {
   return turns;
 }
 
+const toMessages = (turn: Turn): BaseMessage[] => [new HumanMessage(turn.question), new AIMessage(turn.replies.join(' '))];
+
 export class ConversationMemory {
-  readonly history = new InMemoryChatMessageHistory();
+  readonly history: InMemoryChatMessageHistory;
   /** Resumo das trocas que saíram da janela */
   summary?: string;
+
+  /** Vazia ou, numa conversa retomada, com as trocas e o resumo gravados */
+  constructor(turns: Turn[] = [], summary?: string) {
+    this.history = new InMemoryChatMessageHistory(turns.flatMap(toMessages));
+    this.summary = summary;
+  }
 
   async turns(): Promise<Turn[]> {
     return toTurns(await this.history.getMessages());
@@ -34,7 +42,7 @@ export class ConversationMemory {
 
   /** Guarda a troca; acima da janela, resume as antigas (se houver resumidor) ou as descarta. Devolve o custo. */
   async add(turn: Turn, summarize?: Summarizer): Promise<number> {
-    await this.history.addMessages([new HumanMessage(turn.question), new AIMessage(turn.replies.join(' '))]);
+    await this.history.addMessages(toMessages(turn));
     const messages = await this.history.getMessages();
     const excess = messages.length / 2 - TURN_WINDOW;
     if (excess <= 0) return 0;
@@ -66,6 +74,11 @@ export function memoryFor(sessionId: string): ConversationMemory {
     memories.set(sessionId, memory);
   }
   return memory;
+}
+
+/** Memória de uma conversa retomada do banco */
+export function restoreMemory(sessionId: string, memory: ConversationMemory) {
+  memories.set(sessionId, memory);
 }
 
 export function deleteMemory(sessionId: string) {
