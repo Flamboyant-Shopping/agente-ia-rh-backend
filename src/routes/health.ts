@@ -4,7 +4,8 @@ import { dailyBudget } from '../pipeline/generator.js';
 
 // Rota de verificação de saúde da API
 export const healthRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/health', async () => ({
+  // Chamada a cada poucos segundos pelo Docker e pelo front: só os erros vão para o log
+  app.get('/health', { logLevel: 'error' }, async () => ({
     status: 'ok',
     servico: 'agente-ia-rh-backend',
     versao: '0.1.0',

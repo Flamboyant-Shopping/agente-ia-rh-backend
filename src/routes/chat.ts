@@ -6,7 +6,7 @@ import { unlockEmployee } from '../pipeline/employee-control.js';
 import { messages } from '../pipeline/messages.js';
 import { OMITTED_MESSAGE, EmployeeNotFoundError, processMessage, type ChatOutput } from '../pipeline/pipeline.js';
 import { listAlerts, listGaps } from '../pipeline/records.js';
-import { deleteSession, getSession } from '../pipeline/sessions.js';
+import { closeConversation, findOrResumeSession, recordHumanAgentStep } from '../pipeline/conversation-persistence.js';
 import { maskPersonalData } from '../security/mask.js';
 
 const chatInput = z.object({
@@ -79,7 +79,7 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/chat/reiniciar', async (request) => {
     const { sessaoId } = validateInput(resetInput, request.body);
-    return { apagada: deleteSession(sessaoId) };
+    return { apagada: await closeConversation(sessaoId) };
   });
 
   // Só para a demonstração: no produto, quem libera o colaborador bloqueado é o RH
@@ -92,7 +92,7 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
   // Só para a demonstração: simula o atendente humano respondendo ou encerrando o transbordo
   app.post('/chat/atendente', async (request) => {
     const input = validateInput(humanAgentInput, request.body);
-    const session = getSession(input.sessaoId);
+    const session = await findOrResumeSession(input.sessaoId);
     if (!session) throw new HttpError(404, 'Sessão não encontrada.');
     if (session.state !== 'com-atendente') throw new HttpError(409, 'A sessão não está com o atendente.');
 
@@ -100,11 +100,13 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
     if (input.acao === 'responder') {
       const message = { autor: 'atendente' as const, texto: input.mensagem, horario: timestamp };
       session.humanAgentMessages.push(message);
+      await recordHumanAgentStep(session, 'human_agent', input.mensagem);
       return { sessaoId: session.id, estadoSessao: session.state, mensagem: message };
     }
 
     session.state = 'identificado';
     session.consecutiveUncertain = 0;
+    await recordHumanAgentStep(session, 'bot', messages.closedByHumanAgent);
     return {
       sessaoId: session.id,
       estadoSessao: session.state,

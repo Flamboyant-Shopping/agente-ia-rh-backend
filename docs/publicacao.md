@@ -26,21 +26,23 @@ curl -I https://binaries.prisma.sh
 ```bash
 cp .env.example .env
 chmod 600 .env
-echo "DB_PASSWORD=$(openssl rand -hex 32)" >> .env    # rode uma vez só
+echo "DB_PASSWORD=$(openssl rand -hex 32)" >> .env        # rode uma vez só
+echo "DB_APP_PASSWORD=$(openssl rand -hex 32)" >> .env    # rode uma vez só
 nano .env
 ```
 
 | Variável | Valor |
 | --- | --- |
-| `DB_PASSWORD` | Obrigatória. Senha do banco, criada pelo comando acima. Só letras e números |
+| `DB_PASSWORD` | Obrigatória. Senha do administrador do banco (`agente_rh`), usado só nas migrations. Só letras e números |
+| `DB_APP_PASSWORD` | Obrigatória. Senha do usuário da API (`agente_rh_app`), diferente da anterior. Só letras e números |
 | `CORS_ORIGIN` | `http://10.0.0.93:5080` |
 | `ANTHROPIC_API_KEY` | Chave da Anthropic. Vazia, o sistema usa respostas roteirizadas |
 | `LLM_ORCAMENTO_DIARIO_USD` | Gasto máximo por dia com a IA |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
-Se o `.env` já existe, só acrescente a `DB_PASSWORD`. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
+Se o `.env` já existe, só acrescente a senha que faltar, sem mudar a outra. Faça isso antes de qualquer comando do compose: sem as duas, todos param com erro. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
 
-A senha vale na criação do banco. Para trocar depois, mude primeiro no banco (`docker compose exec agente-rh-db psql -U agente_rh`, comando `\password`), depois no `.env`, e rode `docker compose up -d`.
+Para trocar a `DB_APP_PASSWORD`, mude no `.env` e rode `docker compose up -d`. A `DB_PASSWORD` vale na criação do banco. Para trocar depois, mude primeiro no banco (`docker compose exec agente-rh-db psql -U agente_rh`, comando `\password`), depois no `.env`, e rode `docker compose up -d`.
 
 ## 3. Subir, conferir e parar
 
@@ -49,14 +51,16 @@ docker compose build
 docker compose up -d
 docker compose ps -a                      # banco, API e front "healthy"; agente-rh-migrate "Exited (0)"
 curl http://10.0.0.93:5080/api/health     # confere o front e a API juntos
-docker compose logs agente-rh-api | grep database | tail -n 1    # "connection ok"
+docker compose logs agente-rh-api | grep database | tail -n 1    # "connection ok" ou "connection restored"
 docker compose logs -f agente-rh-api      # log ao vivo (Ctrl+C sai)
 docker compose down                       # para; os dados continuam nos volumes
 ```
 
 Para parar o sistema, use só `docker compose down`, sem nenhuma opção a mais: assim o banco, o gasto do dia e os bloqueios são mantidos. Depois de mudar o `.env`, rode `docker compose up -d`.
 
-O `agente-rh-migrate` atualiza o banco e termina. Se ele falhar, a API não sobe: veja `docker compose logs agente-rh-migrate`.
+O `agente-rh-migrate` atualiza o banco, cria ou atualiza o usuário da API e termina. Se ele falhar, a API não sobe: veja `docker compose logs agente-rh-migrate`.
+
+Se o banco cair, o log mostra `connection failed`, a API continua atendendo e tenta de novo sozinha, com espera de até 1 minuto. Quando ele volta, aparece `connection restored`. Não é preciso reiniciar.
 
 ## 4. Atualizar e voltar
 
@@ -118,3 +122,24 @@ ssh -N -L 5433:127.0.0.1:5433 SEU_USUARIO@10.0.0.93
 ```
 
 No programa de banco (DBeaver, por exemplo), use servidor `localhost`, porta `5433`, banco e usuário `agente_rh` e a `DB_PASSWORD` do servidor. Ctrl+C fecha o túnel.
+
+## 8. Confirmar o usuário da API
+
+Este teste usa a mesma conexão da API e desfaz tudo no final:
+
+```bash
+docker compose exec -T agente-rh-api node --input-type=module - <<'EOF'
+import pg from 'pg';
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+console.log('usuário:', (await client.query('SELECT current_user')).rows[0].current_user);
+for (const sql of ['CREATE TABLE permission_test (id int)', 'CREATE TEMP TABLE permission_test (id int)', 'CREATE EXTENSION hstore', 'CREATE ROLE permission_test']) {
+  await client.query('BEGIN');
+  await client.query(sql).then(() => console.log('ERRO, permitido:', sql), (e) => console.log('negado:', e.message));
+  await client.query('ROLLBACK');
+}
+await client.end();
+EOF
+```
+
+O esperado é `usuário: agente_rh_app` e quatro linhas começando com `negado: permission denied`.

@@ -24,14 +24,14 @@ RUN npm ci --no-audit --no-fund
 RUN ls node_modules/@prisma/engines/schema-engine-* \
   || (echo "Motor do Prisma ausente: confira o acesso a https://binaries.prisma.sh" >&2 && exit 1)
 
-# Migrations: aplica as pendentes e termina
+# Migrations: aplica as pendentes, cria ou atualiza o usuário da API e termina
 FROM deps AS migrations
 ENV CHECKPOINT_DISABLE=1
 COPY prisma ./prisma
 # O CLI pode gravar nas próprias pastas
 RUN chown -R node:node node_modules/prisma node_modules/@prisma/engines
 USER node
-CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && exec node prisma/app-user.mjs"]
 
 # Compila o TypeScript e deixa só as dependências de produção
 FROM deps AS build

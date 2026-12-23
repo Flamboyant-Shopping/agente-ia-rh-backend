@@ -159,7 +159,7 @@ Condições explícitas vêm da documentação e do código; implícitas (marcad
 
 ### 5.9 Sessão
 
-- **CT-61** A sessão expira após 2 horas sem uso.
+- **CT-61** A sessão sai da memória após 2 horas sem uso. Sem banco, a próxima mensagem abre outra; com banco, a conversa é retomada (CT-154 e CT-155).
 - **CT-62** * Um `sessaoId` de outro perfil não é reaproveitado; uma nova sessão é criada.
 - **CT-63** * Ao reiniciar a API, sessões, alertas, lacunas, bloqueios e gasto do dia são zerados (limitação documentada).
 - **CT-101** Depois do bloqueio, uma nova sessão do mesmo perfil (sem `sessaoId` ou depois de `/api/chat/reiniciar`) continua bloqueada.
@@ -281,7 +281,7 @@ Gerais
 - **CT-138** O `/api/chat` devolve `llm.chamadas` com cada chamada ao Claude da mensagem (reescrita, resumo, resposta) e o custo de cada uma; uma resposta da camada 6 que dispara o resumo da memória mostra só o resumo.
 - **CT-139** A oferta de atendente só aparece na camada 8 e quando o Claude devolve confiança abaixo de 0,7; o prompt proíbe o Claude de oferecer.
 - **CT-140** Até 3 dúvidas enviadas antes da confirmação ficam guardadas em ordem (as mais antigas saem). Depois da confirmação, a mais recente é respondida e as outras são lembradas no mesmo balão pelo tema do item mais próximo ou, sem tema, pelas primeiras palavras.
-- **CT-141** A mensagem tratada na identificação (inclusive a confirmação que responde uma dúvida pendente) aparece no log como "(dados de identificação omitidos)"; nas demais, o trecho do log sai com CPF, telefone e datas mascarados. O `/api/chat` não devolve a marcação interna `mensagemDeIdentificacao`.
+- **CT-141** A mensagem tratada na identificação (inclusive a confirmação que responde uma dúvida pendente, passa do limite por minuto ou tem mais de 500 caracteres) ou que repete os dados de confirmação depois dela aparece no log como "(dados de identificação omitidos)"; nas demais, o trecho do log sai com CPF, telefone e datas mascarados. O `/api/chat` não devolve a marcação interna `mensagemDeIdentificacao`.
 - **CT-142** No texto enviado ao Claude (resposta, reescrita e resumo), a pergunta e as perguntas do histórico do colaborador saem com CPF, telefone e datas mascarados; trechos da base e respostas do bot vão sem máscara. A camada 2 e a busca recebem a mensagem original.
 - **CT-143** A máscara (`src/security/mask.ts`) troca CPF completo ou parcial por [CPF], telefone (inclusive 11 dígitos sem pontuação) por [TELEFONE] e dd/mm/aaaa ou dd/mm por [DATA], sem alterar valores em reais, dias, horas, "1/3 de férias" nem intervalos de anos; a lacuna é registrada já mascarada.
 - **CT-144** Na subida, um campo inválido em `base.json` ou `employees.json` derruba a API com uma linha por problema, com o id e a posição no array (ex.: "item va-valor [12].revisadoEm: use AAAA-MM-DD"; sem id válido, só a posição). Item cujo tema não existe em `topics.json`, ou cujo tema não tem `termos`, também derruba a subida, com o id do item e o nome do tema; todos os itens com problema aparecem na mesma mensagem.
@@ -289,7 +289,15 @@ Gerais
 - **CT-146** O arquivo de estado é gravado de forma atômica (`.tmp` e rename), uma gravação por vez e com o estado mais recente. Arquivo ausente sobe vazio sem aviso; JSON inválido ou fora do formato sobe vazio, com aviso no log e cópia em `.corrompido` (só a mais recente); falha ao gravar só gera aviso, e a memória continua valendo.
 - **CT-148** O log usa o formato legível (`pino-pretty`) só fora de produção e com o pacote instalado. Em produção ou sem o pacote, a API sobe com o log em JSON.
 - **CT-149** Com `RETRIEVER=hibrido`, se o modelo de embeddings não carregar, a API sobe só com a busca por palavras (TF-IDF) e registra um erro no log com o modelo e o motivo. Com o modelo disponível, a busca não muda. Com `RETRIEVER=embeddings`, a API não sobe, e as avaliações falham em vez de medir outra busca.
-- **CT-150** O banco é opcional: sem `DATABASE_URL`, a API funciona só com o arquivo de estado. Com ela, a API testa a conexão ao subir e registra o resultado no log, sem a senha; com o banco fora do ar, continua respondendo. Ao encerrar, fecha a conexão depois da última gravação do estado.
+- **CT-150** O banco é opcional: sem `DATABASE_URL`, a API funciona só com o arquivo de estado. Com ela, a API conecta em segundo plano e registra o resultado no log, sem a senha; com o banco fora do ar, continua respondendo. Ao encerrar, fecha a conexão depois da última gravação do estado.
+- **CT-151** Com o banco fora do ar na subida, ou se ele cair depois, a API tenta de novo sozinha, com espera de 1 segundo que dobra até 1 minuto. O log registra a queda e a volta uma vez cada, e `isDatabaseAvailable` acompanha a situação. No encerramento, as tentativas param.
+- **CT-152** A API usa o usuário `agente_rh_app`, que lê, inclui, altera e exclui dados, mas não cria tabelas, extensões nem usuários. O script que o cria pode rodar várias vezes, vale para tabelas futuras e não expõe a senha.
+- **CT-153** As chamadas de `/api/health` só geram linha no log quando há erro.
+- **CT-154** Depois de um reinício, a conversa gravada volta com histórico, resumo, dúvidas pendentes, contagem de perguntas sem certeza e modo com atendente. O bloqueio por tentativas erradas continua valendo.
+- **CT-155** Na retomada, a identificação só é mantida se a última mensagem tiver menos de `VERIFICATION_TTL_MINUTES` (padrão 30). Depois disso, o colaborador confirma os dados de novo; se estava com o atendente, volta para ele.
+- **CT-156** Conversa de outro colaborador, encerrada ("sair" ou reiniciar) ou com estado de outra versão não é retomada: começa uma sessão nova. A encerrada continua gravada.
+- **CT-157** A gravação não atrasa nem impede a resposta. As da mesma conversa são feitas em ordem, e o encerramento da API espera as pendentes. Com o banco fora do ar ou com falha, o atendimento segue em memória, e o que faltou é gravado depois, sem duplicar.
+- **CT-158** O texto do colaborador é gravado mascarado. Mensagens da identificação, data de nascimento e dígitos do CPF nunca são gravados, nem mascarados. Depois da identificação, a mensagem com esses dados vira um registro com "[MENSAGEM NÃO GRAVADA]", o autor e o horário, que não volta para a memória; antes dela, não há registro. O aviso de falha no log não traz texto da conversa.
 
 ### 5.16 Apoio à demonstração (simulador)
 

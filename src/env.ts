@@ -56,6 +56,8 @@ export const envSchema = z.object({
     (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
     z.string().optional(),
   ),
+  // Conversa retomada do banco: com a última mensagem mais antiga que isto, o colaborador confirma os dados de novo
+  VERIFICATION_TTL_MINUTES: z.coerce.number().positive().default(30),
   NODE_ENV: z.string().default('development'),
 });
 

@@ -55,7 +55,8 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `LIMIAR_GERADA_EMB` | `0.89` | Como `LIMIAR_GERADA`, na escala dos embeddings |
 | `MARGEM_TRECHOS` | `0.05` | Camada 7: além dos 3 primeiros relevantes, vão ao Claude os seguintes com score a até esta distância do 1º |
 | `MAX_TRECHOS` | `5` | Máximo de trechos enviados ao Claude na camada 7 (mínimo 3) |
-| `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_PASSWORD` |
+| `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_APP_PASSWORD` |
+| `VERIFICATION_TTL_MINUTES` | `30` | Conversa retomada do banco: se a última mensagem tiver esta idade ou mais, o histórico volta, mas o colaborador confirma os dados de novo |
 
 Os preços servem só para calcular o custo exibido; atualize-os se trocar de modelo.
 
@@ -74,7 +75,7 @@ npm run teste:claude # teste manual com o Claude de verdade (gasta centavos)
 
 Ao subir, a API registra um resumo com a porta, o modo da LLM, o modelo, o orçamento diário e a quantidade de itens e perfis. Ctrl+C encerra o servidor de forma limpa.
 
-Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log.
+Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log. As chamadas de `/api/health` só aparecem no log quando há erro.
 
 ## Docker
 
@@ -101,9 +102,21 @@ O `docker-compose.yml` sobe o sistema inteiro no servidor (banco, migrations, AP
 
 ## Banco de dados
 
-PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Por enquanto, a API só testa a conexão ao subir, registra o resultado no log (sem a senha) e fecha a conexão ao encerrar. Sem `DATABASE_URL`, ou com o banco fora do ar, ela funciona com o arquivo de estado.
+PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, para elas continuarem depois de um reinício da API. Sem `DATABASE_URL`, ou com o banco fora do ar, o atendimento funciona só com a memória e o arquivo de estado.
 
-- **`src/database/`:** único lugar que acessa o banco. Os testes (`test/database.test.ts`) usam um cliente falso.
+| Tabela | Conteúdo |
+| --- | --- |
+| `conversations` | Uma linha por sessão (o `id` é o `sessaoId`): colaborador, canal, situação (`bot`, `human_agent` ou `closed`), estado em JSON com versão, resumo da memória, criação e última mensagem |
+| `messages` | Conversa, autor (`employee`, `bot` ou `human_agent`), texto, camada, tema e horário |
+
+- **Gravação:** a sessão em memória continua valendo. Depois de cada resposta, uma cópia vai para o banco em segundo plano, em ordem e sem atrasar a resposta. O que não foi gravado fica em memória e vai quando o banco voltar. Ao encerrar, a API espera as gravações pendentes.
+- **Retomada:** quando o `sessaoId` não está em memória, a API busca a conversa no banco por até 3 segundos. Ela só volta se estiver aberta e for do mesmo colaborador; senão, começa uma sessão nova. Com a última mensagem há 30 minutos ou mais (`VERIFICATION_TTL_MINUTES`), os dados são confirmados de novo.
+- **Encerramento:** "sair" e `/chat/reiniciar` marcam a conversa como `closed`, sem apagar.
+- **Dados pessoais:** o texto do colaborador e o do atendente são gravados mascarados. Mensagens da identificação, e qualquer texto com a data de nascimento ou os dígitos do CPF da pessoa, nunca são gravados (`src/security/storable-text.ts`). Depois da identificação, a mensagem do colaborador com esses dados vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário; antes dela, não há registro. Ainda não há exclusão das mensagens antigas: o prazo depende do RH e do jurídico.
+
+- **Reconexão:** a API conecta em segundo plano, sem atrasar a subida. Se falhar, tenta de novo depois de 1 segundo e dobra a espera até 1 minuto. Com o banco no ar, verifica a cada 30 segundos. O log registra só as mudanças, sem a senha: `connection ok`, `connection failed` e `connection restored`.
+- **Usuários:** `agente_rh` é administrador e fica só para as migrations. A API usa `agente_rh_app`, que lê, inclui, altera e exclui dados, mas não cria nem apaga tabelas, extensões ou usuários. O `prisma/app-user.mjs` cria esse usuário e as permissões, depois das migrations.
+- **`src/database/`:** único lugar que acessa o banco. `isDatabaseAvailable()` informa se ele está disponível. O gravador das conversas fica em `conversation-recorder.ts`, e a ligação com a sessão, em `src/pipeline/conversation-persistence.ts`. Os testes usam um cliente falso e tabelas em memória.
 - **`prisma/schema.prisma`:** modelos. O cliente gerado é todo em JavaScript (`engineType = "client"`, com o `@prisma/adapter-pg`), por isso a imagem da API não tem o CLI, o motor nativo nem o openssl.
 - **`prisma/migrations/`:** migrations em SQL. No servidor, o serviço `agente-rh-migrate` aplica as pendentes antes de a API subir. Nunca edite uma migration já aplicada: crie outra.
 - **`overrides` do `package.json`:** `deepmerge-ts` 8.0.3 e `effect` 3.22.6 corrigem falhas altas das versões que o Prisma 6.19.3 fixa. Reveja ao atualizar o Prisma.
@@ -156,7 +169,7 @@ Todos ficam sob o prefixo `/api`. Os erros sempre voltam em JSON, no formato `{ 
 | GET | `/base` | Itens da base e temas; com `?perfilId=`, só os itens liberados para aquele perfil |
 | GET | `/temas` | Os 9 temas, em ordem, com a situação de cada um |
 | POST | `/chat` | Passa a mensagem pela esteira e devolve a resposta do bot |
-| POST | `/chat/reiniciar` | Apaga uma sessão |
+| POST | `/chat/reiniciar` | Apaga uma sessão da memória e encerra a conversa no banco |
 | POST | `/chat/desbloquear` | **Só para a demonstração:** `{ "perfilId": "bruno" }` libera o perfil bloqueado e devolve `{ perfilId, estavaBloqueado }`. No produto, quem libera é o RH |
 | POST | `/chat/atendente` | **Só para a demonstração:** simula o atendente humano. Veja abaixo |
 | GET | `/alertas` | Alertas de identificação, conduta e burla, mais recentes primeiro |
@@ -196,7 +209,7 @@ Invoke-RestMethod "$api/lacunas"
 
 | Campo | Conteúdo |
 | --- | --- |
-| `sessaoId` | Reenvie nas mensagens seguintes; sem ele (ou se expirou), uma sessão nova é criada |
+| `sessaoId` | Reenvie nas mensagens seguintes; sem ele, ou se a sessão não está em memória nem pode ser retomada do banco, uma sessão nova é criada |
 | `respostas` | Um ou mais balões do bot |
 | `camada` | Camada que resolveu (1 a 8) |
 | `trilha` | Cada camada com `passou`, `resolveu` ou `pulou`, para acender a esteira no front |

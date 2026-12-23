@@ -94,7 +94,20 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | registros (alertas e lacunas) | `records` | |
 | opções do log / pacote instalado | `buildLoggerOptions` / `isPackageInstalled` | em `src/logger-options.ts` |
 | banco de dados / cliente do banco | `database` / `DatabaseClient` | em `src/database/`; criação em `createPrismaClient`, tipo `DatabaseClientFactory` |
-| conectar / desconectar o banco | `connectDatabase` / `disconnectDatabase` | registro em `DatabaseLogger` |
+| conexão com o banco / banco disponível | `DatabaseConnection` / `isDatabaseAvailable` | métodos `start`, `stop` e `isAvailable`; definida em `setDatabase`; registro em `DatabaseLogger` |
+| conversa / mensagem (no banco) | `Conversation` / `Message` | tabelas `conversations` e `messages`; tipos `StoredConversation` e `StoredMessage`, em `src/database/conversation.ts` |
+| canal / situação da conversa / autor | `channel` / `status` / `author` | valores em "Valores" |
+| última mensagem | `lastMessageAt` | coluna `last_message_at` |
+| estado da conversa (JSON gravado) | `ConversationState` | validado por `conversationStateSchema`, com `version` |
+| tabelas de conversas | `ConversationRepository` | `PrismaConversationRepository`; nos testes, `MemoryConversationRepository` |
+| gravador das conversas | `ConversationRecorder` | métodos `save`, `close`, `find`, `flush` e `waitForWrites` |
+| retomar a conversa / abrir a sessão / encerrar a conversa | `findOrResumeSession` / `openSession` / `closeConversation` | em `src/pipeline/conversation-persistence.ts` |
+| gravar a troca / gravar a etapa do atendente | `recordExchange` / `recordHumanAgentStep` | |
+| validade da identificação / precisa confirmar de novo | `VERIFICATION_TTL_MINUTES` / `needsReverification` | |
+| voltar para o atendente | `returnToHumanAgent` | depois da nova confirmação |
+| texto que pode ser gravado / dados de confirmação | `toStorableText` / `hasVerificationData` | em `src/security/` |
+| texto fixo da mensagem não gravada | `NOT_STORED_TEXT` | "[MENSAGEM NÃO GRAVADA]", só na tabela `messages` |
+| usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH
 
@@ -188,6 +201,9 @@ Outros termos para itens futuros: Vale Alimentação sozinho `food-allowance`, V
 | tipo de chamada ao Claude | `reescrita`, `resumo`, `resposta` | `rewrite`, `summary`, `answer` |
 | ação do atendente | `responder`, `encerrar` | `reply`, `close` |
 | autor da mensagem | `atendente`, `bot` | `human-agent`, `bot` |
+| canal da conversa (banco) | simulador | `simulator` |
+| situação da conversa (banco) | bot, atendente, encerrada | `bot`, `human_agent`, `closed` (com sublinhado: o Prisma não aceita hífen) |
+| autor da mensagem (banco) | colaborador, bot, atendente | `employee`, `bot`, `human_agent` |
 | temas internos | `conducao`, `fora-de-escopo`, `dado-pessoal` | `conversation-flow`, `out-of-scope`, `personal-data` |
 | situação do tema | `piloto`, `a-preencher`, `aguarda-definicoes` | `pilot`, `pending-content`, `awaiting-decisions` |
 | nível | `auxiliar`, `assistente`, `encarregado`, `lider`, `analista`, `coordenador`, `gerente`, `estagiario` | `aide`, `assistant`, `supervisor`, `team-lead`, `analyst`, `coordinator`, `manager`, `intern` |
@@ -275,7 +291,7 @@ O `message` é o texto em português de hoje.
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `VERIFICATION_TTL_MINUTES`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|

@@ -1,0 +1,64 @@
+import { z } from 'zod';
+
+// Formato gravado das conversas e mensagens. Os campos consultados têm coluna própria; o restante fica no JSON "state".
+
+/** Aumente ao mudar o formato do estado, e converta ou recuse as versões antigas */
+export const CONVERSATION_STATE_VERSION = 1;
+
+const turnSchema = z.object({ question: z.string(), replies: z.array(z.string()) });
+
+export const conversationStateSchema = z.object({
+  version: z.literal(CONVERSATION_STATE_VERSION),
+  sessionState: z.enum(['awaiting-verification', 'verified', 'locked', 'with-human-agent']),
+  verificationRequested: z.boolean(),
+  /** A identificação venceu: a próxima mensagem do colaborador pede os dados de novo */
+  needsReverification: z.boolean(),
+  /** Depois da nova confirmação, a conversa volta para o atendente */
+  returnToHumanAgent: z.boolean(),
+  consecutiveUncertain: z.number().int().min(0),
+  pendingQuestions: z.array(z.string()),
+  /** Últimas trocas da sessão */
+  history: z.array(turnSchema),
+  /** Trocas de conteúdo que vão para o Claude */
+  memory: z.array(turnSchema),
+  /** Só os ids dos itens: o conteúdo vem sempre da base atual */
+  lastAnswer: z.object({ topic: z.string(), usedItemIds: z.array(z.string()), confidence: z.number() }).optional(),
+});
+
+export type ConversationState = z.infer<typeof conversationStateSchema>;
+export type StoredSessionState = ConversationState['sessionState'];
+export type ConversationStatus = 'bot' | 'human_agent' | 'closed';
+
+export interface StoredConversation {
+  id: string;
+  employeeId: string;
+  channel: 'simulator';
+  status: ConversationStatus;
+  state: ConversationState;
+  summary: string | null;
+  createdAt: Date;
+  lastMessageAt: Date;
+}
+
+export interface StoredMessage {
+  /** Criado pela API: repetir uma gravação que falhou não duplica a mensagem */
+  id: string;
+  author: 'employee' | 'bot' | 'human_agent';
+  text: string;
+  layer: number | null;
+  topic: string | null;
+  createdAt: Date;
+}
+
+/** Conversa como veio do banco: o estado ainda não foi validado */
+export type ConversationRow = Omit<StoredConversation, 'state'> & { state: unknown };
+
+/** Acesso às tabelas (os testes usam uma implementação em memória) */
+export interface ConversationRepository {
+  /** Grava a conversa e as mensagens novas, tudo ou nada */
+  save(conversation: StoredConversation, messages: StoredMessage[]): Promise<void>;
+  /** Encerra sem apagar */
+  close(conversationId: string): Promise<void>;
+  /** Conversa não encerrada; com employeeId, só se for dele */
+  findOpen(conversationId: string, employeeId?: string): Promise<ConversationRow | undefined>;
+}
