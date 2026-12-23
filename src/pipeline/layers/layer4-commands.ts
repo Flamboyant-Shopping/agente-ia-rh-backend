@@ -68,9 +68,12 @@ export function isStandardMessage(text: string): boolean {
 }
 
 // Camada 4: comandos e mensagens padrão
-export const layer4Commands: Layer = async ({ employee, session, text }) => {
+export const layer4Commands: Layer = async ({ employee, session, text, onlyVerificationData }) => {
   if (!employee.cadastrado) return null;
   const name = employee.primeiroNome;
+
+  // Dados de confirmação repetidos depois da identificação: não há pergunta para buscar nem para o Claude
+  if (onlyVerificationData) return { replies: [messages.alreadyVerified] };
 
   if (text === 'sair') {
     deleteSession(session.id);

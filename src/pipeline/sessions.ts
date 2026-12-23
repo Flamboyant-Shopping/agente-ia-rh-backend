@@ -11,6 +11,8 @@ export interface Turn {
   replies: string[];
   /** A mesma troca sem dados pessoais, para gravar no banco */
   stored?: { question: string; replies: string[] };
+  /** A mensagem veio com dados de confirmação: a troca fica só na memória do processo, já sem eles */
+  notStorable?: true;
 }
 
 /** Mensagem do atendente humano (simulado na demonstração) */

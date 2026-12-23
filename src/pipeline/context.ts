@@ -10,9 +10,16 @@ import type { Session } from './sessions.js';
 export interface Context {
   employee: Employee;
   session: Session;
-  /** Mensagem como o colaborador escreveu */
+  /** Mensagem sem a data de nascimento e os dígitos do CPF: a única que vai para a busca e para o gerador */
   message: string;
-  /** Mensagem normalizada (minúsculas, sem acentos e sem pontuação) */
+  /**
+   * Mensagem como o colaborador escreveu. Só para confirmar os dados (camada 2), medir o tamanho (camada 1) e
+   * decidir o que pode ser gravado: nunca vai para a busca, a memória ou o gerador
+   */
+  originalMessage: string;
+  /** A mensagem só tinha os dados de confirmação: message fica vazia */
+  onlyVerificationData: boolean;
+  /** Mensagem sem os dados de confirmação e normalizada (minúsculas, sem acentos e sem pontuação) */
   text: string;
   /** A resposta vai no mesmo balão da confirmação, que já chama a pessoa pelo nome */
   omitName: boolean;

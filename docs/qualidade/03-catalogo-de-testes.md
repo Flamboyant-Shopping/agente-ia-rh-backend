@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-163) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-165) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -300,6 +300,13 @@ Convenções:
 | TC-134 | Dados pessoais nos registros | Alertas e lacunas com telefone e dados de confirmação | CT-163 | Alta | 1. Alerta com telefone. Esperado: trecho mascarado e nenhum texto na tabela de alertas.<br>2. Mensagem excluída. Esperado: o alerta continua, com "[MENSAGEM NÃO GRAVADA]".<br>3. Bloqueio com a data por extenso. Esperado: nada do que foi digitado no trecho.<br>4. Perguntas com nascimento ou dígitos do CPF. Esperado: nenhuma lacuna e nenhum dado nas tabelas. | Automatizado | `records-persistence.test.ts` |
 | TC-135 | Registros no servidor | Banco real | CT-159, CT-160, CT-162 | Alta | 1. Gerar lacuna, alerta e bloqueio e chamar o Claude. Reiniciar a API. Esperado: tudo continua.<br>2. Parar só o banco, conversar e subir o banco. Esperado: atendimento normal e registros gravados na volta, sem repetir.<br>3. Consultar `alerts` e `gaps`. Esperado: nenhum texto nos alertas e nenhum dado de confirmação. | Manual | servidor de homologação |
 
+### 1.31 Dados de confirmação fora do Claude
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-136 | Conteúdo enviado ao modelo | Dados junto com perguntas, lidos nas chamadas de resposta, reescrita e resumo | CT-164 | Alta | 1. Pergunta com os dados e continuação com os dados. Esperado: resposta e reescrita recebem só as perguntas, também no histórico.<br>2. Oito trocas com os dados. Esperado: os resumos não têm os dados.<br>3. Dúvida com os dados antes da confirmação. Esperado: respondida sem eles.<br>4. Buscas de uma conversa inteira. Esperado: nenhuma tem os dados.<br>5. Formatos da data e dos dígitos, e textos comuns. Esperado: dados retirados e textos comuns iguais. | Automatizado | `routes/chat-verification-data.test.ts`, `verification-data.test.ts` |
+| TC-137 | Dados repetidos depois da identificação | Mensagem só com os dados | CT-165 | Alta | 1. Depois de uma pergunta. Esperado: texto fixo na camada 4, sem `perguntaReescrita` e sem chamada ao Claude; a pergunta seguinte não leva os dados.<br>2. Com o atendente ativo. Esperado: nenhuma resposta do bot. | Automatizado | `routes/chat-verification-data.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -344,7 +351,8 @@ Convenções:
 | CT-149 | TC-118 | CT-150 | TC-119 | CT-151 | TC-120 | CT-152 | TC-121, TC-122 |
 | CT-153 | TC-123 | CT-154 | TC-124, TC-129 | CT-155 | TC-125 | CT-156 | TC-126 |
 | CT-157 | TC-127 | CT-158 | TC-128, TC-129 | CT-159 | TC-130, TC-135 | CT-160 | TC-131, TC-135 |
-| CT-161 | TC-132 | CT-162 | TC-133, TC-135 | CT-163 | TC-134 | | |
+| CT-161 | TC-132 | CT-162 | TC-133, TC-135 | CT-163 | TC-134 | CT-164 | TC-136 |
+| CT-165 | TC-137 | | | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -354,9 +362,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 163 |
-| Casos de teste | 135 |
-| Automatizados | 111 |
+| Condições de teste | 165 |
+| Casos de teste | 137 |
+| Automatizados | 113 |
 | Manuais | 24 |
-| Prioridade Alta | 88 |
+| Prioridade Alta | 90 |
 | Condições sem caso | 0 |

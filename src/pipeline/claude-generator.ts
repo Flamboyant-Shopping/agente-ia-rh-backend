@@ -136,9 +136,10 @@ export function buildUserMessage(
     ...(options.summary ? [`<resumo_da_conversa>\n${options.summary}\n</resumo_da_conversa>`] : []),
     `<conversa>\n${conversation || '(início da conversa)'}\n</conversa>`,
     `<pergunta>\n${maskPersonalData(question)}\n</pergunta>`,
-    // A pergunta completa, reescrita a partir do histórico, ajuda a entender continuações
+    // A pergunta completa, reescrita a partir do histórico, ajuda a entender continuações.
+    // Mascarada: sem a reescrita do Claude, ela junta as mensagens como a pessoa escreveu
     ...(options.rewrittenQuestion && options.rewrittenQuestion !== question
-      ? [`<pergunta_reescrita>\n${options.rewrittenQuestion}\n</pergunta_reescrita>`]
+      ? [`<pergunta_reescrita>\n${maskPersonalData(options.rewrittenQuestion)}\n</pergunta_reescrita>`]
       : []),
     ...(options.benefitsList
       ? [

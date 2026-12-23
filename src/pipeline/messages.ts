@@ -34,6 +34,7 @@ export const messages = {
     `Atendimento com a equipe encerrado, ${name}. Se tiver outra dúvida, é só escrever.`,
 
   // Camada 4
+  alreadyVerified: 'Os seus dados já estão confirmados. Como posso ajudar?',
   greeting: (name: string) => `Olá, ${name}! Em que posso ajudar hoje?`,
   courtesy: (name: string) => `Tudo ótimo, ${name}! Em que posso ajudar?`,
   thanks: (name: string) => `Por nada, ${name}! Se precisar de mais alguma coisa, é só chamar.`,

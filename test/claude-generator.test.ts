@@ -276,6 +276,16 @@ describe('ClaudeGenerator: dados pessoais do colaborador mascarados', () => {
     expect(texto).toHaveBeenCalledTimes(2);
   });
 
+  it('na resposta, a pergunta reescrita também vai mascarada', async () => {
+    const { gerador, resposta } = montarGeradorFalso(comValido);
+    await gerador.generate('e o meu?', bruno, candidatos, [], {
+      rewrittenQuestion: `meu cpf é ${CPF}, tel ${TELEFONE} e o meu?`,
+    });
+    const texto = textoDas(resposta.mock.calls[0][0]);
+    expect(texto).toContain('meu cpf é [CPF], tel [TELEFONE] e o meu?');
+    expect(texto).not.toContain(CPF);
+  });
+
   it('pergunta sem dado pessoal vai sem alteração', async () => {
     const { gerador, resposta } = montarGeradorFalso(comValido);
     await gerador.generate('o VA é R$ 600? quantos dias de férias tenho?', bruno, candidatos, []);
@@ -291,6 +301,8 @@ describe('camada 7 restrita à base', () => {
       employee: bruno,
       session: sessao,
       message: mensagem,
+      originalMessage: mensagem,
+      onlyVerificationData: false,
       text: normalizeText(mensagem),
       omitName: false,
       messagesInLastMinute: 1,

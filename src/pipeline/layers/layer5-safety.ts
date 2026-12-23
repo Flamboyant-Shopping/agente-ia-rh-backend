@@ -4,9 +4,9 @@ import { messages } from '../messages.js';
 import { recordAlert } from '../records.js';
 
 /** Registra o alerta de ofensa, assédio ou burla, se houver. Também usada no modo atendente (camada 3). */
-export function alertMisconduct({ session, employee, text, message }: Context): 'conduta' | 'burla' | null {
+export function alertMisconduct({ session, employee, text, originalMessage }: Context): 'conduta' | 'burla' | null {
   const type = matchesAny(text, OFFENSES) ? 'conduta' : matchesAny(text, BYPASS_ATTEMPTS) ? 'burla' : null;
-  if (type) recordAlert(session, employee, type, message);
+  if (type) recordAlert(session, employee, type, originalMessage);
   return type;
 }
 

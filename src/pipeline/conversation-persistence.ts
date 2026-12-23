@@ -54,7 +54,9 @@ function statusOf(session: Session): StoredConversation['status'] {
 }
 
 /** Troca da memória sem dados pessoais; com dados de confirmação, fica de fora */
-function toStorableTurn({ question, replies }: Turn, employee: Employee): Turn[] {
+function toStorableTurn({ question, replies, notStorable }: Turn, employee: Employee): Turn[] {
+  // A pergunta da memória já vem sem os dados: quem avisa que eles estavam lá é a marca
+  if (notStorable) return [];
   const storable = toStorableText(question, employee);
   if (storable === undefined || replies.some((reply) => hasVerificationData(reply, employee))) return [];
   return [{ question: storable, replies: replies.map(cleanText) }];

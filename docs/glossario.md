@@ -106,6 +106,9 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | validade da identificação / precisa confirmar de novo | `VERIFICATION_TTL_MINUTES` / `needsReverification` | |
 | voltar para o atendente | `returnToHumanAgent` | depois da nova confirmação |
 | texto que pode ser gravado / dados de confirmação | `toStorableText` / `hasVerificationData` | em `src/security/` |
+| texto sem os dados de confirmação / só os dados | `withoutVerificationData` / `onlyData`, `onlyVerificationData` | é a versão que vai para a busca, a memória e o Claude |
+| mensagem como foi escrita / troca que não pode ser gravada | `originalMessage` / `notStorable` | decide a gravação; nunca vai para a busca ou o Claude |
+| dados já confirmados (texto fixo) | `alreadyVerified` | em `messages.ts` |
 | texto fixo da mensagem não gravada | `NOT_STORED_TEXT` | "[MENSAGEM NÃO GRAVADA]", só na tabela `messages` e no trecho dos alertas |
 | registros da conversa | `ConversationRecords` | lacunas, alertas e gasto gravados com ela; `noRecords`, `takeRecords`, `restoreRecords` |
 | lacuna / alerta (no banco) | `Gap` / `Alert` | tabelas `gaps` e `alerts`; tipos `StoredGap`, `StoredAlert` e `AlertRow` (com o texto da mensagem) |
