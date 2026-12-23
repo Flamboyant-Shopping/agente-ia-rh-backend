@@ -51,6 +51,11 @@ export const envSchema = z.object({
   LIMITE_POR_MINUTO: z.coerce.number().int().positive().default(20),
   // Arquivo do estado que sobrevive ao reinício (gasto do dia e bloqueios); a pasta fica fora do git
   ESTADO_ARQUIVO: z.string().min(1).default('./dados-runtime/estado.json'),
+  // PostgreSQL do agente. Opcional: vazia ou ausente, a API roda sem banco
+  DATABASE_URL: z.preprocess(
+    (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+    z.string().optional(),
+  ),
   NODE_ENV: z.string().default('development'),
 });
 

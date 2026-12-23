@@ -93,6 +93,8 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | aguardar gravações / desligar | `waitForWrites` / `shutdown` | métodos de `RuntimeState`; antes `aguardarGravacoes`, `desligar` |
 | registros (alertas e lacunas) | `records` | |
 | opções do log / pacote instalado | `buildLoggerOptions` / `isPackageInstalled` | em `src/logger-options.ts` |
+| banco de dados / cliente do banco | `database` / `DatabaseClient` | em `src/database/`; criação em `createPrismaClient`, tipo `DatabaseClientFactory` |
+| conectar / desconectar o banco | `connectDatabase` / `disconnectDatabase` | registro em `DatabaseLogger` |
 
 ## Colaborador e dados de RH
 
@@ -273,7 +275,7 @@ O `message` é o texto em português de hoje.
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|

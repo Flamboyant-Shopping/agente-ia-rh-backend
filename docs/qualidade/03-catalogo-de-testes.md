@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-149) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-150) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -263,6 +263,12 @@ Convenções:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TC-118 | Queda do híbrido para a busca por palavras | Com e sem o modelo, com embeddings falsos | CT-149 | Alta | 1. Híbrido com o modelo disponível. Esperado: buscador híbrido, sem erro no log.<br>2. Híbrido com falha no carregamento. Esperado: buscador TF-IDF, com os mesmos resultados do `TfidfRetriever`, e um erro no log com o modelo e o motivo.<br>3. `embeddings` com falha no carregamento. Esperado: a falha impede a subida.<br>4. `createRetriever` (avaliações) com falha no carregamento. Esperado: a falha aparece, sem troca de busca. | Automatizado | `retriever-fallback.test.ts` |
 
+### 1.27 Conexão com o banco
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-119 | Banco opcional, sem senha no log | Sem banco, com o banco no ar e fora do ar, com cliente falso | CT-150 | Alta | 1. `DATABASE_URL` ausente ou vazia. Esperado: nenhum cliente criado e nada no log.<br>2. Banco no ar. Esperado: uma consulta de teste e "connection ok" no log.<br>3. Banco fora do ar, com a URL e a senha na mensagem de erro. Esperado: erro no log sem a senha; a API responde.<br>4. Falha ao criar o cliente. Esperado: erro no log; a API segue sem banco.<br>5. Encerrar a API. Esperado: conexão fechada depois da última gravação do estado; falha ao fechar só vai para o log. | Automatizado | `database.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -304,7 +310,7 @@ Convenções:
 | CT-137 | TC-106 | CT-138 | TC-107 | CT-139 | TC-108 | CT-140 | TC-109 |
 | CT-141 | TC-110 | CT-142 | TC-111 | CT-143 | TC-112 | CT-144 | TC-113 |
 | CT-145 | TC-114 | CT-146 | TC-115 | CT-147 | TC-116 | CT-148 | TC-117 |
-| CT-149 | TC-118 | | | | | | |
+| CT-149 | TC-118 | CT-150 | TC-119 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -314,9 +320,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 149 |
-| Casos de teste | 118 |
-| Automatizados | 97 |
+| Condições de teste | 150 |
+| Casos de teste | 119 |
+| Automatizados | 98 |
 | Manuais | 21 |
-| Prioridade Alta | 72 |
+| Prioridade Alta | 73 |
 | Condições sem caso | 0 |

@@ -10,6 +10,7 @@
 # Gerados: a imagem instala e compila tudo de novo
 node_modules
 dist
+src/generated
 coverage
 *.log
 

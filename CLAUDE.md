@@ -60,6 +60,14 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - Testes do Claude usam `test/helpers/fake-chat.ts` (modelo de chat falso no formato do LangChain), nunca a rede.
 - `src/routes/`: rotas HTTP. `src/data/`: base, perfis e temas (validados ao subir).
 
+## Banco de dados e Docker
+
+- Nunca usar, sugerir nem documentar `docker compose down -v` ou `docker volume rm` neste projeto: esses comandos apagam o banco de dados. Para parar o sistema, usar só `docker compose down`.
+- Pendências obrigatórias antes de guardar dados no banco:
+  1. Reconexão: se o banco estiver fora do ar quando a API subir, ela deve tentar conectar de novo sozinha, sem precisar ser reiniciada.
+  2. Usuário com menos permissões: a API deve usar um usuário próprio, sem ser administrador. O usuário `agente_rh` fica só para as migrations.
+- Quando uma pendência for resolvida, removê-la desta lista.
+
 ## Testes e qualidade
 
 - `npm test`, `npm run test:rotas`, `npm run test:cobertura` (meta de 80% das linhas). Os testes nunca chamam o Claude de verdade e usam `RETRIEVER=tfidf`.

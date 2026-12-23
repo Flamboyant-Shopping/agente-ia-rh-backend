@@ -1,26 +1,63 @@
-# Imagem da API. O modelo de embeddings, o .env e as chaves nunca entram aqui: o modelo vem de um volume
-# em /app/.cache e a configuração, de variáveis de ambiente na execução.
+# Imagens da API (estágio api, o padrão) e das migrations do banco (estágio migrations).
+# O modelo de embeddings, o .env e as chaves nunca entram aqui: o modelo vem de um volume em /app/.cache e a
+# configuração, de variáveis de ambiente na execução.
 
-# Estágio 1: compila o TypeScript e deixa só as dependências de produção
-FROM node:24-slim AS build
+# Dependências completas, usadas para compilar e para rodar as migrations
+FROM node:24-slim AS deps
 WORKDIR /app
 
 # O onnxruntime-node baixaria binários de GPU do NuGet; a busca usa só a CPU, que já vem no pacote
 ENV ONNXRUNTIME_NODE_INSTALL=skip
+# O cliente do Prisma é gerado no npm run build, não na instalação
+ENV PRISMA_SKIP_POSTINSTALL_GENERATE=1
+
+# O motor de migrations do Prisma usa o openssl. Vem antes do npm ci, que baixa o binário conforme a versão instalada
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
 
 # Dependências antes do código: a camada só é refeita quando o package-lock.json muda
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
+# O Prisma ignora em silêncio a falha do download: melhor parar aqui do que na hora de aplicar as migrations
+RUN ls node_modules/@prisma/engines/schema-engine-* \
+  || (echo "Motor do Prisma ausente: confira o acesso a https://binaries.prisma.sh" >&2 && exit 1)
+
+# Migrations: aplica as pendentes e termina
+FROM deps AS migrations
+ENV CHECKPOINT_DISABLE=1
+COPY prisma ./prisma
+# O CLI pode gravar nas próprias pastas
+RUN chown -R node:node node_modules/prisma node_modules/@prisma/engines
+USER node
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+
+# Compila o TypeScript e deixa só as dependências de produção
+FROM deps AS build
 COPY tsconfig.json ./
+COPY prisma ./prisma
 COPY src ./src
 RUN npm run build
 
-# Reinstala do lockfile, agora sem as dependências de desenvolvimento
-RUN npm ci --omit=dev --no-audit --no-fund
+# Reinstala do lockfile sem as dependências de desenvolvimento. O @prisma/client cita o CLI e o typescript como
+# dependências opcionais, e o npm pode mantê-los: a remoção explícita garante que não cheguem à imagem da API
+RUN npm ci --omit=dev --no-audit --no-fund \
+  && rm -rf \
+    node_modules/.bin/prisma \
+    node_modules/prisma \
+    node_modules/@prisma/config \
+    node_modules/@prisma/engines \
+    node_modules/@prisma/engines-version \
+    node_modules/@prisma/fetch-engine \
+    node_modules/@prisma/get-platform \
+    node_modules/typescript
 
-# Estágio 2: só o necessário para executar
-FROM node:24-slim
+# Confere se o cliente do banco carrega sem o CLI
+RUN node -e "Promise.all([import('./dist/generated/prisma/client.js'), import('@prisma/adapter-pg')]).catch((e) => { console.error(e); process.exit(1); })"
+
+# API: só o necessário para executar. Sem openssl: o cliente do banco é todo em JavaScript
+FROM node:24-slim AS api
 WORKDIR /app
 
 ENV NODE_ENV=production
