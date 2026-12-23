@@ -46,7 +46,7 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - Trechos da camada 7: os 3 primeiros relevantes e os seguintes a até `MARGEM_TRECHOS` (0,05) do 1º, até `MAX_TRECHOS` (5), em `dentroDaMargem` (`src/pipeline/search.ts`). A oferta de atendente só sai na camada 8 e quando o Claude devolve confiança abaixo de 0,7; o prompt proíbe o Claude de oferecer.
 - `llm.chamadas` no `/api/chat` detalha cada chamada ao Claude (reescrita, resumo, resposta): o resumo da memória pode custar numa resposta da camada 6.
 - Embeddings locais em `TransformersEmbeddings` (`src/rag/transformers-embeddings.ts`), classe própria que substituiu o adaptador do `@langchain/community` (descontinuado; não voltar a usar). Lote de 512, pooling "mean", normalização e troca de quebra de linha por espaço são os mesmos do adaptador: mudar qualquer um pode mudar os vetores, e a busca está congelada.
-- `.npmrc` com `legacy-peer-deps` existia por causa das dependências opcionais do `@langchain/community`. Não remover sem testar `npm install`.
+- O projeto não usa mais `legacy-peer-deps`: a opção existia por causa das dependências opcionais do `@langchain/community`, já removido. Se o `npm install` acusar conflito de versões, resolva o conflito em vez de voltar com a opção.
 - Condução da conversa, fora de escopo e dado pessoal não geram lacuna nem contam para o transbordo automático.
 
 ## Mapa do código

@@ -182,3 +182,31 @@ export async function createRetriever(
   const embeddings = await createEmbeddingsRetriever(logger);
   return name === 'embeddings' ? embeddings : new HybridRetriever(new TfidfRetriever(), embeddings);
 }
+
+export interface FallbackLogger extends RetrieverLogger {
+  error(message: string): void;
+}
+
+/** O fetch do Node esconde o motivo (DNS, conexão recusada) em cause */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  return error.cause === undefined ? String(error) : `${String(error)}; cause: ${String(error.cause)}`;
+}
+
+/**
+ * Buscador do servidor: no híbrido, se os embeddings não carregarem (sem o modelo em .cache e sem internet, por
+ * exemplo), registra o erro e segue só com o TF-IDF até o próximo reinício. RETRIEVER=embeddings continua falhando:
+ * quem pediu só embeddings não recebe outra busca. As avaliações usam createRetriever, para nunca medir a busca errada.
+ */
+export async function createRetrieverWithFallback(name: RetrieverName, logger: FallbackLogger): Promise<Retriever> {
+  try {
+    return await createRetriever(name, logger);
+  } catch (error) {
+    if (name !== 'hibrido') throw error;
+    logger.error(
+      `[search] embeddings model "${env.EMBEDDINGS_MODELO}" could not be loaded: running with keyword search only (tfidf) until restart. ` +
+        `Check the model files in .cache and restart the API. Reason: ${describeError(error)}`,
+    );
+    return new TfidfRetriever();
+  }
+}

@@ -1,0 +1,22 @@
+# Segredos: nunca entram no contexto da imagem
+**/.env
+**/.env.*
+!.env.example
+
+# Controle de versão e ferramentas
+.git
+.claude
+
+# Gerados: a imagem instala e compila tudo de novo
+node_modules
+dist
+coverage
+*.log
+
+# Modelo e estado: entram por volume na execução
+.cache
+dados-runtime
+
+# Fora da execução
+test
+docs

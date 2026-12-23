@@ -15,7 +15,7 @@ API da página de demonstração de um agente de IA de RH que atende colaborador
 
 ## Pré-requisitos
 
-- Node.js 20 ou superior
+- Node.js 24 ou superior (versão no `.nvmrc`)
 - PowerShell ou outro terminal
 
 ## Instalação
@@ -34,7 +34,7 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `PORT` | `3333` | Porta HTTP da API |
 | `HOST` | `127.0.0.1` | Endereço de escuta (use `0.0.0.0` para expor na rede) |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origens do front-end aceitas no CORS, separadas por vírgula |
-| `NODE_ENV` | `development` | Em `production`, os logs saem em JSON em vez do formato legível |
+| `NODE_ENV` | `development` | Em `production`, os logs saem em JSON. Nos demais valores, saem no formato legível se o `pino-pretty` estiver instalado; sem ele, também em JSON |
 | `ANTHROPIC_API_KEY` | vazia | Chave da Anthropic. Com ela, a camada 7 usa o Claude; vazia, usa o roteirizado |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Modelo do Claude |
 | `LLM_MAX_TOKENS` | `800` | Máximo de tokens na resposta do Claude (teto; o custo segue os tokens gerados). Com 400, respostas longas eram cortadas no meio da saída estruturada |
@@ -73,6 +73,27 @@ npm run teste:claude # teste manual com o Claude de verdade (gasta centavos)
 Ao subir, a API registra um resumo com a porta, o modo da LLM, o modelo, o orçamento diário e a quantidade de itens e perfis. Ctrl+C encerra o servidor de forma limpa.
 
 Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log.
+
+## Docker
+
+O `Dockerfile` compila a API e gera uma imagem só com as dependências de produção. Ela roda com o usuário `node` (uid 1000), na porta 3333, e não leva `.env`, chaves nem o modelo de embeddings.
+
+| Pasta no contêiner | Conteúdo | Acesso |
+| --- | --- | --- |
+| `/app/.cache` | Modelo: `Xenova/multilingual-e5-small/` com `config.json`, `tokenizer.json`, `tokenizer_config.json` e `onnx/model.onnx` | Leitura pelo uid 1000 |
+| `/app/dados-runtime` | Gasto do dia e bloqueios (`ESTADO_ARQUIVO`) | Escrita pelo uid 1000 |
+
+```bash
+docker build -t agente-ia-rh-backend .
+
+docker run -d --init --name agente-rh --stop-timeout 60 --memory=1g --memory-swap=1g -p 127.0.0.1:5080:3333 \
+  -e CORS_ORIGIN=http://localhost:5173 \
+  -v /opt/agente-ia-rh/cache:/app/.cache:ro \
+  -v /opt/agente-ia-rh/dados:/app/dados-runtime \
+  agente-ia-rh-backend
+```
+
+As variáveis são as mesmas do `.env`, passadas com `-e` ou `--env-file`. Não passe `HOST=127.0.0.1` ao contêiner: a API ficaria inacessível de fora dele. O `--stop-timeout` dá tempo de terminar uma resposta do Claude em andamento antes de salvar o estado e sair.
 
 ## Testes
 
@@ -234,13 +255,13 @@ As camadas 4 a 8 usam a busca configurada em `RETRIEVER`, pela interface `Retrie
 | `embeddings` | `EmbeddingsRetriever`: `TransformersEmbeddings` (classe própria em `src/rag/transformers-embeddings.ts`: modelo local com o Transformers.js, formato e5 com `query: ` e `passage: `) num `MemoryVectorStore` do LangChain.js. Cada item vira um documento para a pergunta principal e um por variação (a resposta aprovada fica fora do índice); o resultado fica com o melhor score de cada item | `LIMIAR_APROVADA_EMB` e `LIMIAR_GERADA_EMB` |
 | `hibrido` (padrão) | `HybridRetriever`: roda os dois e combina os rankings por Reciprocal Rank Fusion (k=60). Camada 6 só quando o TF-IDF passa de `LIMIAR_APROVADA` e o 1º dele é também o 1º dos embeddings; camada 7 recebe os 3 primeiros da fusão e os seguintes a até `MARGEM_TRECHOS` do 1º (até `MAX_TRECHOS`), e o Claude escolhe; camada 8 sem Claude só quando os dois ficam abaixo dos próprios limiares de geração | Os dos dois buscadores |
 
-Com `embeddings` ou `hibrido` (o padrão), a API indexa a base ao subir e registra o tempo no log: cerca de 3 s com o modelo em cache. **Na primeira vez, ela baixa o modelo de cerca de 470 MB para `.cache/`**, então precisa de internet e de alguns minutos; rode `npm run dev` uma vez antes de uma demonstração. Sem internet e sem cache, use `RETRIEVER=tfidf`.
+Com `embeddings` ou `hibrido` (o padrão), a API indexa a base ao subir e registra o tempo no log: cerca de 3 s com o modelo em cache. **Na primeira vez, ela baixa o modelo de cerca de 470 MB para `.cache/`**, então precisa de internet e de alguns minutos; rode `npm run dev` uma vez antes de uma demonstração. Sem internet e sem cache, o modo `hibrido` sobe só com a busca por palavras (TF-IDF) e registra um erro no log (`running with keyword search only`); a busca híbrida volta quando a API reinicia com o modelo disponível. Com `RETRIEVER=embeddings`, a API não sobe.
 
 Em todos os modos, uma mensagem de continuação explícita ("e quanto…", "isso", "nesse caso", "como falei") nunca recebe resposta pronta: vai para a camada 7, como o caso específico.
 
 **Por que o padrão é `hibrido`:** na rodada final (`docs/avaliacao/busca-hibrida.md` e `docs/avaliacao/ponta-a-ponta.md`), o híbrido atendeu os três critérios: nenhuma resposta pronta com o item errado, item certo entregue ao Claude em 97,3% das perguntas com resposta e, de ponta a ponta com o Claude real, as 15 perguntas sem resposta terminando na camada 8. **A busca está congelada até o piloto:** melhorias vêm de conteúdo (variações no `base.json`), não de algoritmo.
 
-Instalação: o `.npmrc` usa `legacy-peer-deps` por causa do `@langchain/community`, que declarava dependências opcionais em conflito com o projeto (`zod` 3, `dotenv` 16 e `@huggingface/transformers` 3). O pacote foi descontinuado, e o código não o usa mais: o adaptador de embeddings virou a classe `TransformersEmbeddings`, com o mesmo comportamento. Antes de tirar a opção do `.npmrc`, teste o `npm install` sem ela.
+Instalação: o projeto não usa mais a opção `legacy-peer-deps`. Ela existia por causa do `@langchain/community`, que declarava dependências opcionais em conflito com o projeto (`zod` 3, `dotenv` 16 e `@huggingface/transformers` 3). O pacote foi descontinuado e removido: o adaptador de embeddings virou a classe `TransformersEmbeddings`, com o mesmo comportamento.
 
 ## Como trocar o conteúdo
 

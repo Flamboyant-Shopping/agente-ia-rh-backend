@@ -92,6 +92,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | carregar / salvar | `load` / `save` | métodos de `StateStorage` (`load` também em `RuntimeState`); antes `carregar`, `salvar` |
 | aguardar gravações / desligar | `waitForWrites` / `shutdown` | métodos de `RuntimeState`; antes `aguardarGravacoes`, `desligar` |
 | registros (alertas e lacunas) | `records` | |
+| opções do log / pacote instalado | `buildLoggerOptions` / `isPackageInstalled` | em `src/logger-options.ts` |
 
 ## Colaborador e dados de RH
 
@@ -139,6 +140,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | limiares do buscador | `Thresholds { approved, generated }` | antes `Limiares { aprovada, gerada }` |
 | registro do buscador | `RetrieverLogger` | antes `Registro` (em `retriever.ts`) |
 | criar buscador | `createRetriever` | antes `criarBuscador` |
+| criar buscador com queda para o TF-IDF | `createRetrieverWithFallback` | usado pelo servidor; registro em `FallbackLogger` |
 | concordância dos embeddings | `EMBEDDINGS_AGREEMENT` | antes `CONCORDANCIA_EMBEDDINGS` |
 | índice / origem no índice | `index` / `source` | |
 | metadados do item no índice | `ItemMetadata { itemId, topic, audience, source }` | antes `MetadataItem { itemId, tema, publico, origem }`; valores de `source` em "Valores" |

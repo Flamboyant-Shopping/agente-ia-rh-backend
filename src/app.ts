@@ -6,9 +6,10 @@ import { RuntimeState } from './storage/runtime-state.js';
 import { env } from './env.js';
 import { registerErrorHandlers } from './errors.js';
 import { findLegacyEnvVars } from './legacy-env.js';
+import { buildLoggerOptions } from './logger-options.js';
 import { dailyBudget, type AnswerGenerator } from './pipeline/generator.js';
 import { setRetriever, setGenerator } from './pipeline/pipeline.js';
-import { createRetriever, type Retriever } from './rag/retriever.js';
+import { createRetrieverWithFallback, type Retriever } from './rag/retriever.js';
 import { healthRoutes } from './routes/health.js';
 import { knowledgeBaseRoutes } from './routes/knowledge-base.js';
 import { chatRoutes } from './routes/chat.js';
@@ -26,23 +27,10 @@ interface OpcoesApp {
 
 // Cria e configura a instância do Fastify
 export async function buildApp(opcoes: OpcoesApp = {}) {
-  const emProducao = env.NODE_ENV === 'production';
-
   const app = Fastify({
     // Corpo das requisições limitado a 10 KB
     bodyLimit: 10 * 1024,
-    // Em desenvolvimento usa pino-pretty para logs legíveis
-    logger:
-      opcoes.logger === false
-        ? false
-        : emProducao
-          ? true
-          : {
-              transport: {
-                target: 'pino-pretty',
-                options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' },
-              },
-            },
+    logger: opcoes.logger === false ? false : buildLoggerOptions(env.NODE_ENV),
   });
 
   // Migração para o inglês: avisa quando o ambiente ainda usa o nome antigo de uma variável (src/legacy-env.ts)
@@ -51,7 +39,14 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
   }
 
   setGenerator(opcoes.gerador);
-  setRetriever(opcoes.buscador ?? (await createRetriever(env.RETRIEVER, { info: (mensagem) => app.log.info(mensagem) })));
+  // No híbrido, sem o modelo de embeddings a API sobe só com a busca por palavras, com erro no log
+  setRetriever(
+    opcoes.buscador ??
+      (await createRetrieverWithFallback(env.RETRIEVER, {
+        info: (mensagem) => app.log.info(mensagem),
+        error: (mensagem) => app.log.error(mensagem),
+      })),
+  );
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log
   const registro = { warn: (mensagem: string) => app.log.warn(mensagem) };
