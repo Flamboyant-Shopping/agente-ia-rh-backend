@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-148) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-149) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -257,6 +257,12 @@ Convenções:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TC-117 | Log sem depender do pino-pretty | Produção, desenvolvimento com e sem o pacote | CT-148 | Média | 1. Opções do log em produção, com o pacote instalado. Esperado: log padrão em JSON.<br>2. Em desenvolvimento, com o pacote. Esperado: `pino-pretty` com a hora em HH:MM:ss, sem `pid` e `hostname`.<br>3. Em desenvolvimento, sem o pacote. Esperado: log padrão em JSON. | Automatizado | `logger-options.test.ts` |
 
+### 1.26 Subida sem o modelo de embeddings
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-118 | Queda do híbrido para a busca por palavras | Com e sem o modelo, com embeddings falsos | CT-149 | Alta | 1. Híbrido com o modelo disponível. Esperado: buscador híbrido, sem erro no log.<br>2. Híbrido com falha no carregamento. Esperado: buscador TF-IDF, com os mesmos resultados do `TfidfRetriever`, e um erro no log com o modelo e o motivo.<br>3. `embeddings` com falha no carregamento. Esperado: a falha impede a subida.<br>4. `createRetriever` (avaliações) com falha no carregamento. Esperado: a falha aparece, sem troca de busca. | Automatizado | `retriever-fallback.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -298,6 +304,7 @@ Convenções:
 | CT-137 | TC-106 | CT-138 | TC-107 | CT-139 | TC-108 | CT-140 | TC-109 |
 | CT-141 | TC-110 | CT-142 | TC-111 | CT-143 | TC-112 | CT-144 | TC-113 |
 | CT-145 | TC-114 | CT-146 | TC-115 | CT-147 | TC-116 | CT-148 | TC-117 |
+| CT-149 | TC-118 | | | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -307,9 +314,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 148 |
-| Casos de teste | 117 |
-| Automatizados | 96 |
+| Condições de teste | 149 |
+| Casos de teste | 118 |
+| Automatizados | 97 |
 | Manuais | 21 |
-| Prioridade Alta | 71 |
+| Prioridade Alta | 72 |
 | Condições sem caso | 0 |

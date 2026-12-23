@@ -16,6 +16,7 @@ const { findEmployee } = await import('../data/loader.js');
 const { env } = await import('../env.js');
 const { clearEmployeeControl } = await import('../pipeline/employee-control.js');
 const { dailyBudget } = await import('../pipeline/generator.js');
+const { createRetriever } = await import('../rag/retriever.js');
 type ChatOutput = import('../pipeline/pipeline.js').ChatOutput;
 
 interface Pergunta {
@@ -68,7 +69,9 @@ if (!process.argv.includes('--sim')) {
 }
 
 // Estado em memória: a avaliação não mexe no arquivo do servidor (clearEmployeeControl apagaria os bloqueios dele)
-const app = await buildApp({ logger: false, armazenamento: new MemoryStateStorage() });
+// Buscador sem a queda para o TF-IDF: sem o modelo, a avaliação falha em vez de medir a busca errada
+const buscador = await createRetriever(env.RETRIEVER, { info: () => {} });
+const app = await buildApp({ logger: false, buscador, armazenamento: new MemoryStateStorage() });
 
 async function enviar(perfilId: string, mensagem: string, sessaoId?: string): Promise<ChatOutput> {
   const resposta = await app.inject({ method: 'POST', url: '/api/chat', payload: { perfilId, mensagem, sessaoId } });

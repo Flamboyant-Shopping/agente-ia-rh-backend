@@ -288,6 +288,7 @@ Gerais
 - **CT-145** O gasto do dia com o Claude e as tentativas e bloqueios por perfil sobrevivem ao reinício (arquivo de `ESTADO_ARQUIVO`, padrão `./dados-runtime/estado.json`, fora do git): uma nova instância lendo o mesmo arquivo mantém o perfil bloqueado até o horário salvo, as tentativas erradas e o gasto. O dia do gasto segue o fuso America/Sao_Paulo (zera à meia-noite de Brasília, 03:00 UTC). Na carga, bloqueios vencidos e gastos de dias anteriores são descartados. O limite por minuto fica só em memória.
 - **CT-146** O arquivo de estado é gravado de forma atômica (`.tmp` e rename), uma gravação por vez e com o estado mais recente. Arquivo ausente sobe vazio sem aviso; JSON inválido ou fora do formato sobe vazio, com aviso no log e cópia em `.corrompido` (só a mais recente); falha ao gravar só gera aviso, e a memória continua valendo.
 - **CT-148** O log usa o formato legível (`pino-pretty`) só fora de produção e com o pacote instalado. Em produção ou sem o pacote, a API sobe com o log em JSON.
+- **CT-149** Com `RETRIEVER=hibrido`, se o modelo de embeddings não carregar, a API sobe só com a busca por palavras (TF-IDF) e registra um erro no log com o modelo e o motivo. Com o modelo disponível, a busca não muda. Com `RETRIEVER=embeddings`, a API não sobe, e as avaliações falham em vez de medir outra busca.
 
 ### 5.16 Apoio à demonstração (simulador)
 

@@ -74,6 +74,27 @@ Ao subir, a API registra um resumo com a porta, o modo da LLM, o modelo, o orça
 
 Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log.
 
+## Docker
+
+O `Dockerfile` compila a API e gera uma imagem só com as dependências de produção. Ela roda com o usuário `node` (uid 1000), na porta 3333, e não leva `.env`, chaves nem o modelo de embeddings.
+
+| Pasta no contêiner | Conteúdo | Acesso |
+| --- | --- | --- |
+| `/app/.cache` | Modelo: `Xenova/multilingual-e5-small/` com `config.json`, `tokenizer.json`, `tokenizer_config.json` e `onnx/model.onnx` | Leitura pelo uid 1000 |
+| `/app/dados-runtime` | Gasto do dia e bloqueios (`ESTADO_ARQUIVO`) | Escrita pelo uid 1000 |
+
+```bash
+docker build -t agente-ia-rh-backend .
+
+docker run -d --init --name agente-rh --stop-timeout 60 --memory=1g --memory-swap=1g -p 127.0.0.1:5080:3333 \
+  -e CORS_ORIGIN=http://localhost:5173 \
+  -v /opt/agente-ia-rh/cache:/app/.cache:ro \
+  -v /opt/agente-ia-rh/dados:/app/dados-runtime \
+  agente-ia-rh-backend
+```
+
+As variáveis são as mesmas do `.env`, passadas com `-e` ou `--env-file`. Não passe `HOST=127.0.0.1` ao contêiner: a API ficaria inacessível de fora dele. O `--stop-timeout` dá tempo de terminar uma resposta do Claude em andamento antes de salvar o estado e sair.
+
 ## Testes
 
 ```powershell
@@ -234,7 +255,7 @@ As camadas 4 a 8 usam a busca configurada em `RETRIEVER`, pela interface `Retrie
 | `embeddings` | `EmbeddingsRetriever`: `TransformersEmbeddings` (classe própria em `src/rag/transformers-embeddings.ts`: modelo local com o Transformers.js, formato e5 com `query: ` e `passage: `) num `MemoryVectorStore` do LangChain.js. Cada item vira um documento para a pergunta principal e um por variação (a resposta aprovada fica fora do índice); o resultado fica com o melhor score de cada item | `LIMIAR_APROVADA_EMB` e `LIMIAR_GERADA_EMB` |
 | `hibrido` (padrão) | `HybridRetriever`: roda os dois e combina os rankings por Reciprocal Rank Fusion (k=60). Camada 6 só quando o TF-IDF passa de `LIMIAR_APROVADA` e o 1º dele é também o 1º dos embeddings; camada 7 recebe os 3 primeiros da fusão e os seguintes a até `MARGEM_TRECHOS` do 1º (até `MAX_TRECHOS`), e o Claude escolhe; camada 8 sem Claude só quando os dois ficam abaixo dos próprios limiares de geração | Os dos dois buscadores |
 
-Com `embeddings` ou `hibrido` (o padrão), a API indexa a base ao subir e registra o tempo no log: cerca de 3 s com o modelo em cache. **Na primeira vez, ela baixa o modelo de cerca de 470 MB para `.cache/`**, então precisa de internet e de alguns minutos; rode `npm run dev` uma vez antes de uma demonstração. Sem internet e sem cache, use `RETRIEVER=tfidf`.
+Com `embeddings` ou `hibrido` (o padrão), a API indexa a base ao subir e registra o tempo no log: cerca de 3 s com o modelo em cache. **Na primeira vez, ela baixa o modelo de cerca de 470 MB para `.cache/`**, então precisa de internet e de alguns minutos; rode `npm run dev` uma vez antes de uma demonstração. Sem internet e sem cache, o modo `hibrido` sobe só com a busca por palavras (TF-IDF) e registra um erro no log (`running with keyword search only`); a busca híbrida volta quando a API reinicia com o modelo disponível. Com `RETRIEVER=embeddings`, a API não sobe.
 
 Em todos os modos, uma mensagem de continuação explícita ("e quanto…", "isso", "nesse caso", "como falei") nunca recebe resposta pronta: vai para a camada 7, como o caso específico.
 

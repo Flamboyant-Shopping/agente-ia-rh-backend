@@ -140,6 +140,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | limiares do buscador | `Thresholds { approved, generated }` | antes `Limiares { aprovada, gerada }` |
 | registro do buscador | `RetrieverLogger` | antes `Registro` (em `retriever.ts`) |
 | criar buscador | `createRetriever` | antes `criarBuscador` |
+| criar buscador com queda para o TF-IDF | `createRetrieverWithFallback` | usado pelo servidor; registro em `FallbackLogger` |
 | concordância dos embeddings | `EMBEDDINGS_AGREEMENT` | antes `CONCORDANCIA_EMBEDDINGS` |
 | índice / origem no índice | `index` / `source` | |
 | metadados do item no índice | `ItemMetadata { itemId, topic, audience, source }` | antes `MetadataItem { itemId, tema, publico, origem }`; valores de `source` em "Valores" |
