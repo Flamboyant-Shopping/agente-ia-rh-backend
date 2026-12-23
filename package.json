@@ -5,7 +5,7 @@
   "description": "API da página de demonstração do agente de IA de RH",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@types/node": "^20.19.43",
+    "@types/node": "^24.19.5",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "globals": "^17.13.0",

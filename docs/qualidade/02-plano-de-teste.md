@@ -58,7 +58,7 @@ O Grupo Flamboyant avalia um agente de IA para atender cerca de 510 colaboradore
 | Item | Configuração |
 | --- | --- |
 | Sistema operacional | Windows 11 |
-| Runtime | Node.js 20 ou superior |
+| Runtime | Node.js 24 ou superior |
 | Back-end | `agente-ia-rh-backend`, `npm run dev`, porta 3333 (`127.0.0.1`) |
 | Front-end | `agente-ia-rh-frontend`, `npm run dev`, porta 5173 |
 | Navegadores | Google Chrome e Microsoft Edge, versões estáveis atuais, janela a partir de 1280 px |
@@ -287,6 +287,7 @@ Gerais
 - **CT-144** Na subida, um campo inválido em `base.json` ou `employees.json` derruba a API com uma linha por problema, com o id e a posição no array (ex.: "item va-valor [12].revisadoEm: use AAAA-MM-DD"; sem id válido, só a posição). Item cujo tema não existe em `topics.json`, ou cujo tema não tem `termos`, também derruba a subida, com o id do item e o nome do tema; todos os itens com problema aparecem na mesma mensagem.
 - **CT-145** O gasto do dia com o Claude e as tentativas e bloqueios por perfil sobrevivem ao reinício (arquivo de `ESTADO_ARQUIVO`, padrão `./dados-runtime/estado.json`, fora do git): uma nova instância lendo o mesmo arquivo mantém o perfil bloqueado até o horário salvo, as tentativas erradas e o gasto. O dia do gasto segue o fuso America/Sao_Paulo (zera à meia-noite de Brasília, 03:00 UTC). Na carga, bloqueios vencidos e gastos de dias anteriores são descartados. O limite por minuto fica só em memória.
 - **CT-146** O arquivo de estado é gravado de forma atômica (`.tmp` e rename), uma gravação por vez e com o estado mais recente. Arquivo ausente sobe vazio sem aviso; JSON inválido ou fora do formato sobe vazio, com aviso no log e cópia em `.corrompido` (só a mais recente); falha ao gravar só gera aviso, e a memória continua valendo.
+- **CT-148** O log usa o formato legível (`pino-pretty`) só fora de produção e com o pacote instalado. Em produção ou sem o pacote, a API sobe com o log em JSON.
 
 ### 5.16 Apoio à demonstração (simulador)
 

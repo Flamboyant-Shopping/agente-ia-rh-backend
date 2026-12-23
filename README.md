@@ -15,7 +15,7 @@ API da página de demonstração de um agente de IA de RH que atende colaborador
 
 ## Pré-requisitos
 
-- Node.js 20 ou superior
+- Node.js 24 ou superior (versão no `.nvmrc`)
 - PowerShell ou outro terminal
 
 ## Instalação
@@ -34,7 +34,7 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `PORT` | `3333` | Porta HTTP da API |
 | `HOST` | `127.0.0.1` | Endereço de escuta (use `0.0.0.0` para expor na rede) |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origens do front-end aceitas no CORS, separadas por vírgula |
-| `NODE_ENV` | `development` | Em `production`, os logs saem em JSON em vez do formato legível |
+| `NODE_ENV` | `development` | Em `production`, os logs saem em JSON. Nos demais valores, saem no formato legível se o `pino-pretty` estiver instalado; sem ele, também em JSON |
 | `ANTHROPIC_API_KEY` | vazia | Chave da Anthropic. Com ela, a camada 7 usa o Claude; vazia, usa o roteirizado |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Modelo do Claude |
 | `LLM_MAX_TOKENS` | `800` | Máximo de tokens na resposta do Claude (teto; o custo segue os tokens gerados). Com 400, respostas longas eram cortadas no meio da saída estruturada |
@@ -240,7 +240,7 @@ Em todos os modos, uma mensagem de continuação explícita ("e quanto…", "iss
 
 **Por que o padrão é `hibrido`:** na rodada final (`docs/avaliacao/busca-hibrida.md` e `docs/avaliacao/ponta-a-ponta.md`), o híbrido atendeu os três critérios: nenhuma resposta pronta com o item errado, item certo entregue ao Claude em 97,3% das perguntas com resposta e, de ponta a ponta com o Claude real, as 15 perguntas sem resposta terminando na camada 8. **A busca está congelada até o piloto:** melhorias vêm de conteúdo (variações no `base.json`), não de algoritmo.
 
-Instalação: o `.npmrc` usa `legacy-peer-deps` por causa do `@langchain/community`, que declarava dependências opcionais em conflito com o projeto (`zod` 3, `dotenv` 16 e `@huggingface/transformers` 3). O pacote foi descontinuado, e o código não o usa mais: o adaptador de embeddings virou a classe `TransformersEmbeddings`, com o mesmo comportamento. Antes de tirar a opção do `.npmrc`, teste o `npm install` sem ela.
+Instalação: o projeto não usa mais a opção `legacy-peer-deps`. Ela existia por causa do `@langchain/community`, que declarava dependências opcionais em conflito com o projeto (`zod` 3, `dotenv` 16 e `@huggingface/transformers` 3). O pacote foi descontinuado e removido: o adaptador de embeddings virou a classe `TransformersEmbeddings`, com o mesmo comportamento.
 
 ## Como trocar o conteúdo
 

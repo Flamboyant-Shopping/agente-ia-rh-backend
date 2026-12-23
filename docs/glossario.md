@@ -92,6 +92,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | carregar / salvar | `load` / `save` | métodos de `StateStorage` (`load` também em `RuntimeState`); antes `carregar`, `salvar` |
 | aguardar gravações / desligar | `waitForWrites` / `shutdown` | métodos de `RuntimeState`; antes `aguardarGravacoes`, `desligar` |
 | registros (alertas e lacunas) | `records` | |
+| opções do log / pacote instalado | `buildLoggerOptions` / `isPackageInstalled` | em `src/logger-options.ts` |
 
 ## Colaborador e dados de RH
 
