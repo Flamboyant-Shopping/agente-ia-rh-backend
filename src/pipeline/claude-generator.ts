@@ -15,6 +15,8 @@ import {
   type GeneratedAnswer,
 } from './generator.js';
 import type { DailyBudget } from './budget.js';
+import type { LlmCallKind } from '../database/records.js';
+import { LlmMonitor } from './llm-monitor.js';
 import { PROMPT_REESCRITA, PROMPT_RESUMO, PROMPT_SISTEMA } from './system-prompt.js';
 import type { Turn } from './sessions.js';
 import { maskPersonalData } from '../security/mask.js';
@@ -64,7 +66,12 @@ export interface ClaudeGeneratorOptions {
   prices: LlmPrices;
   budget: DailyBudget;
   logger?: GeneratorLogger;
+  /** Log das falhas do Claude e da volta dele; o do processo aparece no /api/health */
+  monitor?: LlmMonitor;
 }
+
+/** Nomes das chamadas nos avisos */
+const CALL_NAMES: Record<LlmCallKind, string> = { answer: 'resposta', rewrite: 'reescrita', summary: 'resumo' };
 
 const MAX_TURNS = 4;
 const WINDOW_MS = 60 * 1000;
@@ -155,15 +162,6 @@ export function buildUserMessage(
   ].join('\n\n');
 }
 
-function describeError(error: unknown): string {
-  // Só o tipo e o status: a mensagem não é registrada, para nunca arriscar expor a chave
-  if (error instanceof Error) {
-    const status = (error as { status?: unknown }).status;
-    return status ? `${error.name} (status ${String(status)})` : error.name;
-  }
-  return 'erro desconhecido';
-}
-
 function textOf(message: BaseMessage): string {
   return typeof message.content === 'string'
     ? message.content
@@ -180,6 +178,7 @@ export class ClaudeGenerator implements AnswerGenerator {
   private readonly scripted: AnswerGenerator = new ScriptedGenerator();
   private readonly recentCalls: number[] = [];
   private readonly logger: GeneratorLogger;
+  private readonly monitor: LlmMonitor;
   private readonly answerModel: ChatModel;
   private readonly rewriteModel: ChatModel;
   private readonly summaryModel: ChatModel;
@@ -187,6 +186,7 @@ export class ClaudeGenerator implements AnswerGenerator {
   constructor(private readonly options: ClaudeGeneratorOptions) {
     this.model = options.model;
     this.logger = options.logger ?? { warn: (message) => console.warn(message) };
+    this.monitor = options.monitor ?? new LlmMonitor();
     this.answerModel = options.createModel({ maxTokens: options.maxTokens });
     this.rewriteModel = options.createModel({ maxTokens: REWRITE_MAX_TOKENS });
     this.summaryModel = options.createModel({ maxTokens: SUMMARY_MAX_TOKENS });
@@ -194,10 +194,10 @@ export class ClaudeGenerator implements AnswerGenerator {
 
   private async useScripted(
     mode: LlmMode,
-    reason: string,
+    reason: string | undefined,
     ...args: Parameters<AnswerGenerator['generate']>
   ): Promise<GeneratedAnswer> {
-    this.logger.warn(`[camada 7] ${reason}; usando o gerador roteirizado`);
+    if (reason) this.logger.warn(`[camada 7] ${reason}; usando o gerador roteirizado`);
     const answer = await this.scripted.generate(...args);
     return { ...answer, llm: { modo: mode } };
   }
@@ -212,11 +212,14 @@ export class ClaudeGenerator implements AnswerGenerator {
     return true;
   }
 
-  /** Orçamento, limite por minuto e timeout valem para toda chamada ao Claude */
+  /**
+   * Orçamento, limite por minuto e timeout valem para toda chamada ao Claude.
+   * reason: por que o Claude não foi chamado. Sem ela, a chamada falhou, e o monitor já cuidou do log
+   */
   private async call<T>(
-    description: string,
+    kind: LlmCallKind,
     run: (signal: AbortSignal) => Promise<T>,
-  ): Promise<{ ok: true; value: T } | { ok: false; mode: LlmMode; reason: string }> {
+  ): Promise<{ ok: true; value: T } | { ok: false; mode: LlmMode; reason?: string }> {
     if (this.options.budget.isSuspended()) {
       return {
         ok: false,
@@ -233,12 +236,12 @@ export class ClaudeGenerator implements AnswerGenerator {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.options.timeoutMs);
     try {
-      return { ok: true, value: await run(controller.signal) };
+      const value = await run(controller.signal);
+      this.monitor.recordSuccess();
+      return { ok: true, value };
     } catch (error) {
-      const reason = controller.signal.aborted
-        ? `Claude não respondeu em ${this.options.timeoutMs} ms (${description})`
-        : `Falha na chamada ao Claude (${description}): ${describeError(error)}`;
-      return { ok: false, mode: 'fallback', reason };
+      this.monitor.recordFailure(kind, this.model, error, controller.signal.aborted);
+      return { ok: false, mode: 'fallback' };
     } finally {
       clearTimeout(timer);
     }
@@ -252,16 +255,16 @@ export class ClaudeGenerator implements AnswerGenerator {
 
   /** Chamada curta de texto (reescrita ou resumo); null quando não dá para chamar o Claude */
   private async auxiliaryCall(
-    description: string,
+    kind: LlmCallKind,
     model: ChatModel,
     system: string,
     content: string,
   ): Promise<AuxiliaryResponse | null> {
-    const result = await this.call(description, (signal) =>
+    const result = await this.call(kind, (signal) =>
       model.invoke([new SystemMessage(system), new HumanMessage(content)], { signal }),
     );
     if (!result.ok) {
-      this.logger.warn(`[camada 7] ${result.reason}; sem ${description}`);
+      if (result.reason) this.logger.warn(`[camada 7] ${result.reason}; sem ${CALL_NAMES[kind]}`);
       return null;
     }
     const costUsd = this.cost(usageOf(result.value));
@@ -275,7 +278,7 @@ export class ClaudeGenerator implements AnswerGenerator {
       `<conversa>\n${formatConversation(history.slice(-MAX_TURNS)) || '(início da conversa)'}\n</conversa>`,
       `<mensagem>\n${maskPersonalData(message)}\n</mensagem>`,
     ].join('\n\n');
-    return this.auxiliaryCall('reescrita', this.rewriteModel, PROMPT_REESCRITA, content);
+    return this.auxiliaryCall('rewrite', this.rewriteModel, PROMPT_REESCRITA, content);
   }
 
   /** Resume as trocas que saíram da janela da memória, junto com o resumo anterior */
@@ -284,7 +287,7 @@ export class ClaudeGenerator implements AnswerGenerator {
       ...(previousSummary ? [`<resumo_anterior>\n${previousSummary}\n</resumo_anterior>`] : []),
       `<trocas>\n${formatConversation(turns)}\n</trocas>`,
     ].join('\n\n');
-    return this.auxiliaryCall('resumo', this.summaryModel, PROMPT_RESUMO, content);
+    return this.auxiliaryCall('summary', this.summaryModel, PROMPT_RESUMO, content);
   }
 
   async generate(
@@ -304,7 +307,7 @@ export class ClaudeGenerator implements AnswerGenerator {
       new HumanMessage(buildUserMessage(question, employee, items, history, options)),
     ];
 
-    const result = await this.call('resposta', (signal) => structured.invoke(promptMessages, { signal }));
+    const result = await this.call('answer', (signal) => structured.invoke(promptMessages, { signal }));
     if (!result.ok) return this.useScripted(result.mode, result.reason, ...args);
 
     const { raw, parsed } = result.value;

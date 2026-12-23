@@ -11,7 +11,7 @@ import { env } from './env.js';
 import { registerErrorHandlers } from './errors.js';
 import { findLegacyEnvVars } from './legacy-env.js';
 import { buildLoggerOptions } from './logger-options.js';
-import { dailyBudget, type AnswerGenerator } from './pipeline/generator.js';
+import { dailyBudget, llmMonitor, type AnswerGenerator } from './pipeline/generator.js';
 import { setRetriever, setGenerator } from './pipeline/pipeline.js';
 import { createRetrieverWithFallback, type Retriever } from './rag/retriever.js';
 import { healthRoutes } from './routes/health.js';
@@ -56,6 +56,11 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     app.log.warn({ legacyName, newName }, 'legacy environment variable in use: rename it');
   }
 
+  // Falhas do Claude e a volta dele vão para o log da API
+  llmMonitor.setLogger({
+    error: (fields, message) => app.log.error(fields, message),
+    info: (fields, message) => app.log.info(fields, message),
+  });
   setGenerator(opcoes.gerador);
   // No híbrido, sem o modelo de embeddings a API sobe só com a busca por palavras, com erro no log
   setRetriever(

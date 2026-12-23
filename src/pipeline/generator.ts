@@ -7,6 +7,7 @@ import { isConversationFlow, CONVERSATION_FLOW_TOPIC } from './conversation.js';
 import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
 import { DailyBudget } from './budget.js';
+import { LlmMonitor } from './llm-monitor.js';
 import type { Turn } from './sessions.js';
 
 export type LlmMode = 'claude' | 'roteirizado' | 'fallback' | 'orcamento-esgotado';
@@ -132,6 +133,9 @@ export class ScriptedGenerator implements AnswerGenerator {
 /** Gasto do dia com o Claude, compartilhado pelo processo */
 export const dailyBudget = new DailyBudget(env.LLM_ORCAMENTO_DIARIO_USD);
 
+/** Falhas das chamadas ao Claude, compartilhadas pelo processo (log e /api/health) */
+export const llmMonitor = new LlmMonitor();
+
 /** Claude quando houver ANTHROPIC_API_KEY; senão, o roteirizado */
 export function createGenerator(): AnswerGenerator {
   if (!env.ANTHROPIC_API_KEY) return new ScriptedGenerator();
@@ -158,5 +162,6 @@ export function createGenerator(): AnswerGenerator {
       cacheWrite: env.LLM_PRECO_CACHE_ESCRITA_USD_MTOK,
     },
     budget: dailyBudget,
+    monitor: llmMonitor,
   });
 }

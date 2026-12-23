@@ -77,7 +77,17 @@ async function handOff(employeeId: string): Promise<string> {
   return sessaoId;
 }
 
-const HEALTH_KEYS = ['status', 'servico', 'versao', 'llm', 'modelo', 'gastoHojeUsd', 'orcamentoDiarioUsd', 'horario'];
+const HEALTH_KEYS = [
+  'status',
+  'servico',
+  'versao',
+  'llm',
+  'modelo',
+  'gastoHojeUsd',
+  'orcamentoDiarioUsd',
+  'lastLlmCallFailed',
+  'horario',
+];
 
 const REGISTERED_EMPLOYEE_KEYS = [
   'id',

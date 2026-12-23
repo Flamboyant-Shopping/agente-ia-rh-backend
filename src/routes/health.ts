@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { env } from '../env.js';
-import { dailyBudget } from '../pipeline/generator.js';
+import { dailyBudget, llmMonitor } from '../pipeline/generator.js';
 
 // Rota de verificação de saúde da API
 export const healthRoutes: FastifyPluginAsync = async (app) => {
@@ -14,6 +14,8 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     modelo: env.ANTHROPIC_API_KEY ? env.ANTHROPIC_MODEL : null,
     gastoHojeUsd: dailyBudget.spentTodayUsd(),
     orcamentoDiarioUsd: dailyBudget.limitUsd,
+    // status continua "ok": a API atende com o roteirizado, e o Docker não deve reiniciá-la por isso
+    lastLlmCallFailed: llmMonitor.lastCallFailed,
     horario: new Date().toISOString(),
   }));
 };
