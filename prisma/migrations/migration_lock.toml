@@ -1,0 +1,2 @@
+# Usado pelo Prisma para conferir o tipo do banco. Não editar.
+provider = "postgresql"

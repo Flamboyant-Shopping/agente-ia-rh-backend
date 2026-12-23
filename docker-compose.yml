@@ -1,4 +1,4 @@
-# Sistema completo no servidor: API e front. Guia de publicação em docs/publicacao.md.
+# Sistema completo no servidor: banco, migrations, API e front. Guia de publicação em docs/publicacao.md.
 # As pastas agente-ia-rh-backend e agente-ia-rh-frontend precisam ficar lado a lado.
 name: agente-rh
 
@@ -9,10 +9,71 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+# Sem DB_PASSWORD no .env, todo comando do compose para com esta mensagem
+x-database-url: &database-url "postgresql://agente_rh:${DB_PASSWORD:?defina a senha do banco no .env, ver docs/publicacao.md}@agente-rh-db:5432/agente_rh"
+
 services:
+  agente-rh-db:
+    image: pgvector/pgvector:pg15
+    environment:
+      POSTGRES_USER: agente_rh
+      POSTGRES_DB: agente_rh
+      # Vale só na criação do volume: trocar depois exige mudar a senha também dentro do banco
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina a senha do banco no .env, ver docs/publicacao.md}
+    # Ajustado para o limite de 256 MB
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=20
+    # Só no próprio servidor: de fora, o acesso é por túnel SSH. Nunca tire o 127.0.0.1
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - db-network
+    mem_limit: 256m
+    # Pela rede, e não pelo socket: na primeira subida, o banco temporário de criação responde só no socket
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "agente_rh", "-d", "agente_rh"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Aplica as migrations pendentes e termina. O CLI do Prisma existe só nesta imagem
+  agente-rh-migrate:
+    build:
+      context: .
+      target: migrations
+    image: agente-rh-migrate:latest
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      agente-rh-db:
+        condition: service_healthy
+    networks:
+      - db-network
+    mem_limit: 512m
+    restart: "no"
+    logging: *default-logging
+
   # O nome do serviço é o endereço usado pelo nginx do front (http://agente-rh-api:3333)
   agente-rh-api:
-    build: .
+    build:
+      context: .
+      target: api
     image: agente-rh-api:latest
     env_file: .env
     # Valem sobre o .env: o .env.example traz HOST=127.0.0.1, que deixaria a API fora do alcance do front
@@ -21,6 +82,10 @@ services:
       HOST: 0.0.0.0
       PORT: "3333"
       TZ: America/Sao_Paulo
+      DATABASE_URL: *database-url
+    depends_on:
+      agente-rh-migrate:
+        condition: service_completed_successfully
     volumes:
       # Gasto do dia e bloqueios. O volume novo herda da imagem o dono da pasta (uid 1000)
       - runtime-data:/app/dados-runtime
@@ -33,6 +98,7 @@ services:
           create_host_path: false
     networks:
       - app-network
+      - db-network
     mem_limit: 1536m
     # Total de memória e swap somados
     memswap_limit: 2560m
@@ -42,7 +108,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-  # Único serviço com porta publicada. Sobe mesmo sem a API, que o nginx procura a cada requisição
+  # Único serviço aberto na rede. Sobe mesmo sem a API, que o nginx procura a cada requisição
   agente-rh:
     build: ../agente-ia-rh-frontend
     image: agente-rh:latest
@@ -54,8 +120,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+# O front fica fora da rede do banco
 networks:
   app-network:
+  db-network:
 
 volumes:
   runtime-data:
+  db-data:

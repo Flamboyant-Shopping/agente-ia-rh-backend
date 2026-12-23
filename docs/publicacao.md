@@ -12,41 +12,55 @@ Endereço: `http://10.0.0.93:5080`. Rode os comandos no servidor, dentro de `/op
     config.json  tokenizer.json  tokenizer_config.json  onnx/model.onnx
 ```
 
-O modelo (cerca de 470 MB) vem da pasta `.cache` de uma máquina que já rodou a API. Libere a leitura com `chmod -R a+rX /opt/agente-ia-rh/cache`. A porta 5080 precisa estar livre: `ss -ltn | grep 5080` não deve mostrar nada.
+O modelo (cerca de 470 MB) vem da pasta `.cache` de uma máquina que já rodou a API. Libere a leitura com `chmod -R a+rX /opt/agente-ia-rh/cache`. As portas 5080 e 5433 precisam estar livres: `ss -ltn | grep -E '5080|5433'` não deve mostrar nada.
+
+O build baixa arquivos do Docker Hub, do npm, do Debian e do Prisma. Confira os dois últimos antes da primeira vez; qualquer resposta HTTP serve, erro de conexão ou de certificado não:
+
+```bash
+curl -I http://deb.debian.org
+curl -I https://binaries.prisma.sh
+```
 
 ## 2. Criar o .env
 
 ```bash
 cp .env.example .env
 chmod 600 .env
+echo "DB_PASSWORD=$(openssl rand -hex 32)" >> .env    # rode uma vez só
 nano .env
 ```
 
 | Variável | Valor |
 | --- | --- |
+| `DB_PASSWORD` | Obrigatória. Senha do banco, criada pelo comando acima. Só letras e números |
 | `CORS_ORIGIN` | `http://10.0.0.93:5080` |
 | `ANTHROPIC_API_KEY` | Chave da Anthropic. Vazia, o sistema usa respostas roteirizadas |
 | `LLM_ORCAMENTO_DIARIO_USD` | Gasto máximo por dia com a IA |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
-Mantenha o restante. O compose já define `HOST`, `PORT` e `NODE_ENV`. Nunca envie o `.env` para o git.
+Se o `.env` já existe, só acrescente a `DB_PASSWORD`. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
+
+A senha vale na criação do banco. Para trocar depois, mude primeiro no banco (`docker compose exec agente-rh-db psql -U agente_rh`, comando `\password`), depois no `.env`, e rode `docker compose up -d`.
 
 ## 3. Subir, conferir e parar
 
 ```bash
 docker compose build
 docker compose up -d
-docker compose ps                         # os dois serviços devem ficar "healthy"
+docker compose ps -a                      # banco, API e front "healthy"; agente-rh-migrate "Exited (0)"
 curl http://10.0.0.93:5080/api/health     # confere o front e a API juntos
+docker compose logs agente-rh-api | grep database | tail -n 1    # "connection ok"
 docker compose logs -f agente-rh-api      # log ao vivo (Ctrl+C sai)
-docker compose down                       # para; o estado salvo continua no volume
+docker compose down                       # para; os dados continuam nos volumes
 ```
 
-Não use `docker compose down -v`: ele apaga o gasto do dia e os bloqueios. Depois de mudar o `.env`, rode `docker compose up -d`.
+Para parar o sistema, use só `docker compose down`, sem nenhuma opção a mais: assim o banco, o gasto do dia e os bloqueios são mantidos. Depois de mudar o `.env`, rode `docker compose up -d`.
+
+O `agente-rh-migrate` atualiza o banco e termina. Se ele falhar, a API não sobe: veja `docker compose logs agente-rh-migrate`.
 
 ## 4. Atualizar e voltar
 
-Antes de atualizar, guarde a versão em uso:
+Antes de atualizar, faça um backup do banco (seção 6) e guarde a versão em uso:
 
 ```bash
 docker tag agente-rh-api:latest agente-rh-api:anterior
@@ -63,7 +77,7 @@ docker tag agente-rh:anterior agente-rh:latest
 docker compose up -d --no-build
 ```
 
-Depois, volte também o código das duas pastas, para o próximo build não trazer a versão com problema.
+Isso não desfaz mudanças no banco. Depois, volte também o código das duas pastas, para o próximo build não trazer a versão com problema.
 
 ## 5. Confirmar o modelo de busca
 
@@ -76,3 +90,31 @@ docker compose logs agente-rh-api | grep embeddings | tail -n 1
 - **Carregou:** `Índice de embeddings (Xenova/multilingual-e5-small): ... documentos`.
 - **Não carregou:** `running with keyword search only`. O sistema funciona só com a busca por palavras. Confira os quatro arquivos e a permissão de leitura e rode `docker compose restart agente-rh-api`.
 - **Nada apareceu:** aguarde um minuto. Se a API estiver reiniciando sem parar, veja o log completo; pode ser falta de memória.
+
+## 6. Backup e restauração do banco
+
+```bash
+mkdir -p /opt/agente-ia-rh/backup && chmod 700 /opt/agente-ia-rh/backup
+ARQUIVO=/opt/agente-ia-rh/backup/agente_rh_$(date +%F_%H%M).dump
+docker compose exec -T agente-rh-db pg_dump -U agente_rh -d agente_rh -Fc > "$ARQUIVO"
+ls -lh "$ARQUIVO"    # não pode ter tamanho zero
+```
+
+Guarde uma cópia fora do servidor. A restauração **substitui** os dados atuais pelos do arquivo; se falhar, nada muda:
+
+```bash
+docker compose stop agente-rh-api
+docker compose exec -T agente-rh-db pg_restore -U agente_rh -d agente_rh \
+  --clean --if-exists --single-transaction < /opt/agente-ia-rh/backup/NOME_DO_ARQUIVO.dump
+docker compose up -d
+```
+
+## 7. Acessar o banco pela sua máquina
+
+O banco não fica aberto na rede. No PowerShell da sua máquina, abra o túnel e deixe a janela aberta:
+
+```powershell
+ssh -N -L 5433:127.0.0.1:5433 SEU_USUARIO@10.0.0.93
+```
+
+No programa de banco (DBeaver, por exemplo), use servidor `localhost`, porta `5433`, banco e usuário `agente_rh` e a `DB_PASSWORD` do servidor. Ctrl+C fecha o túnel.

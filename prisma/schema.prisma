@@ -1,0 +1,17 @@
+// Banco próprio do agente (PostgreSQL 15 com pgvector). Tabelas e colunas em inglês, conforme docs/glossario.md.
+// Ainda sem modelos: nenhuma funcionalidade usa o banco.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  // Cliente em JavaScript, sem o binário nativo do Prisma: a conexão usa o @prisma/adapter-pg
+  engineType          = "client"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

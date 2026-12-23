@@ -8,7 +8,7 @@ API da página de demonstração de um agente de IA de RH que atende colaborador
 
 - roda na sua máquina com Node.js (Fastify + TypeScript);
 - usa só **dados fictícios** (perfis, telefones, datas de nascimento e CPFs inventados, marcados com `"ficticio": true`);
-- não tem banco de dados: a base de conhecimento fica em arquivos JSON no repositório, e sessões, alertas e lacunas ficam em memória;
+- não depende de banco de dados: a base de conhecimento fica em arquivos JSON no repositório, e sessões, alertas e lacunas ficam em memória. O PostgreSQL do servidor está preparado, mas nenhuma funcionalidade o usa ainda (veja "Banco de dados");
 - funciona sem IA (respostas roteirizadas) e, opcionalmente, com o Claude na camada 7.
 
 **Não é** um sistema de produção: não se conecta ao WhatsApp, não consulta o cadastro real de colaboradores, não guarda histórico e não tem autenticação.
@@ -55,6 +55,7 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `LIMIAR_GERADA_EMB` | `0.89` | Como `LIMIAR_GERADA`, na escala dos embeddings |
 | `MARGEM_TRECHOS` | `0.05` | Camada 7: além dos 3 primeiros relevantes, vão ao Claude os seguintes com score a até esta distância do 1º |
 | `MAX_TRECHOS` | `5` | Máximo de trechos enviados ao Claude na camada 7 (mínimo 3) |
+| `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_PASSWORD` |
 
 Os preços servem só para calcular o custo exibido; atualize-os se trocar de modelo.
 
@@ -66,7 +67,8 @@ npm run build        # compila para dist/
 npm start            # executa a versão compilada
 npm test             # testes (nunca chamam o Claude)
 npm run lint         # ESLint
-npm run typecheck    # checagem de tipos
+npm run typecheck    # checagem de tipos (gera antes o cliente do Prisma)
+npm run db:generate  # gera o cliente do Prisma em src/generated (fora do git)
 npm run teste:claude # teste manual com o Claude de verdade (gasta centavos)
 ```
 
@@ -94,6 +96,17 @@ docker run -d --init --name agente-rh --stop-timeout 60 --memory=1g --memory-swa
 ```
 
 As variáveis são as mesmas do `.env`, passadas com `-e` ou `--env-file`. Não passe `HOST=127.0.0.1` ao contêiner: a API ficaria inacessível de fora dele. O `--stop-timeout` dá tempo de terminar uma resposta do Claude em andamento antes de salvar o estado e sair.
+
+O `docker-compose.yml` sobe o sistema inteiro no servidor (banco, migrations, API e front). O passo a passo, com o `.env` do servidor, o backup e a restauração do banco e o acesso por túnel SSH, está em [docs/publicacao.md](docs/publicacao.md).
+
+## Banco de dados
+
+PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Por enquanto, a API só testa a conexão ao subir, registra o resultado no log (sem a senha) e fecha a conexão ao encerrar. Sem `DATABASE_URL`, ou com o banco fora do ar, ela funciona com o arquivo de estado.
+
+- **`src/database/`:** único lugar que acessa o banco. Os testes (`test/database.test.ts`) usam um cliente falso.
+- **`prisma/schema.prisma`:** modelos. O cliente gerado é todo em JavaScript (`engineType = "client"`, com o `@prisma/adapter-pg`), por isso a imagem da API não tem o CLI, o motor nativo nem o openssl.
+- **`prisma/migrations/`:** migrations em SQL. No servidor, o serviço `agente-rh-migrate` aplica as pendentes antes de a API subir. Nunca edite uma migration já aplicada: crie outra.
+- **`overrides` do `package.json`:** `deepmerge-ts` 8.0.3 e `effect` 3.22.6 corrigem falhas altas das versões que o Prisma 6.19.3 fixa. Reveja ao atualizar o Prisma.
 
 ## Testes
 

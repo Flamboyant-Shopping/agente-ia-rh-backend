@@ -1,5 +1,7 @@
 node_modules
 dist
+# Cliente do Prisma, criado por npm run db:generate
+src/generated
 .env
 *.log
 coverage
