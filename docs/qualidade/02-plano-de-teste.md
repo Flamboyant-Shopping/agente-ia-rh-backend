@@ -289,7 +289,10 @@ Gerais
 - **CT-146** O arquivo de estado é gravado de forma atômica (`.tmp` e rename), uma gravação por vez e com o estado mais recente. Arquivo ausente sobe vazio sem aviso; JSON inválido ou fora do formato sobe vazio, com aviso no log e cópia em `.corrompido` (só a mais recente); falha ao gravar só gera aviso, e a memória continua valendo.
 - **CT-148** O log usa o formato legível (`pino-pretty`) só fora de produção e com o pacote instalado. Em produção ou sem o pacote, a API sobe com o log em JSON.
 - **CT-149** Com `RETRIEVER=hibrido`, se o modelo de embeddings não carregar, a API sobe só com a busca por palavras (TF-IDF) e registra um erro no log com o modelo e o motivo. Com o modelo disponível, a busca não muda. Com `RETRIEVER=embeddings`, a API não sobe, e as avaliações falham em vez de medir outra busca.
-- **CT-150** O banco é opcional: sem `DATABASE_URL`, a API funciona só com o arquivo de estado. Com ela, a API testa a conexão ao subir e registra o resultado no log, sem a senha; com o banco fora do ar, continua respondendo. Ao encerrar, fecha a conexão depois da última gravação do estado.
+- **CT-150** O banco é opcional: sem `DATABASE_URL`, a API funciona só com o arquivo de estado. Com ela, a API conecta em segundo plano e registra o resultado no log, sem a senha; com o banco fora do ar, continua respondendo. Ao encerrar, fecha a conexão depois da última gravação do estado.
+- **CT-151** Com o banco fora do ar na subida, ou se ele cair depois, a API tenta de novo sozinha, com espera de 1 segundo que dobra até 1 minuto. O log registra a queda e a volta uma vez cada, e `isDatabaseAvailable` acompanha a situação. No encerramento, as tentativas param.
+- **CT-152** A API usa o usuário `agente_rh_app`, que lê, inclui, altera e exclui dados, mas não cria tabelas, extensões nem usuários. O script que o cria pode rodar várias vezes, vale para tabelas futuras e não expõe a senha.
+- **CT-153** As chamadas de `/api/health` só geram linha no log quando há erro.
 
 ### 5.16 Apoio à demonstração (simulador)
 

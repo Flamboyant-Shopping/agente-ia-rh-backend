@@ -94,7 +94,8 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | registros (alertas e lacunas) | `records` | |
 | opções do log / pacote instalado | `buildLoggerOptions` / `isPackageInstalled` | em `src/logger-options.ts` |
 | banco de dados / cliente do banco | `database` / `DatabaseClient` | em `src/database/`; criação em `createPrismaClient`, tipo `DatabaseClientFactory` |
-| conectar / desconectar o banco | `connectDatabase` / `disconnectDatabase` | registro em `DatabaseLogger` |
+| conexão com o banco / banco disponível | `DatabaseConnection` / `isDatabaseAvailable` | métodos `start`, `stop` e `isAvailable`; definida em `setDatabase`; registro em `DatabaseLogger` |
+| usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH
 

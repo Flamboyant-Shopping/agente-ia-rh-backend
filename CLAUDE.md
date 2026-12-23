@@ -63,10 +63,8 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 ## Banco de dados e Docker
 
 - Nunca usar, sugerir nem documentar `docker compose down -v` ou `docker volume rm` neste projeto: esses comandos apagam o banco de dados. Para parar o sistema, usar só `docker compose down`.
-- Pendências obrigatórias antes de guardar dados no banco:
-  1. Reconexão: se o banco estiver fora do ar quando a API subir, ela deve tentar conectar de novo sozinha, sem precisar ser reiniciada.
-  2. Usuário com menos permissões: a API deve usar um usuário próprio, sem ser administrador. O usuário `agente_rh` fica só para as migrations.
-- Quando uma pendência for resolvida, removê-la desta lista.
+- A API usa o usuário `agente_rh_app`, que só lê e grava dados. O `agente_rh` é administrador e fica só para as migrations: nunca usar na API. As permissões ficam em `prisma/app-user.mjs`, que roda depois das migrations e já vale para tabelas novas do schema `public`.
+- A conexão (`src/database/database.ts`) volta sozinha depois de uma queda. Antes de usar o banco, consultar `isDatabaseAvailable()` e ainda assim tratar a falha: a queda pode levar até 30 segundos para ser percebida.
 
 ## Testes e qualidade
 

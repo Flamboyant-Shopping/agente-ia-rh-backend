@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { connectDatabase, disconnectDatabase, type DatabaseClientFactory } from './database/database.js';
+import { DatabaseConnection, setDatabase, type DatabaseClientFactory } from './database/database.js';
 import type { StateStorage } from './storage/storage.js';
 import { FileStateStorage } from './storage/file-storage.js';
 import { RuntimeState } from './storage/runtime-state.js';
@@ -51,16 +51,20 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
       })),
   );
 
-  // Banco opcional: só testa a conexão. Os onClose rodam do último para o primeiro, então este (registrado antes do
-  // hook do estado) fecha o banco depois da última gravação
+  // Banco opcional: conecta em segundo plano e tenta de novo sozinho. Os onClose rodam do último para o primeiro,
+  // então este (registrado antes do hook do estado) fecha o banco depois da última gravação
   const databaseUrl = opcoes.database?.url ?? env.DATABASE_URL;
   const databaseLogger = {
     info: (message: string) => app.log.info(message),
     error: (message: string) => app.log.error(message),
   };
-  const database = await connectDatabase(databaseUrl, databaseLogger, opcoes.database?.createClient);
-  if (database && databaseUrl) {
-    app.addHook('onClose', () => disconnectDatabase(database, databaseUrl, databaseLogger));
+  const database = databaseUrl
+    ? new DatabaseConnection(databaseUrl, databaseLogger, opcoes.database?.createClient)
+    : undefined;
+  setDatabase(database);
+  if (database) {
+    database.start();
+    app.addHook('onClose', () => database.stop());
   }
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log

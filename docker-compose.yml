@@ -9,8 +9,11 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
-# Sem DB_PASSWORD no .env, todo comando do compose para com esta mensagem
-x-database-url: &database-url "postgresql://agente_rh:${DB_PASSWORD:?defina a senha do banco no .env, ver docs/publicacao.md}@agente-rh-db:5432/agente_rh"
+# Sem as duas senhas no .env, todo comando do compose para com estas mensagens.
+# Administrador do banco: só para as migrations
+x-admin-database-url: &admin-database-url "postgresql://agente_rh:${DB_PASSWORD:?defina a senha do banco no .env, ver docs/publicacao.md}@agente-rh-db:5432/agente_rh"
+# Usuário da API: lê e grava dados, sem criar nem apagar tabelas
+x-app-database-url: &app-database-url "postgresql://agente_rh_app:${DB_APP_PASSWORD:?defina a senha do usuário da API no .env, ver docs/publicacao.md}@agente-rh-db:5432/agente_rh"
 
 services:
   agente-rh-db:
@@ -52,14 +55,16 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-  # Aplica as migrations pendentes e termina. O CLI do Prisma existe só nesta imagem
+  # Aplica as migrations pendentes, cria ou atualiza o usuário da API (prisma/app-user.mjs) e termina.
+  # O CLI do Prisma existe só nesta imagem
   agente-rh-migrate:
     build:
       context: .
       target: migrations
     image: agente-rh-migrate:latest
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *admin-database-url
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?defina a senha do usuário da API no .env, ver docs/publicacao.md}
     depends_on:
       agente-rh-db:
         condition: service_healthy
@@ -82,7 +87,9 @@ services:
       HOST: 0.0.0.0
       PORT: "3333"
       TZ: America/Sao_Paulo
-      DATABASE_URL: *database-url
+      DATABASE_URL: *app-database-url
+      # O env_file traria a senha do administrador para dentro da API
+      DB_PASSWORD: ""
     depends_on:
       agente-rh-migrate:
         condition: service_completed_successfully

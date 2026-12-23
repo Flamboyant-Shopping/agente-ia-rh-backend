@@ -55,7 +55,7 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `LIMIAR_GERADA_EMB` | `0.89` | Como `LIMIAR_GERADA`, na escala dos embeddings |
 | `MARGEM_TRECHOS` | `0.05` | Camada 7: além dos 3 primeiros relevantes, vão ao Claude os seguintes com score a até esta distância do 1º |
 | `MAX_TRECHOS` | `5` | Máximo de trechos enviados ao Claude na camada 7 (mínimo 3) |
-| `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_PASSWORD` |
+| `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_APP_PASSWORD` |
 
 Os preços servem só para calcular o custo exibido; atualize-os se trocar de modelo.
 
@@ -74,7 +74,7 @@ npm run teste:claude # teste manual com o Claude de verdade (gasta centavos)
 
 Ao subir, a API registra um resumo com a porta, o modo da LLM, o modelo, o orçamento diário e a quantidade de itens e perfis. Ctrl+C encerra o servidor de forma limpa.
 
-Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log.
+Cada mensagem do chat gera uma linha de log com o perfil, a camada, o custo e a duração. O modo da LLM e os tokens só aparecem quando a camada 7 foi usada; nas outras camadas, `modoLlm` é `nao-usada`. O texto do colaborador aparece só até os 40 primeiros caracteres; dados de confirmação e a chave nunca vão para o log. As chamadas de `/api/health` só aparecem no log quando há erro.
 
 ## Docker
 
@@ -101,9 +101,11 @@ O `docker-compose.yml` sobe o sistema inteiro no servidor (banco, migrations, AP
 
 ## Banco de dados
 
-PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Por enquanto, a API só testa a conexão ao subir, registra o resultado no log (sem a senha) e fecha a conexão ao encerrar. Sem `DATABASE_URL`, ou com o banco fora do ar, ela funciona com o arquivo de estado.
+PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Por enquanto, a API só mantém a conexão, sem gravar nada. Sem `DATABASE_URL`, ou com o banco fora do ar, ela funciona com o arquivo de estado.
 
-- **`src/database/`:** único lugar que acessa o banco. Os testes (`test/database.test.ts`) usam um cliente falso.
+- **Reconexão:** a API conecta em segundo plano, sem atrasar a subida. Se falhar, tenta de novo depois de 1 segundo e dobra a espera até 1 minuto. Com o banco no ar, verifica a cada 30 segundos. O log registra só as mudanças, sem a senha: `connection ok`, `connection failed` e `connection restored`.
+- **Usuários:** `agente_rh` é administrador e fica só para as migrations. A API usa `agente_rh_app`, que lê, inclui, altera e exclui dados, mas não cria nem apaga tabelas, extensões ou usuários. O `prisma/app-user.mjs` cria esse usuário e as permissões, depois das migrations.
+- **`src/database/`:** único lugar que acessa o banco. `isDatabaseAvailable()` informa se ele está disponível. Os testes (`test/database.test.ts`) usam um cliente falso.
 - **`prisma/schema.prisma`:** modelos. O cliente gerado é todo em JavaScript (`engineType = "client"`, com o `@prisma/adapter-pg`), por isso a imagem da API não tem o CLI, o motor nativo nem o openssl.
 - **`prisma/migrations/`:** migrations em SQL. No servidor, o serviço `agente-rh-migrate` aplica as pendentes antes de a API subir. Nunca edite uma migration já aplicada: crie outra.
 - **`overrides` do `package.json`:** `deepmerge-ts` 8.0.3 e `effect` 3.22.6 corrigem falhas altas das versões que o Prisma 6.19.3 fixa. Reveja ao atualizar o Prisma.

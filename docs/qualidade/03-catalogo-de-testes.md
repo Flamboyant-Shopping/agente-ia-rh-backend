@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-150) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-153) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -267,7 +267,16 @@ Convenções:
 
 | ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TC-119 | Banco opcional, sem senha no log | Sem banco, com o banco no ar e fora do ar, com cliente falso | CT-150 | Alta | 1. `DATABASE_URL` ausente ou vazia. Esperado: nenhum cliente criado e nada no log.<br>2. Banco no ar. Esperado: uma consulta de teste e "connection ok" no log.<br>3. Banco fora do ar, com a URL e a senha na mensagem de erro. Esperado: erro no log sem a senha; a API responde.<br>4. Falha ao criar o cliente. Esperado: erro no log; a API segue sem banco.<br>5. Encerrar a API. Esperado: conexão fechada depois da última gravação do estado; falha ao fechar só vai para o log. | Automatizado | `database.test.ts` |
+| TC-119 | Banco opcional, sem senha no log | Sem banco, com o banco no ar e fora do ar, com cliente falso | CT-150 | Alta | 1. `DATABASE_URL` ausente ou vazia. Esperado: nenhum cliente criado e nada no log.<br>2. Banco no ar. Esperado: uma consulta de teste e "connection ok" no log.<br>3. Banco fora do ar, com a URL e a senha na mensagem de erro. Esperado: erro no log sem a senha; a API responde.<br>4. Falha ao criar o cliente. Esperado: erro no log; a API segue sem banco e tenta de novo.<br>5. Encerrar a API. Esperado: conexão fechada depois da última gravação do estado; falha ao fechar só vai para o log. | Automatizado | `database.test.ts` |
+| TC-120 | Reconexão com o banco | Queda na subida e com a API no ar, com cliente falso e relógio falso | CT-151 | Alta | 1. Banco fora do ar na subida, que volta depois. Esperado: novas tentativas, uma linha de queda e uma de volta.<br>2. Falhas seguidas. Esperado: espera de 1, 2, 4, 8, 16, 32 e 60 segundos, sem passar de 60.<br>3. Duas quedas com a API no ar. Esperado: indisponível na verificação seguinte, volta sozinha e a espera recomeça de 1 segundo.<br>4. Encerrar durante a queda e durante uma verificação. Esperado: nenhuma tentativa nova e conexão fechada. | Automatizado | `database.test.ts` |
+| TC-121 | Comandos que criam o usuário da API | Script com cliente falso | CT-152 | Alta | 1. Usuário inexistente e existente. Esperado: criado só na primeira vez.<br>2. Permissões. Esperado: sem administrador, só leitura e gravação de dados, inclusive nas tabelas futuras.<br>3. Senha. Esperado: com escape, em um só comando, depois de desligar o registro de comandos no log do banco.<br>4. Erro no meio. Esperado: tudo desfeito. | Automatizado | `app-user.test.ts` |
+| TC-122 | Permissões do usuário da API no servidor | Conexão real, no servidor | CT-152 | Alta | 1. Rodar o teste da seção 8 de `docs/publicacao.md`. Esperado: usuário `agente_rh_app` e criação de tabela, tabela temporária, extensão e usuário negadas. | Manual | `docs/publicacao.md` |
+
+### 1.28 Log da verificação de saúde
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-123 | `/api/health` fora do log | Chamada com sucesso e com erro | CT-153 | Média | 1. Chamada com sucesso. Esperado: nenhuma linha; outra rota continua gerando linhas.<br>2. Erro na rota. Esperado: resposta 500 e a falha no log. | Automatizado | `routes/health.test.ts` |
 
 ## 2. Matriz de rastreabilidade CT × TC
 
@@ -310,7 +319,8 @@ Convenções:
 | CT-137 | TC-106 | CT-138 | TC-107 | CT-139 | TC-108 | CT-140 | TC-109 |
 | CT-141 | TC-110 | CT-142 | TC-111 | CT-143 | TC-112 | CT-144 | TC-113 |
 | CT-145 | TC-114 | CT-146 | TC-115 | CT-147 | TC-116 | CT-148 | TC-117 |
-| CT-149 | TC-118 | CT-150 | TC-119 | | | | |
+| CT-149 | TC-118 | CT-150 | TC-119 | CT-151 | TC-120 | CT-152 | TC-121, TC-122 |
+| CT-153 | TC-123 | | | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -320,9 +330,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 150 |
-| Casos de teste | 119 |
-| Automatizados | 98 |
-| Manuais | 21 |
-| Prioridade Alta | 73 |
+| Condições de teste | 153 |
+| Casos de teste | 123 |
+| Automatizados | 101 |
+| Manuais | 22 |
+| Prioridade Alta | 76 |
 | Condições sem caso | 0 |
