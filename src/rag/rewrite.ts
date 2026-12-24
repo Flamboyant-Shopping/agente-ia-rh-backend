@@ -1,3 +1,4 @@
+import type { TopicKeywords } from '../knowledge/topic-keywords.js';
 import { isFollowUp } from '../pipeline/conversation.js';
 import type { AnswerGenerator } from '../pipeline/generator.js';
 import type { Turn } from '../pipeline/sessions.js';
@@ -6,8 +7,8 @@ import type { Turn } from '../pipeline/sessions.js';
 // vira uma pergunta completa e independente, montada pelo Claude a partir da memória da conversa.
 
 /** Mesma regra da junção com a pergunta anterior: assunto novo nunca é reescrito com o que veio antes */
-export function needsRewrite(message: string, hasOwnTopic: boolean): boolean {
-  return isFollowUp(message, hasOwnTopic);
+export function needsRewrite(message: string, hasOwnTopic: boolean, keywords: TopicKeywords): boolean {
+  return isFollowUp(message, hasOwnTopic, keywords);
 }
 
 export interface RewrittenQuestion {

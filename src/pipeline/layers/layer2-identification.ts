@@ -1,4 +1,4 @@
-import type { Layer } from '../context.js';
+import type { Context, Layer } from '../context.js';
 import { recordFailedAttempt, resetAttempts } from '../employee-control.js';
 import { hasMeaning } from '../conversation.js';
 import { messages } from '../messages.js';
@@ -13,8 +13,8 @@ const INTRODUCTION =
   /^((oi+|ola|opa|e ai|bom dia|boa tarde|boa noite) )*((o )?meu nome (e|eh)|me chamo|aqui (e|eh)( o| a)?|(eu )?sou( o| a)?|e( o| a)) [a-z]+( [a-z]+){0,2}$/;
 
 /** Só pergunta de conteúdo (mesma regra da lacuna) vira dúvida pendente: saudação, apresentação e "ok" não */
-function isPendingQuestion(message: string, text: string): boolean {
-  return hasMeaning(message, text) && !isStandardMessage(text) && !INTRODUCTION.test(text);
+function isPendingQuestion({ message, text, knowledge }: Context): boolean {
+  return hasMeaning(message, text, knowledge.topicKeywords) && !isStandardMessage(text) && !INTRODUCTION.test(text);
 }
 
 /** Dúvidas guardadas antes da confirmação; as mais antigas saem */
@@ -39,7 +39,8 @@ function parseVerification(message: string) {
 }
 
 // Camada 2: identificação do colaborador
-export const layer2Identification: Layer = async ({ employee, session, message, originalMessage, text }) => {
+export const layer2Identification: Layer = async (context) => {
+  const { employee, session, originalMessage } = context;
   if (!employee.cadastrado) {
     session.state = 'bloqueado';
     return { replies: [messages.unregistered] };
@@ -51,13 +52,13 @@ export const layer2Identification: Layer = async ({ employee, session, message, 
   // Primeira mensagem: cumprimenta e guarda a dúvida, se houver, para depois da confirmação
   if (!session.verificationRequested) {
     session.verificationRequested = true;
-    if (isPendingQuestion(message, text)) storePendingQuestion(session, originalMessage);
+    if (isPendingQuestion(context)) storePendingQuestion(session, originalMessage);
     return { replies: [messages.askVerification(employee.primeiroNome)] };
   }
 
   // Outra coisa no lugar da confirmação (ex.: a dúvida repetida): não conta tentativa
   if (!LOOKS_LIKE_VERIFICATION.test(originalMessage)) {
-    if (isPendingQuestion(message, text)) storePendingQuestion(session, originalMessage);
+    if (isPendingQuestion(context)) storePendingQuestion(session, originalMessage);
     return { replies: [messages.verificationReminder] };
   }
 

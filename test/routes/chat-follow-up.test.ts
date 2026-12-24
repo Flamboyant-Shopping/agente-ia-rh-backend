@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { knowledgeItems } from '../../src/data/loader.js';
 import { messages } from '../../src/pipeline/messages.js';
 import { confirmacaoCerta, criarAppDeTeste, ids } from '../helpers/app.js';
 import { montarGeradorFalso } from '../helpers/fake-chat.js';
 
-// Junção de perguntas e texto fixo da admissão até o dia 15, pelo POST /api/chat com o Claude falso.
+// Junção de perguntas e respostas já escritas da admissão, pelo POST /api/chat com o Claude falso.
 // O modelo falso responde com o item do vale: se for chamado num assunto novo, o teste mostra.
 
 const REWRITTEN = 'Quanto custa a segunda via do cartão do vale?';
@@ -93,28 +94,60 @@ describe('admissão até o dia 15', () => {
     expectNoCalls();
   });
 
-  it.each(['Entrei no dia 16. Quando vou receber o valor cheio?', 'Entrei no dia 20. Quando vou receber o valor cheio?'])(
-    '"%s" continua com o Claude',
-    async (question) => {
-      const saida = await perguntar('bruno', question);
-      expect(saida.respostas).toEqual(['Resposta do Claude.']);
-      expect(resposta).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it('o dia da mensagem atual vence: "e se eu entrar dia 20?" vai para o Claude', async () => {
-    const sessaoId = await identificar('bruno');
-    await enviar('bruno', EARLY, sessaoId);
-    const saida = await enviar('bruno', 'e se eu entrar dia 20, recebo o vale cheio?', sessaoId);
+  it.each([
+    'O vale cai no dia 10?',
+    'comecei dia 2, quando chega meu cartão do vale?',
+    // Pode ser dia 17: sem saber de que lado da compra a pessoa entrou, segue com o Claude
+    'Entrei antes do dia 20, vou receber o vale cheio?',
+  ])('"%s" não recebe o texto fixo', async (question) => {
+    expect((await perguntar('bruno', question)).respostas[0]).not.toContain(messages.earlyAdmission);
     expect(resposta).toHaveBeenCalledTimes(1);
-    expect(saida.respostas[0]).not.toContain(messages.earlyAdmission);
+  });
+});
+
+describe('admissão do dia 16 em diante', () => {
+  const LATE = 'Entrei no dia 20. Quando vou receber o valor cheio?';
+  const APPROVED = knowledgeItems.find(({ id }) => id === 'va-admissao-valor')!.respostaAprovada;
+
+  it.each([
+    'Entrei no dia 16. Quando vou receber o valor cheio?',
+    LATE,
+    'Fui admitido no dia 20. Quando vou receber o valor cheio?',
+    'Comecei em 20/12. Quando vou receber o valor cheio?',
+    'Entrei depois do dia 15, vou receber o vale cheio?',
+    'Comecei depois da compra, vou receber o vale cheio?',
+  ])('"%s" recebe a resposta aprovada do item, sem chamar o Claude', async (question) => {
+    const saida = await perguntar('bruno', question);
+    expect(saida).toMatchObject({ camada: 7, respostas: [APPROVED], llmUsada: false });
+    expect(ids(saida)).toEqual(['va-admissao-valor']);
+    expect(saida.llm.chamadas).toEqual([]);
+    expect(saida.custo.llmUsd).toBe(0);
+    expectNoCalls();
   });
 
-  it.each(['O vale cai no dia 10?', 'comecei dia 2, quando chega meu cartão do vale?'])(
-    '"%s" não recebe o texto fixo',
+  it.each(['como falei, nesse caso quanto seria?', 'e quanto eu recebo no primeiro mês?'])(
+    'a continuação "%s" usa o dia da pergunta anterior, sem reescrita',
     async (question) => {
-      expect((await perguntar('bruno', question)).respostas[0]).not.toContain(messages.earlyAdmission);
-      expect(resposta).toHaveBeenCalledTimes(1);
+      const sessaoId = await identificar('bruno');
+      await enviar('bruno', LATE, sessaoId);
+      expect((await enviar('bruno', question, sessaoId)).respostas).toEqual([APPROVED]);
+      expectNoCalls();
     },
   );
+
+  it('o dia da mensagem atual vence o anterior, para os dois lados', async () => {
+    const sessaoId = await identificar('bruno');
+    await enviar('bruno', EARLY, sessaoId);
+    const late = await enviar('bruno', 'e se eu entrar dia 20, recebo o vale cheio?', sessaoId);
+    expect(late.respostas).toEqual([APPROVED]);
+    const early = await enviar('bruno', 'e se eu entrar dia 10, recebo o vale cheio?', sessaoId);
+    expect(early.respostas).toEqual([messages.earlyAdmission]);
+    expectNoCalls();
+  });
+
+  it('pergunta sobre outro assunto continua com o Claude', async () => {
+    const saida = await perguntar('bruno', 'comecei dia 20, quando chega meu cartão do vale?');
+    expect(saida.respostas[0]).not.toContain(APPROVED);
+    expect(resposta).toHaveBeenCalledTimes(1);
+  });
 });

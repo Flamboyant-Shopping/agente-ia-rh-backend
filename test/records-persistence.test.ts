@@ -26,8 +26,8 @@ import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 // app, apaga a memória do processo e sobe outro com o mesmo banco e o mesmo arquivo de estado.
 
 const GAP_QUESTION = 'como funciona a PLR?';
-// Dia 20: até o dia 15, a resposta é um texto fixo, sem o Claude
-const CLAUDE_QUESTION = 'Entrei no dia 20. Quando vou receber o valor cheio?';
+// Quem diz o dia em que entrou recebe uma resposta já escrita, sem o Claude: aqui a pergunta precisa chegar a ele
+const CLAUDE_QUESTION = 'Se eu trabalhar só 15 dias, recebo o vale inteiro?';
 
 let app: FastifyInstance;
 let tables: MemoryConversationRepository;

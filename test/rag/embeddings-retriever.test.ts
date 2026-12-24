@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findEmployee } from '../../src/data/loader.js';
+import { findEmployee, knowledgeItems } from '../../src/data/loader.js';
 import type { Employee } from '../../src/domain/types.js';
 import { createRetriever } from '../../src/rag/retriever.js';
 
@@ -14,7 +14,7 @@ const PARAFRASES = [
   { perfilId: 'carla', pergunta: 'durante o período de descanso anual continuo com o vale?', esperado: 'va-ferias' },
 ];
 
-const buscador = await createRetriever('embeddings', { info: () => {} });
+const buscador = await createRetriever('embeddings', { info: () => {} }, knowledgeItems);
 
 describe('EmbeddingsRetriever (modelo real)', () => {
   it.each(PARAFRASES)('"$pergunta" traz $esperado entre os 3 primeiros', async ({ perfilId, pergunta, esperado }) => {
@@ -29,7 +29,7 @@ describe('EmbeddingsRetriever (modelo real)', () => {
 });
 
 describe('HybridRetriever (modelo real)', async () => {
-  const hibrido = await createRetriever('hibrido', { info: () => {} });
+  const hibrido = await createRetriever('hibrido', { info: () => {} }, knowledgeItems);
 
   // "meu convênio é qual?" fica de fora: no híbrido, o TF-IDF põe a operadora e outros itens na frente
   // e o plano do perfil sai dos 3 primeiros (limitação registrada em docs/avaliacao/busca-hibrida.md)

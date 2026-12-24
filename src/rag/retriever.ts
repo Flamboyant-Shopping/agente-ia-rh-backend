@@ -1,11 +1,10 @@
 import type { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import type { Document } from '@langchain/core/documents';
 import type { Embeddings } from '@langchain/core/embeddings';
-import { knowledgeItems as allItems } from '../data/loader.js';
 import { itemsForEmployee } from '../domain/audience-filter.js';
 import type { KnowledgeItem, Employee } from '../domain/types.js';
 import { env } from '../env.js';
-import { withinMargin, rank } from '../pipeline/search.js';
+import { TfidfIndex, withinMargin } from '../pipeline/search.js';
 import { createEmbeddings } from './embeddings.js';
 import { createSearchIndex, type ItemMetadata } from './search-index.js';
 
@@ -28,7 +27,8 @@ export interface Thresholds {
   generated: number;
 }
 
-// A esteira depende só desta interface: os dois buscadores são trocáveis por RETRIEVER
+// A esteira depende só desta interface: os dois buscadores são trocáveis por RETRIEVER.
+// Cada buscador é de uma base só (src/knowledge/knowledge-base.ts): base nova, buscador novo
 export interface Retriever {
   readonly name: RetrieverName;
   readonly thresholds: Thresholds;
@@ -39,14 +39,18 @@ export interface Retriever {
 /** Busca lexical (TF-IDF com cosseno, ver pipeline/search.ts) */
 export class TfidfRetriever implements Retriever {
   readonly name = 'tfidf';
+  private readonly index: TfidfIndex;
 
   constructor(
+    private readonly items: readonly KnowledgeItem[],
     readonly thresholds: Thresholds = { approved: env.LIMIAR_APROVADA, generated: env.LIMIAR_GERADA },
-    private readonly items: KnowledgeItem[] = allItems,
-  ) {}
+  ) {
+    this.index = new TfidfIndex(items);
+  }
 
   async search(question: string, employee: Employee, k: number): Promise<SearchResult[]> {
-    return rank(question, itemsForEmployee(employee, this.items))
+    return this.index
+      .rank(question, itemsForEmployee(employee, this.items))
       .slice(0, k)
       .map(({ item, similarity }) => ({ item, score: similarity }));
   }
@@ -60,8 +64,9 @@ export class EmbeddingsRetriever implements Retriever {
   constructor(
     private readonly store: MemoryVectorStore,
     private readonly embeddings: Embeddings,
+    /** Os mesmos itens do store */
+    private readonly items: readonly KnowledgeItem[],
     readonly thresholds: Thresholds = { approved: env.LIMIAR_APROVADA_EMB, generated: env.LIMIAR_GERADA_EMB },
-    private readonly items: KnowledgeItem[] = allItems,
   ) {
     this.byId = new Map(items.map((item) => [item.id, item]));
   }
@@ -164,23 +169,30 @@ export interface RetrieverLogger {
   info(message: string): void;
 }
 
-async function createEmbeddingsRetriever(logger: RetrieverLogger): Promise<EmbeddingsRetriever> {
-  const embeddings = createEmbeddings();
-  const index = await createSearchIndex(allItems, embeddings);
+/** O modelo não depende da base: trocar a base refaz os vetores, sem carregar outro modelo na memória */
+let sharedEmbeddings: Embeddings | undefined;
+
+async function createEmbeddingsRetriever(
+  logger: RetrieverLogger,
+  items: readonly KnowledgeItem[],
+): Promise<EmbeddingsRetriever> {
+  const embeddings = (sharedEmbeddings ??= createEmbeddings());
+  const index = await createSearchIndex(items, embeddings);
   logger.info(
-    `[busca] Índice de embeddings (${env.EMBEDDINGS_MODELO}): ${index.documents} documentos de ${allItems.length} itens em ${index.durationMs} ms`,
+    `[busca] Índice de embeddings (${env.EMBEDDINGS_MODELO}): ${index.documents} documentos de ${items.length} itens em ${index.durationMs} ms`,
   );
-  return new EmbeddingsRetriever(index.store, embeddings);
+  return new EmbeddingsRetriever(index.store, embeddings, items);
 }
 
-/** Cria o buscador configurado em RETRIEVER; com embeddings (ou híbrido), indexa a base e registra o tempo */
+/** Cria a busca pedida para os itens de uma base; com embeddings (ou híbrido), indexa os itens e registra o tempo */
 export async function createRetriever(
-  name: RetrieverName = env.RETRIEVER,
-  logger: RetrieverLogger = { info: (message) => console.log(message) },
+  name: RetrieverName,
+  logger: RetrieverLogger,
+  items: readonly KnowledgeItem[],
 ): Promise<Retriever> {
-  if (name === 'tfidf') return new TfidfRetriever();
-  const embeddings = await createEmbeddingsRetriever(logger);
-  return name === 'embeddings' ? embeddings : new HybridRetriever(new TfidfRetriever(), embeddings);
+  if (name === 'tfidf') return new TfidfRetriever(items);
+  const embeddings = await createEmbeddingsRetriever(logger, items);
+  return name === 'embeddings' ? embeddings : new HybridRetriever(new TfidfRetriever(items), embeddings);
 }
 
 export interface FallbackLogger extends RetrieverLogger {
@@ -195,18 +207,23 @@ function describeError(error: unknown): string {
 
 /**
  * Buscador do servidor: no híbrido, se os embeddings não carregarem (sem o modelo em .cache e sem internet, por
- * exemplo), registra o erro e segue só com o TF-IDF até o próximo reinício. RETRIEVER=embeddings continua falhando:
- * quem pediu só embeddings não recebe outra busca. As avaliações usam createRetriever, para nunca medir a busca errada.
+ * exemplo), registra o erro e segue só com o TF-IDF até a próxima troca da base ou o próximo reinício.
+ * RETRIEVER=embeddings continua falhando: quem pediu só embeddings não recebe outra busca. As avaliações usam
+ * createRetriever, para nunca medir a busca errada.
  */
-export async function createRetrieverWithFallback(name: RetrieverName, logger: FallbackLogger): Promise<Retriever> {
+export async function createRetrieverWithFallback(
+  name: RetrieverName,
+  logger: FallbackLogger,
+  items: readonly KnowledgeItem[],
+): Promise<Retriever> {
   try {
-    return await createRetriever(name, logger);
+    return await createRetriever(name, logger, items);
   } catch (error) {
     if (name !== 'hibrido') throw error;
     logger.error(
-      `[search] embeddings model "${env.EMBEDDINGS_MODELO}" could not be loaded: running with keyword search only (tfidf) until restart. ` +
+      `[search] embeddings model "${env.EMBEDDINGS_MODELO}" could not be loaded: running with keyword search only (tfidf) until the next knowledge base change or restart. ` +
         `Check the model files in .cache and restart the API. Reason: ${describeError(error)}`,
     );
-    return new TfidfRetriever();
+    return new TfidfRetriever(items);
   }
 }

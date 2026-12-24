@@ -1,6 +1,6 @@
-import { findEmployee, knowledgeItems as allItems } from '../data/loader.js';
+import { findEmployee } from '../data/loader.js';
 import type { Employee } from '../domain/types.js';
-import { TfidfRetriever, type Retriever } from '../rag/retriever.js';
+import { currentKnowledgeBase, type KnowledgeBase } from '../knowledge/knowledge-base.js';
 import { isContentTurn, memoryFor } from '../rag/memory.js';
 import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
 import { passesGenerated, type RankedItem } from './search.js';
@@ -70,26 +70,14 @@ export const OMITTED_MESSAGE = '(dados de identificação omitidos)';
 // Claude quando houver ANTHROPIC_API_KEY; senão, o roteirizado
 let generator: AnswerGenerator = createGenerator();
 
-// Busca da esteira (RETRIEVER); o app troca pelo buscador configurado ao subir
-let retriever: Retriever = new TfidfRetriever();
-
-/** Troca o buscador das camadas 4 a 8 (TF-IDF ou embeddings) */
-export function setRetriever(next: Retriever) {
-  retriever = next;
-}
-
-export function currentRetriever(): Retriever {
-  return retriever;
-}
-
 /** Troca o gerador da camada 7 (os testes injetam um ClaudeGenerator com cliente mockado); sem argumento, volta ao padrão */
 export function setGenerator(next?: AnswerGenerator) {
   generator = next ?? createGenerator();
 }
 
-/** Todos os itens liberados para o perfil, ordenados pelo buscador configurado */
-async function searchItems(text: string, employee: Employee): Promise<RankedItem[]> {
-  const results = await retriever.search(text, employee, allItems.length);
+/** Todos os itens da base liberados para o perfil, ordenados pela busca dela */
+async function searchItems({ retriever, items }: KnowledgeBase, text: string, employee: Employee): Promise<RankedItem[]> {
+  const results = await retriever.search(text, employee, items.length);
   return results.map(({ score, ...rest }) => ({ ...rest, similarity: score }));
 }
 
@@ -104,6 +92,7 @@ interface Round {
 }
 
 async function runLayers(
+  knowledge: KnowledgeBase,
   employee: Employee,
   session: Session,
   originalMessage: string,
@@ -130,7 +119,8 @@ async function runLayers(
   }
 
   let ranking: Promise<RankedItem[]> | undefined;
-  const thresholds = retriever.thresholds;
+  const { topicKeywords } = knowledge;
+  const { thresholds } = knowledge.retriever;
   const context: Context = {
     employee,
     session,
@@ -141,6 +131,7 @@ async function runLayers(
     omitName,
     messagesInLastMinute,
     generator,
+    knowledge,
     ranking: () => (ranking ??= searchWithContext()),
     thresholds,
     memory: memoryFor(session.id),
@@ -152,7 +143,7 @@ async function runLayers(
   /** Busca com a pergunta anterior junto da atual; undefined quando não acha nada na base */
   async function searchJoined(previous: string): Promise<RankedItem[] | undefined> {
     const question = `${previous} ${message}`;
-    const joined = await searchItems(question, employee);
+    const joined = await searchItems(knowledge, question, employee);
     if (!passesGenerated(joined[0], thresholds)) return undefined;
     context.rankingWithContext = true;
     context.rewrittenQuestion = question;
@@ -161,25 +152,28 @@ async function runLayers(
 
   // Só uma continuação usa a pergunta anterior: assunto novo fica com a busca da própria mensagem
   async function searchWithContext(): Promise<RankedItem[]> {
-    const direct = await searchItems(message, employee);
+    const direct = await searchItems(knowledge, message, employee);
     const directHasTopic = passesGenerated(direct[0], thresholds);
     const { memory } = context;
     const turns = await memory.turns();
 
-    // Admissão até o dia da compra: a resposta é um texto fixo, então a reescrita também não chama o Claude
+    // Admissão até o dia da compra ou depois dela: a resposta já está escrita, então a reescrita também não chama o Claude
     const admission = findAdmission(
       message,
       turns.map(({ question }) => question),
-      isFollowUp(message, directHasTopic) || hasFollowUpSignal(message),
+      isFollowUp(message, directHasTopic, topicKeywords) || hasFollowUpSignal(message, topicKeywords),
+      topicKeywords,
     );
-    context.earlyAdmission = admission?.isEarly === true && !asksAboutAnotherSubject(context.text);
-    if (context.earlyAdmission && admission?.previousQuestion && !mentionsTopic(context.text)) {
+    if (admission && admission.period !== 'unclear' && !asksAboutAnotherSubject(context.text, topicKeywords)) {
+      context.admission = admission.period;
+    }
+    if (context.admission && admission?.previousQuestion && !mentionsTopic(context.text, undefined, topicKeywords)) {
       const joined = await searchJoined(admission.previousQuestion);
       if (joined) return joined;
     }
 
     // Continuação, com chave: o Claude reescreve a pergunta a partir da memória e a busca usa a reescrita
-    if (!context.earlyAdmission && needsRewrite(message, directHasTopic)) {
+    if (!context.admission && needsRewrite(message, directHasTopic, topicKeywords)) {
       const rewritten = await rewriteQuestion(generator, message, turns, memory.summary);
       if (rewritten) {
         context.llmCostUsd += rewritten.costUsd;
@@ -187,7 +181,7 @@ async function runLayers(
         recordLlmUsage(session, 'rewrite', generator.model, rewritten.costUsd);
       }
       if (rewritten?.question) {
-        const withRewrite = await searchItems(rewritten.question, employee);
+        const withRewrite = await searchItems(knowledge, rewritten.question, employee);
         // Reescrita que não acha nada na base não substitui a busca: segue o caminho sem reescrita
         if (passesGenerated(withRewrite[0], thresholds)) {
           context.rewrittenQuestion = rewritten.question;
@@ -198,7 +192,7 @@ async function runLayers(
     }
 
     // Sem chave (ou se a reescrita falhar): continuação com similaridade baixa tenta de novo com a pergunta anterior
-    if (directHasTopic || !isFollowUp(message, directHasTopic)) return direct;
+    if (directHasTopic || !isFollowUp(message, directHasTopic, topicKeywords)) return direct;
     const previous = session.history.filter((turn) => turn.question !== OMITTED_MESSAGE).at(-1)?.question;
     return (previous && (await searchJoined(previous))) || direct;
   }
@@ -235,10 +229,14 @@ const WORDS_WITHOUT_TOPIC = 5;
  * Tema do item mais próximo da dúvida (quando relevante) ou, sem ele, as primeiras palavras dela, sem os dados de
  * confirmação. As palavras só podem ser gravadas se a dúvida original também puder.
  */
-async function topicOfQuestion(original: string, employee: Employee): Promise<{ topic: string; storable: boolean }> {
+async function topicOfQuestion(
+  knowledge: KnowledgeBase,
+  original: string,
+  employee: Employee,
+): Promise<{ topic: string; storable: boolean }> {
   const question = withoutVerificationData(original, employee).text;
-  const [top] = await searchItems(question, employee);
-  if (passesGenerated(top, retriever.thresholds)) return { topic: top.item.tema, storable: true };
+  const [top] = await searchItems(knowledge, question, employee);
+  if (passesGenerated(top, knowledge.retriever.thresholds)) return { topic: top.item.tema, storable: true };
   const words = question.replace(/[?!.]+$/, '').trim().split(/\s+/);
   const start = words.slice(0, WORDS_WITHOUT_TOPIC).join(' ');
   return {
@@ -253,7 +251,7 @@ function rememberAnswer(session: Session, layer: number, result: LayerResult) {
   if ((layer === 6 || layer === 7) && !result.handoff && usedItems.length > 0) {
     session.lastAnswer = {
       topic: result.topic ?? usedItems[0].tema,
-      usedItems,
+      usedItemIds: usedItems.map(({ id }) => id),
       confidence: result.confidence ?? 0,
     };
   } else if (layer === 8 || result.handoff) {
@@ -267,6 +265,8 @@ export async function processMessage(input: {
   mensagem: string;
   sessaoId?: string;
 }): Promise<ChatOutput> {
+  // Lida uma vez só, antes de qualquer espera: uma troca da base no meio desta mensagem só vale para a próxima
+  const knowledge = currentKnowledgeBase();
   const employee = findEmployee(input.perfilId);
   if (!employee) throw new EmployeeNotFoundError(`Perfil "${input.perfilId}" não encontrado.`);
 
@@ -281,7 +281,7 @@ export async function processMessage(input: {
   const messagesInLastMinute = withHumanAgent ? countMessages(employee.id) : recordMessage(employee.id);
   const rateLimitExceeded = withHumanAgent && messagesInLastMinute > env.LIMITE_POR_MINUTO;
 
-  let round = await runLayers(employee, session, input.mensagem, messagesInLastMinute);
+  let round = await runLayers(knowledge, employee, session, input.mensagem, messagesInLastMinute);
   const wasVerification = round.layer === 2;
   const { otherPendingQuestions = [] } = round.result;
   let replies = round.result.replies;
@@ -292,7 +292,7 @@ export async function processMessage(input: {
   // Dúvida guardada antes da identificação: responde logo depois da confirmação
   const pendingQuestion = round.result.reprocess;
   if (pendingQuestion) {
-    round = await runLayers(employee, session, pendingQuestion, messagesInLastMinute, true);
+    round = await runLayers(knowledge, employee, session, pendingQuestion, messagesInLastMinute, true);
     // A confirmação vai no mesmo balão da resposta: cada balão é uma mensagem cobrada no WhatsApp
     // (sem resposta quando a dúvida é encaminhada ao atendente: fica só a confirmação)
     const [first, ...rest] = round.result.replies;
@@ -309,7 +309,7 @@ export async function processMessage(input: {
 
   // As outras dúvidas guardadas só são lembradas, no mesmo balão
   if (pendingQuestion && otherPendingQuestions.length > 0) {
-    const others = await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(other, employee)));
+    const others = await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(knowledge, other, employee)));
     const reminder = messages.otherQuestions([...new Set(others.map(({ topic }) => topic))]);
     replies[replies.length - 1] += ` ${reminder}`;
     // Sem tema na base, o lembrete cita as palavras do colaborador

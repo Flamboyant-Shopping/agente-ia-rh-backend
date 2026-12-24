@@ -9,8 +9,8 @@ import { criarChatFalso, PRECOS } from '../helpers/fake-chat.js';
 // Falhas do Claude: log de erro com tipo e status, sem dados do pedido, aviso da volta e campo do /api/health.
 // O colaborador recebe a resposta roteirizada, como antes.
 
-// Dia 20: até o dia 15, a resposta é um texto fixo, sem o Claude
-const PERGUNTA = 'Entrei no dia 20. Quando vou receber o valor cheio?';
+// Quem diz o dia em que entrou recebe uma resposta já escrita, sem o Claude: aqui a pergunta precisa chegar a ele
+const PERGUNTA = 'Se eu trabalhar só 15 dias, recebo o vale inteiro?';
 const CHAVE = 'sk-ant-falsa-123';
 const RESPOSTA = {
   resposta: 'No mês da admissão, o vale é proporcional.',
@@ -71,7 +71,7 @@ describe('chamada que falha', () => {
     );
     const registrado = JSON.stringify(logger.error.mock.calls);
     expect(registrado).not.toContain(CHAVE);
-    expect(registrado).not.toContain('Entrei no dia 20');
+    expect(registrado).not.toContain('trabalhar só 15 dias');
     expect(await ultimaFalhou()).toBe(true);
   });
 

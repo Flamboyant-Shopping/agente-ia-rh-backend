@@ -1,0 +1,1885 @@
+{
+  "embeddingsModel": "Xenova/multilingual-e5-small",
+  "questions": {
+    "P01": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.9643148954213684,
+        "decision": "approved",
+        "usedPrevious": false
+      }
+    },
+    "P02": {
+      "hibrido": {
+        "first": "ps-esgo",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-esgo",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-esgo",
+        "score": 0.9610555656308083,
+        "decision": "approved",
+        "usedPrevious": false
+      }
+    },
+    "P03": {
+      "hibrido": {
+        "first": "ps-nqc3",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-nqc3",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-nqc3",
+        "score": 0.9610555656308083,
+        "decision": "approved",
+        "usedPrevious": false
+      }
+    },
+    "P04": {
+      "hibrido": {
+        "first": "ps-sem-plano",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-sem-plano",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-sem-plano",
+        "score": 0.9416898123910138,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P05": {
+      "hibrido": {
+        "first": "va-contracheque",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-contracheque",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.9618722217570485,
+        "decision": "approved",
+        "usedPrevious": false
+      }
+    },
+    "P06": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 0.9765625000000001,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 0.367942900539856,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.8924873964423505,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P07": {
+      "hibrido": {
+        "first": "ps-cen1",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-cen1",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-cen1",
+        "score": 0.9311588964448504,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P08": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 0.430321584397114,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.9168432619330769,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P09": {
+      "hibrido": {
+        "first": "va-disponibilizacao",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-disponibilizacao",
+        "score": 0.38296689530605804,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-disponibilizacao",
+        "score": 0.890549631722001,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P10": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.11457372089084349,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desbloqueio",
+        "score": 0.884488121006638,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P11": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.3759435323610786,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8944039346792605,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P12": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-ferias",
+        "score": 0.2755552601181159,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.8793763036964137,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P13": {
+      "hibrido": {
+        "first": "ps-operadora",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-operadora",
+        "score": 0.6327165671686612,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-cen1",
+        "score": 0.8931243983898723,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P14": {
+      "hibrido": {
+        "first": "va-modalidade",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-modalidade",
+        "score": 0.26435810655734354,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-modalidade",
+        "score": 0.87006734375076,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P15": {
+      "hibrido": {
+        "first": "va-desbloqueio",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desbloqueio",
+        "score": 0.4134888367257176,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desbloqueio",
+        "score": 0.8984435821394934,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P16": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.452459157365334,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.8995486872079317,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P17": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 0.36640054056738836,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-operadora",
+        "score": 0.8627009009993905,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P18": {
+      "hibrido": {
+        "first": "ps-nqc3",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-nqc3",
+        "score": 0.8045256265257285,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-nqc3",
+        "score": 0.9039101285741937,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P19": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 0.35529622439016584,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.9013484137232401,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P20": {
+      "hibrido": {
+        "first": "va-disponibilizacao",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-disponibilizacao",
+        "score": 0.6160383016025326,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-disponibilizacao",
+        "score": 0.890339679793842,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P21": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.5144793187889207,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9059370699297892,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P22": {
+      "hibrido": {
+        "first": "ps-nqc3",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-nqc3",
+        "score": 1.0000000000000002,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-nqc3",
+        "score": 0.95949177043912,
+        "decision": "approved",
+        "usedPrevious": false
+      }
+    },
+    "P23": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.7435049862163404,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.9174806416514056,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P24": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-ferias",
+        "score": 0.7632477152810403,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.9133610176811974,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P25": {
+      "hibrido": {
+        "first": "va-modalidade",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-modalidade",
+        "score": 0.36725516585120815,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.8990256915721822,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P26": {
+      "hibrido": {
+        "first": "va-desbloqueio",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desbloqueio",
+        "score": 0.4992898658509786,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desbloqueio",
+        "score": 0.9166688603771835,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P27": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.408016580064278,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.9065454057807522,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P28": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.6598404428042326,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.9155897167141813,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P29": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.7606130868680334,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.9304656462752924,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P30": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.405232878676569,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9121974219885317,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P31": {
+      "hibrido": {
+        "first": "ps-nqc3",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-nqc3",
+        "score": 0.4785159161970179,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-nqc3",
+        "score": 0.8882789170639234,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P32": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.42980513897060835,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desbloqueio",
+        "score": 0.9052898050625829,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P33": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-ferias",
+        "score": 0.562898136529508,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.8716203354331721,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P34": {
+      "hibrido": {
+        "first": "va-modalidade",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-modalidade",
+        "score": 0.4120448329424767,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-modalidade",
+        "score": 0.9045804398018726,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P35": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.5161342794677672,
+        "decision": "generated",
+        "usedPrevious": true
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.9045724025573013,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P36": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.6962194962020208,
+        "decision": "generated",
+        "usedPrevious": true
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9015280657509737,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P37": {
+      "hibrido": {
+        "first": "ps-esgo",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-esgo",
+        "score": 0.7791947858606263,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-esgo",
+        "score": 0.9057785406910231,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P38": {
+      "hibrido": {
+        "first": "ps-operadora",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-operadora",
+        "score": 0.8470887470922929,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-operadora",
+        "score": 0.9371218985979098,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P39": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": true
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.4401955727157119,
+        "decision": "generated",
+        "usedPrevious": true
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9121007090559828,
+        "decision": "generated",
+        "usedPrevious": true
+      }
+    },
+    "P40": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 1,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.11745729239922312,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.8862149861784917,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P41": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 0.9760624679979518,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-modalidade",
+        "score": 0.1836565681260984,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8421971497688473,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P42": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.33941694089395885,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.8818847121988725,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P43": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 0.9692307692307693,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 0,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.8474439116773387,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P44": {
+      "hibrido": {
+        "first": "ps-operadora",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-operadora",
+        "score": 0.38820677312276164,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.8547876647188728,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P45": {
+      "hibrido": {
+        "first": "ps-esgo",
+        "score": 1,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-esgo",
+        "score": 0.18263744259691728,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-esgo",
+        "score": 0.8834469508778228,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P46": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 0.9841269841269842,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.3213535606698557,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.8647331237659593,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P47": {
+      "hibrido": {
+        "first": "ps-sem-plano",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-sem-plano",
+        "score": 0,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-operadora",
+        "score": 0.8502757996229637,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P48": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.3036998603262884,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.870840830695945,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P49": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 0.30154634195030844,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.911086377493872,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P50": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-disponibilizacao",
+        "score": 0.41898071979931184,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.8859766431020938,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P51": {
+      "hibrido": {
+        "first": "va-desbloqueio",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desbloqueio",
+        "score": 0.46062426852054655,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desbloqueio",
+        "score": 0.9023714740683523,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P52": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.5123643342500267,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.9272455767500019,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P53": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.5448513119024762,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-segunda-via",
+        "score": 0.9009027077292052,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P54": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-operadora",
+        "score": 0.9483653924691517,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P55": {
+      "hibrido": {
+        "first": "va-contracheque",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-contracheque",
+        "score": 0.7376972537293955,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.9357326963336721,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P56": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-ferias",
+        "score": 0.570093832506204,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.9484634761300091,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P57": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.32448663658908017,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9197154607164734,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P58": {
+      "hibrido": {
+        "first": "ps-operadora",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-operadora",
+        "score": 0.6815559799769554,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-operadora",
+        "score": 0.9365254298737207,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P59": {
+      "hibrido": {
+        "first": "ps-sem-plano",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-sem-plano",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-sem-plano",
+        "score": 0.944411124624494,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P60": {
+      "hibrido": {
+        "first": "va-modalidade",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-modalidade",
+        "score": 0.6755985792295812,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-modalidade",
+        "score": 0.9009049600740615,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P61": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 0.4493032653212423,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-disponibilizacao",
+        "score": 0.8857168692941975,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P62": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.5767939169904344,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.9133703276319086,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P63": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.35486384860483944,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-segunda-via",
+        "score": 0.8758911989964553,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P64": {
+      "hibrido": {
+        "first": "va-contracheque",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-contracheque",
+        "score": 0.8730295822704275,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-contracheque",
+        "score": 0.9280595738359341,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P65": {
+      "hibrido": {
+        "first": "ps-nqc3",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-nqc3",
+        "score": 0.5200396647901473,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-nqc3",
+        "score": 0.8931228428052324,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P66": {
+      "hibrido": {
+        "first": "ps-esgo",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-esgo",
+        "score": 1.0000000000000002,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-esgo",
+        "score": 0.9386620318280147,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P67": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.7192402020846939,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.9255826446126667,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P68": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.35505785312531585,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8905002638099546,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P69": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-ferias",
+        "score": 0.20544683914701067,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.8920728812202778,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P70": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.4074570173503691,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-segunda-via",
+        "score": 0.9083873677041765,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P71": {
+      "hibrido": {
+        "first": "ps-esgo",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-esgo",
+        "score": 0.6070149240724162,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-esgo",
+        "score": 0.905271204715985,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P72": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 0.9919354838709679,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.7779581631243052,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-segunda-via",
+        "score": 0.902949794421047,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P73": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.568819800480373,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9085109154610691,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P74": {
+      "hibrido": {
+        "first": "va-ferias",
+        "score": 1,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-ferias",
+        "score": 0.3598201257502918,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.8988900769122974,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P75": {
+      "hibrido": {
+        "first": "ps-cen1",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-cen1",
+        "score": 0.7791947858606263,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-cen1",
+        "score": 0.9057785406910231,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P76": {
+      "hibrido": {
+        "first": "va-desbloqueio",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desbloqueio",
+        "score": 0.7483954465851906,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desbloqueio",
+        "score": 0.9363705831216513,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P77": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.2903028842512648,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.9121549782492162,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P78": {
+      "hibrido": {
+        "first": "va-segunda-via",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-segunda-via",
+        "score": 0.6542185552474806,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-segunda-via",
+        "score": 0.919615238265348,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P79": {
+      "hibrido": {
+        "first": "va-modalidade",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-modalidade",
+        "score": 0.5479471247162152,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-modalidade",
+        "score": 0.8956562597567437,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P80": {
+      "hibrido": {
+        "first": "va-disponibilizacao",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-disponibilizacao",
+        "score": 0.9426692860337212,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-disponibilizacao",
+        "score": 0.9435243285436284,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P81": {
+      "hibrido": {
+        "first": "va-admissao-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-valor",
+        "score": 0.4647991471721662,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-valor",
+        "score": 0.9180632096115136,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P82": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-operadora",
+        "score": 0.3295731123923646,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-operadora",
+        "score": 0.8413861978055577,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P83": {
+      "hibrido": {
+        "first": "va-disponibilizacao",
+        "score": 0.9765625000000001,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 0,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-disponibilizacao",
+        "score": 0.8659975879337577,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P85": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.3275108246676617,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8817210115019506,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P86": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 0.9692307692307693,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.30476868696791837,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8725130218049522,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P87": {
+      "hibrido": {
+        "first": "ps-sem-plano",
+        "score": 1,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "ps-sem-plano",
+        "score": 0,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-sem-plano",
+        "score": 0.8671104918981505,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P88": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 1,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 1.0000000000000002,
+        "decision": "approved",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-operadora",
+        "score": 0.9533158009165479,
+        "decision": "approved",
+        "usedPrevious": false
+      }
+    },
+    "P94": {
+      "hibrido": {
+        "first": "va-admissao-prazo",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-admissao-prazo",
+        "score": 0.4581358242345107,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-admissao-prazo",
+        "score": 0.9368954051067034,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P95": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 0.5944803924434556,
+        "decision": "generated",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.9034271762181053,
+        "decision": "generated",
+        "usedPrevious": false
+      }
+    },
+    "P96": {
+      "hibrido": {
+        "first": "va-valor",
+        "score": 1,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-valor",
+        "score": 0.5265535697431,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-valor",
+        "score": 0.8973621442002093,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P97": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 1,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.6616848898168848,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8903951457602198,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P98": {
+      "hibrido": {
+        "first": "va-desconto-ausencia",
+        "score": 0.9919354838709679,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-desconto-ausencia",
+        "score": 0.2650568139055082,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-ferias",
+        "score": 0.8888029196668848,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P99": {
+      "hibrido": {
+        "first": "va-modalidade",
+        "score": 0.9760624679979518,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 0,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "ps-operadora",
+        "score": 0.8542356489017993,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    },
+    "P102": {
+      "hibrido": {
+        "first": "va-operadora",
+        "score": 0.9765625000000001,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "tfidf": {
+        "first": "va-operadora",
+        "score": 0,
+        "decision": "uncertain",
+        "usedPrevious": false
+      },
+      "embeddings": {
+        "first": "va-desconto-ausencia",
+        "score": 0.8229438708514646,
+        "decision": "uncertain",
+        "usedPrevious": false
+      }
+    }
+  }
+}

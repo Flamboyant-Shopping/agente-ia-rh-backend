@@ -93,7 +93,7 @@ export function validateDataFile<T>(file: string, schema: z.ZodType<T>, data: un
 }
 
 /** Todo item usa um tema de topics.json com ao menos um termo: a trava da camada 6 (mentionsTopic) depende deles */
-export function checkTopics(items: KnowledgeItem[], topics: Topic[]) {
+export function checkTopics(items: readonly KnowledgeItem[], topics: readonly Topic[]) {
   const byName = new Map(topics.map((topic) => [topic.nome, topic]));
   const errors = items.flatMap(({ id, tema: topicName }, position) => {
     const found = byName.get(topicName);
@@ -116,15 +116,35 @@ function assertUniqueIds(file: string, list: { id: string }[]) {
   }
 }
 
-export const employees: Employee[] = validateDataFile('employees.json', z.array(employeeSchema), employeesJson, 'perfil');
-export const knowledgeItems: KnowledgeItem[] = validateDataFile('base.json', z.array(knowledgeItemSchema), knowledgeBaseJson);
-export const topics: Topic[] = validateDataFile('topics.json', z.array(topicSchema), topicsJson).sort(
-  (a, b) => a.ordem - b.ordem,
-);
+/** Itens e temas já conferidos, antes de virarem uma base em uso (src/knowledge/knowledge-base.ts) */
+export interface KnowledgeContent {
+  readonly items: readonly KnowledgeItem[];
+  readonly topics: readonly Topic[];
+}
 
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    Object.values(value).forEach(deepFreeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** Confere os itens e os temas e devolve uma cópia que ninguém altera. Qualquer problema vira erro */
+export function parseKnowledge(itemsData: unknown, topicsData: unknown): KnowledgeContent {
+  // Base vazia deixaria o agente sem nenhuma resposta: também é inválida
+  const items = validateDataFile('base.json', z.array(knowledgeItemSchema).min(1), itemsData);
+  const topics = validateDataFile('topics.json', z.array(topicSchema), topicsData).sort((a, b) => a.ordem - b.ordem);
+  assertUniqueIds('base.json', items);
+  checkTopics(items, topics);
+  return deepFreeze({ items, topics });
+}
+
+export const employees: Employee[] = validateDataFile('employees.json', z.array(employeeSchema), employeesJson, 'perfil');
 assertUniqueIds('employees.json', employees);
-assertUniqueIds('base.json', knowledgeItems);
-checkTopics(knowledgeItems, topics);
+
+// Conteúdo dos arquivos na subida. A esteira e as rotas usam a base em uso (currentKnowledgeBase), nunca estes dois
+export const { items: knowledgeItems, topics } = parseKnowledge(knowledgeBaseJson, topicsJson);
 
 export function findEmployee(id: string): Employee | undefined {
   return employees.find((employee) => employee.id === id);

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { DailyBudget } from '../../src/pipeline/budget.js';
 import { ClaudeGenerator } from '../../src/pipeline/claude-generator.js';
 import { getSession } from '../../src/pipeline/sessions.js';
-import { currentRetriever, setRetriever } from '../../src/pipeline/pipeline.js';
+import { assembleKnowledgeBase, currentKnowledgeBase, setKnowledgeBase } from '../../src/knowledge/knowledge-base.js';
 import { memoryFor, TURN_WINDOW } from '../../src/rag/memory.js';
 import { TfidfRetriever } from '../../src/rag/retriever.js';
 import { confirmacaoCerta, criarAppDeTeste } from '../helpers/app.js';
@@ -15,11 +15,11 @@ import { criarChatFalso, PRECOS } from '../helpers/fake-chat.js';
 
 const DADOS = confirmacaoCerta('bruno');
 const JA_CONFIRMADOS = 'Os seus dados já estão confirmados. Como posso ajudar?';
-// Dia 20: até o dia 15, a resposta é um texto fixo, sem o Claude
-const PRIMEIRA = 'Entrei no dia 20. Quando vou receber o valor cheio?';
-const CONTINUACAO = 'Como falei, eu entrei no dia 20. Neste caso, quanto eu receberia?';
-const CONTINUACAO_COM_DADOS = `Como falei, eu entrei no dia 20. Meus dados são ${DADOS}. Neste caso, quanto eu receberia?`;
-const REESCRITA = 'Fui admitido no dia 20, quanto recebo de vale alimentação no primeiro mês?';
+// Sem o dia da admissão, que tem resposta já escrita, sem o Claude
+const PRIMEIRA = 'Se eu trabalhar só 15 dias, recebo o vale inteiro?';
+const CONTINUACAO = 'Como falei, vou trabalhar só 15 dias. Neste caso, quanto eu receberia?';
+const CONTINUACAO_COM_DADOS = `Como falei, vou trabalhar só 15 dias. Meus dados são ${DADOS}. Neste caso, quanto eu receberia?`;
+const REESCRITA = 'Se eu trabalhar só 15 dias, quanto recebo de vale alimentação no primeiro mês?';
 
 let textoCurto = REESCRITA;
 
@@ -129,12 +129,12 @@ describe('conteúdo enviado ao Claude quando os dados vêm junto com uma pergunt
   it('dúvida escrita com os dados antes da confirmação é respondida sem eles', async () => {
     const { sessaoId } = await teste.enviar(
       'bruno',
-      'nasci em 12 de março de 1990, entrei no dia 20, quando vou receber o valor cheio?',
+      'nasci em 12 de março de 1990, se eu trabalhar só 15 dias, recebo o vale inteiro?',
     );
     const saida = await teste.enviar('bruno', DADOS, sessaoId);
     expect(saida.camada).toBe(7);
     const [resposta] = enviados(chat.resposta);
-    expect(resposta).toContain('<pergunta>\nentrei no dia 20, quando vou receber o valor cheio?\n</pergunta>');
+    expect(resposta).toContain('<pergunta>\nse eu trabalhar só 15 dias, recebo o vale inteiro?\n</pergunta>');
     semDados(resposta, ...saida.respostas, await memoriaDe(sessaoId), historicoDe(sessaoId));
   });
 });
@@ -147,8 +147,8 @@ it('a busca nunca recebe os dados, nem ao juntar a pergunta anterior', async () 
       return super.search(...args);
     }
   }
-  const original = currentRetriever();
-  setRetriever(new RetrieverComRegistro());
+  const original = currentKnowledgeBase();
+  setKnowledgeBase(assembleKnowledgeBase(original, new RetrieverComRegistro(original.items)));
   try {
     // Reescrita que não acha nada: a esteira junta a mensagem com a pergunta anterior
     textoCurto = 'xpto qwerty zzz';
@@ -158,7 +158,8 @@ it('a busca nunca recebe os dados, nem ao juntar a pergunta anterior', async () 
     await teste.enviar('bruno', `e isso, com ${DADOS}, serve pra mim também?`, sessaoId);
     await teste.enviar('bruno', DADOS, sessaoId);
   } finally {
-    setRetriever(original);
+    setKnowledgeBase(original);
   }
+  expect(buscas.length).toBeGreaterThan(0);
   semDados(...buscas);
 });

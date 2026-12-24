@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { currentKnowledgeBase } from '../src/knowledge/knowledge-base.js';
 import { ConversationMemory, isContentTurn, TURN_WINDOW } from '../src/rag/memory.js';
 import { needsRewrite, rewriteQuestion } from '../src/rag/rewrite.js';
 import { ScriptedGenerator } from '../src/pipeline/generator.js';
@@ -73,7 +74,7 @@ describe('reescrita', () => {
     ['qual o valor do vale?', 1, false],
     ['entrei dia 10, quanto recebo?', 0.4, false],
   ])('"%s" (melhor score %s) → %s', (mensagem, score, esperado) => {
-    expect(needsRewrite(texto(mensagem), score >= 0.25)).toBe(esperado);
+    expect(needsRewrite(texto(mensagem), score >= 0.25, currentKnowledgeBase().topicKeywords)).toBe(esperado);
   });
 
   it('sem chave (roteirizado) não reescreve', async () => {

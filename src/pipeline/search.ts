@@ -1,4 +1,3 @@
-import { knowledgeItems as allItems } from '../data/loader.js';
 import type { KnowledgeItem } from '../domain/types.js';
 import { env } from '../env.js';
 import type { Thresholds } from '../rag/retriever.js';
@@ -48,30 +47,6 @@ function phrasesOf(item: KnowledgeItem): string[] {
   return [item.perguntaPrincipal, ...item.variacoes];
 }
 
-// Vocabulário e IDF calculados uma vez, na carga
-const documents = allItems.flatMap((item) => phrasesOf(item).map((phrase) => tokenize(phrase)));
-const totalDocuments = documents.length;
-
-const documentFrequency = new Map<string, number>();
-for (const tokens of documents) {
-  for (const token of new Set(tokens)) {
-    documentFrequency.set(token, (documentFrequency.get(token) ?? 0) + 1);
-  }
-}
-
-// Termo fora do vocabulário recebe o IDF máximo: conta na norma da pergunta e reduz a similaridade
-function idf(token: string): number {
-  const df = documentFrequency.get(token) ?? 0;
-  return Math.log((totalDocuments + 1) / (df + 1)) + 1;
-}
-
-function vectorize(tokens: string[]): Vector {
-  const vector: Vector = new Map();
-  for (const token of tokens) vector.set(token, (vector.get(token) ?? 0) + 1);
-  for (const [token, tf] of vector) vector.set(token, tf * idf(token));
-  return vector;
-}
-
 function norm(vector: Vector): number {
   let sum = 0;
   for (const weight of vector.values()) sum += weight * weight;
@@ -86,18 +61,47 @@ function cosine(a: Vector, b: Vector): number {
   return product / norms;
 }
 
-const vectorsByItem = new Map<string, Vector[]>(
-  allItems.map((item) => [item.id, phrasesOf(item).map((phrase) => vectorize(tokenize(phrase)))]),
-);
+/** Vocabulário, IDF e vetores de uma base, calculados uma vez e nunca alterados: base nova tem índice novo */
+export class TfidfIndex {
+  private readonly totalDocuments: number;
+  private readonly documentFrequency = new Map<string, number>();
+  private readonly vectorsByItem: ReadonlyMap<string, Vector[]>;
 
-/** Itens ordenados do mais para o menos parecido com a pergunta */
-export function rank(question: string, items: KnowledgeItem[]): RankedItem[] {
-  const query = vectorize(tokenize(question));
-  return items
-    .map((item) => {
-      const vectors = vectorsByItem.get(item.id) ?? phrasesOf(item).map((f) => vectorize(tokenize(f)));
-      const similarity = Math.max(0, ...vectors.map((vector) => cosine(query, vector)));
-      return { item, similarity };
-    })
-    .sort((a, b) => b.similarity - a.similarity);
+  constructor(items: readonly KnowledgeItem[]) {
+    const documents = items.flatMap((item) => phrasesOf(item).map((phrase) => tokenize(phrase)));
+    this.totalDocuments = documents.length;
+    for (const tokens of documents) {
+      for (const token of new Set(tokens)) {
+        this.documentFrequency.set(token, (this.documentFrequency.get(token) ?? 0) + 1);
+      }
+    }
+    this.vectorsByItem = new Map(
+      items.map((item) => [item.id, phrasesOf(item).map((phrase) => this.vectorize(tokenize(phrase)))]),
+    );
+  }
+
+  /** Itens (todos desta base) ordenados do mais para o menos parecido com a pergunta */
+  rank(question: string, items: readonly KnowledgeItem[]): RankedItem[] {
+    const query = this.vectorize(tokenize(question));
+    return items
+      .map((item) => {
+        const vectors = this.vectorsByItem.get(item.id) ?? [];
+        const similarity = Math.max(0, ...vectors.map((vector) => cosine(query, vector)));
+        return { item, similarity };
+      })
+      .sort((a, b) => b.similarity - a.similarity);
+  }
+
+  // Termo fora do vocabulário recebe o IDF máximo: conta na norma da pergunta e reduz a similaridade
+  private idf(token: string): number {
+    const df = this.documentFrequency.get(token) ?? 0;
+    return Math.log((this.totalDocuments + 1) / (df + 1)) + 1;
+  }
+
+  private vectorize(tokens: string[]): Vector {
+    const vector: Vector = new Map();
+    for (const token of tokens) vector.set(token, (vector.get(token) ?? 0) + 1);
+    for (const [token, tf] of vector) vector.set(token, tf * this.idf(token));
+    return vector;
+  }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findEmployee, knowledgeItems } from '../src/data/loader.js';
 import type { RegisteredEmployee } from '../src/domain/types.js';
+import { currentKnowledgeBase } from '../src/knowledge/knowledge-base.js';
 import { layer6Approved } from '../src/pipeline/layers/layer6-approved.js';
 import type { Context } from '../src/pipeline/context.js';
 import { mentionsTopic } from '../src/pipeline/conversation.js';
@@ -32,6 +33,7 @@ function contextoPara(mensagem: string): Context {
     omitName: false,
     messagesInLastMinute: 1,
     generator: new ScriptedGenerator(),
+    knowledge: currentKnowledgeBase(),
     ranking: async () => [{ item: vaValor, similarity: 1 }],
     thresholds: { approved: 0.55, generated: 0.25 },
     memory: new ConversationMemory(),
@@ -62,7 +64,7 @@ describe('camada 6: trava de tema', () => {
     ['valeu', 'Vale Alimentação / Refeição', false],
     ['qualquer coisa', 'Vale Transporte', true],
   ])('"%s" cita o tema "%s": %s', (texto, tema, esperado) => {
-    expect(mentionsTopic(normalizeText(texto), tema)).toBe(esperado);
+    expect(mentionsTopic(normalizeText(texto), tema, currentKnowledgeBase().topicKeywords)).toBe(esperado);
   });
 });
 

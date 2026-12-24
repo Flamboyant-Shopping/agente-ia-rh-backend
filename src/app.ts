@@ -12,8 +12,8 @@ import { registerErrorHandlers } from './errors.js';
 import { findLegacyEnvVars } from './legacy-env.js';
 import { buildLoggerOptions } from './logger-options.js';
 import { dailyBudget, llmMonitor, type AnswerGenerator } from './pipeline/generator.js';
-import { setRetriever, setGenerator } from './pipeline/pipeline.js';
-import { createRetrieverWithFallback, type Retriever } from './rag/retriever.js';
+import { buildKnowledgeBase, fileKnowledge, setKnowledgeBase, type KnowledgeBase } from './knowledge/knowledge-base.js';
+import { setGenerator } from './pipeline/pipeline.js';
 import { isConversationExpired, parseRetentionPolicy, type RetentionEnv } from './retention/policy.js';
 import { RetentionJob, setRetentionJob } from './retention/retention-job.js';
 import { healthRoutes } from './routes/health.js';
@@ -25,8 +25,8 @@ interface OpcoesApp {
   logger?: boolean;
   /** Gerador da camada 7; sem ele, o padrão pela configuração do .env */
   gerador?: AnswerGenerator;
-  /** Buscador da esteira; sem ele, o configurado em RETRIEVER (com embeddings, indexa a base ao subir) */
-  buscador?: Retriever;
+  /** Base já montada; sem ela, a dos arquivos com a busca de RETRIEVER (com embeddings, indexa os itens ao subir) */
+  knowledgeBase?: KnowledgeBase;
   /** Onde fica o gasto do dia e os bloqueios; sem ele, o arquivo de ESTADO_ARQUIVO (os testes usam a memória) */
   armazenamento?: StateStorage;
   /** Banco com cliente falso, para os testes; sem ele, o de DATABASE_URL (vazia: sem banco) */
@@ -67,9 +67,9 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
   });
   setGenerator(opcoes.gerador);
   // No híbrido, sem o modelo de embeddings a API sobe só com a busca por palavras, com erro no log
-  setRetriever(
-    opcoes.buscador ??
-      (await createRetrieverWithFallback(env.RETRIEVER, {
+  setKnowledgeBase(
+    opcoes.knowledgeBase ??
+      (await buildKnowledgeBase(fileKnowledge, {
         info: (mensagem) => app.log.info(mensagem),
         error: (mensagem) => app.log.error(mensagem),
       })),

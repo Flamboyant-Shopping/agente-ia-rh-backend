@@ -33,7 +33,7 @@ export interface SearchIndex {
   durationMs: number;
 }
 
-export async function createSearchIndex(items: KnowledgeItem[], embeddings: Embeddings): Promise<SearchIndex> {
+export async function createSearchIndex(items: readonly KnowledgeItem[], embeddings: Embeddings): Promise<SearchIndex> {
   const start = performance.now();
   const documents = items.flatMap(documentsFor);
   const store = await MemoryVectorStore.fromDocuments(documents, embeddings);

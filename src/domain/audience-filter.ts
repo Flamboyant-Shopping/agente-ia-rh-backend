@@ -16,6 +16,6 @@ function audienceMatches(audience: Audience, employee: Employee): boolean {
 }
 
 /** Itens da base que o perfil pode receber. Número não cadastrado não recebe nenhum. */
-export function itemsForEmployee(employee: Employee, items: KnowledgeItem[]): KnowledgeItem[] {
+export function itemsForEmployee(employee: Employee, items: readonly KnowledgeItem[]): KnowledgeItem[] {
   return items.filter((item) => audienceMatches(item.publico, employee));
 }

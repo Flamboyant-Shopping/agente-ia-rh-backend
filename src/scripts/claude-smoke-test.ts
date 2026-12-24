@@ -5,7 +5,7 @@ import { env } from '../env.js';
 import { processMessage } from '../pipeline/pipeline.js';
 
 const PERGUNTAS: { perfilId: string; mensagem: string }[] = [
-  { perfilId: 'bruno', mensagem: 'entrei dia 18, vou receber o vale cheio?' },
+  { perfilId: 'bruno', mensagem: 'se eu trabalhar só 12 dias, recebo o vale inteiro?' },
   { perfilId: 'bruno', mensagem: 'meu cartão ticket sumiu, o que eu faço e quanto custa?' },
   { perfilId: 'bruno', mensagem: 'se eu tirar férias continuo recebendo o ticket ou perco?' },
   { perfilId: 'carla', mensagem: 'meu convênio médico é apartamento ou enfermaria e quanto desconta?' },

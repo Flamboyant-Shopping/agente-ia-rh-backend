@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { KnowledgeItem } from '../domain/types.js';
 import { clearMemories, deleteMemory, restoreMemory, type ConversationMemory } from '../rag/memory.js';
 
 // Sessões do simulador, em memória. A cópia no banco e a retomada ficam em conversation-persistence.ts
@@ -37,8 +36,11 @@ export interface Session {
   pendingQuestions: string[];
   /** Respostas do atendente durante o transbordo */
   humanAgentMessages: HumanAgentMessage[];
-  /** Tema e itens da última resposta resolvida nas camadas 6 ou 7, para entender continuações */
-  lastAnswer?: { topic: string; usedItems: KnowledgeItem[]; confidence: number };
+  /**
+   * Tema e itens da última resposta resolvida nas camadas 6 ou 7, para entender continuações. Só os ids: a base pode
+   * mudar entre as mensagens, e quem usa procura os itens na base atual (camada 7)
+   */
+  lastAnswer?: { topic: string; usedItemIds: string[]; confidence: number };
   /** Conversa retomada com a identificação vencida: a próxima mensagem do colaborador pede os dados de novo */
   needsReverification?: boolean;
   /** Estava com o atendente quando a identificação venceu: volta para ele depois da nova confirmação */
