@@ -39,7 +39,7 @@ Os dados são fictícios: 5 perfis (`ana`, `bruno`, `carla`, `diego` e `nao-cada
 - Cada resposta do bot é um único balão, porque cada mensagem tem custo no WhatsApp. A confirmação de identidade e a resposta à dúvida pendente saem juntas.
 - O colaborador é tratado pelo primeiro nome; quando a resposta vai no balão da confirmação, o nome não se repete.
 - A busca é lexical: sinônimos sem palavras em comum não são reconhecidos. As `variacoes` da base compensam isso.
-- A conversa tem contexto: se a busca falha, ela é refeita juntando a pergunta anterior; mensagens como "nesse caso" e "como falei" reaproveitam os itens da última resposta.
+- A conversa tem contexto só nas continuações ("nesse caso", "como falei", "e onde...?"): se a busca falha, ela é refeita juntando a pergunta anterior ou reaproveita os itens da última resposta. Assunto novo, mesmo curto, não herda nada.
 
 ### 2.3.1 Memória e reescrita (camada 7)
 
@@ -174,6 +174,7 @@ Perguntas que a documentação não responde. Cada uma precisa de um responsáve
 | L-13 | Quais assuntos são sensíveis e devem ir direto ao atendente (ex.: desligamento, assédio, saúde)? | RH, Jurídico |
 | L-14 | Os alertas de conduta e burla devem ser notificados a alguém em tempo real? | RH, Segurança da Informação |
 | L-15 | **Pendência antes do piloto.** Quem relata uma ofensa ("meu chefe me chamou de burro") recebe a resposta de conduta e gera um alerta contra si, porque o filtro da camada 5 procura só a palavra. Como tratar esses relatos, e para quem encaminhar? O filtro não muda até a decisão. | RH |
+| L-16 | **Regra provisória em uso.** Quem é admitido antes da compra mensal (por volta do dia 15) recebe o proporcional e o primeiro valor integral quando? A base só explica quem entrou depois. O dia 15 conta como antes ou depois? Até a resposta, quem diz que entrou até o dia 15 recebe um texto fixo que encaminha ao DP (`src/pipeline/admission-rule.ts` e `messages.earlyAdmission`). | RH, DP |
 
 ## 5. Riscos de produto
 

@@ -12,7 +12,9 @@ import { layer5Safety } from './layers/layer5-safety.js';
 import { layer6Approved } from './layers/layer6-approved.js';
 import { layer7Generated } from './layers/layer7-generated.js';
 import { layer8Uncertain } from './layers/layer8-uncertain.js';
+import { asksAboutAnotherSubject, findAdmission } from './admission-rule.js';
 import type { Layer, Context, LayerResult } from './context.js';
+import { hasFollowUpSignal, isFollowUp, mentionsTopic } from './conversation.js';
 import { env } from '../env.js';
 import { countMessages, isLocked, recordMessage } from './employee-control.js';
 import { createGenerator, type LlmCall, type AnswerGenerator, type LlmInfo } from './generator.js';
@@ -147,15 +149,38 @@ async function runLayers(
     llmCalls: [],
   };
 
-  // Similaridade baixa: tenta de novo juntando a pergunta anterior do colaborador
+  /** Busca com a pergunta anterior junto da atual; undefined quando não acha nada na base */
+  async function searchJoined(previous: string): Promise<RankedItem[] | undefined> {
+    const question = `${previous} ${message}`;
+    const joined = await searchItems(question, employee);
+    if (!passesGenerated(joined[0], thresholds)) return undefined;
+    context.rankingWithContext = true;
+    context.rewrittenQuestion = question;
+    return joined;
+  }
+
+  // Só uma continuação usa a pergunta anterior: assunto novo fica com a busca da própria mensagem
   async function searchWithContext(): Promise<RankedItem[]> {
     const direct = await searchItems(message, employee);
     const directHasTopic = passesGenerated(direct[0], thresholds);
+    const { memory } = context;
+    const turns = await memory.turns();
+
+    // Admissão até o dia da compra: a resposta é um texto fixo, então a reescrita também não chama o Claude
+    const admission = findAdmission(
+      message,
+      turns.map(({ question }) => question),
+      isFollowUp(message, directHasTopic) || hasFollowUpSignal(message),
+    );
+    context.earlyAdmission = admission?.isEarly === true && !asksAboutAnotherSubject(context.text);
+    if (context.earlyAdmission && admission?.previousQuestion && !mentionsTopic(context.text)) {
+      const joined = await searchJoined(admission.previousQuestion);
+      if (joined) return joined;
+    }
 
     // Continuação, com chave: o Claude reescreve a pergunta a partir da memória e a busca usa a reescrita
-    if (needsRewrite(context.text, directHasTopic)) {
-      const { memory } = context;
-      const rewritten = await rewriteQuestion(generator, message, await memory.turns(), memory.summary);
+    if (!context.earlyAdmission && needsRewrite(message, directHasTopic)) {
+      const rewritten = await rewriteQuestion(generator, message, turns, memory.summary);
       if (rewritten) {
         context.llmCostUsd += rewritten.costUsd;
         context.llmCalls.push({ tipo: 'reescrita', custoUsd: rewritten.costUsd });
@@ -172,15 +197,10 @@ async function runLayers(
       }
     }
 
-    // Sem chave (ou se a reescrita falhar): similaridade baixa tenta de novo juntando a pergunta anterior
-    if (directHasTopic) return direct;
+    // Sem chave (ou se a reescrita falhar): continuação com similaridade baixa tenta de novo com a pergunta anterior
+    if (directHasTopic || !isFollowUp(message, directHasTopic)) return direct;
     const previous = session.history.filter((turn) => turn.question !== OMITTED_MESSAGE).at(-1)?.question;
-    if (!previous) return direct;
-    const joined = await searchItems(`${previous} ${message}`, employee);
-    if (!passesGenerated(joined[0], thresholds)) return direct;
-    context.rankingWithContext = true;
-    context.rewrittenQuestion = `${previous} ${message}`;
-    return joined;
+    return (previous && (await searchJoined(previous))) || direct;
   }
 
   const trace: TraceStep[] = [];

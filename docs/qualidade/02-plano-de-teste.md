@@ -135,7 +135,7 @@ Condições explícitas vêm da documentação e do código; implícitas (marcad
 
 ### 5.7 Camada 7 · Resposta gerada
 
-- **CT-43** A regra da base é aplicada ao caso concreto da pessoa (ex.: admissão no dia 10).
+- **CT-43** A regra da base é aplicada ao caso concreto da pessoa (ex.: admissão no dia 20). Até o dia 15, vale o CT-178.
 - **CT-44** Continuações ("como falei", "nesse caso") usam a pergunta ou o tema anterior.
 - **CT-45** Sem item com similaridade a partir de 0,25, o Claude não é chamado e a mensagem segue para a camada 8.
 - **CT-46** Resposta com `itensUsados` vazio ou com id não enviado é descartada ("resposta sem base") e segue para a camada 8.
@@ -311,6 +311,13 @@ Gerais
 - **CT-169** Conversa em uso não é tocada. A vencida sai mesmo com atendente e não pode ser retomada. A antiga ainda aberta perde as mensagens vencidas e o contexto. Bloqueio ativo fica. As listas em memória e o arquivo de estado perdem o que venceu.
 - **CT-170** A exclusão roda uma vez por dia, a partir das 3h de Brasília, ou quando a API e o banco voltarem. Depois de uma falha, tenta de novo em 30 minutos. O log e o `/api/health` não têm dados de colaborador.
 - **CT-171** O backup é conferido antes de qualquer limpeza, que só apaga `agente-rh-*.sql.gz` com mais de 30 dias e mantém os 3 mais recentes. Uma falha não apaga nada. O arquivo restaurado traz os dados de volta.
+- **CT-172** A avaliação da busca não usa o Claude nem o banco e sai com código 1 se um limite for descumprido na busca híbrida com o conjunto inteiro, ou se a quantidade de perguntas mudar sem os limites serem revistos.
+- **CT-173** A avaliação com o Claude não roda com `npm test`. Sem `--confirm`, só mostra as chamadas e o custo estimado. Não começa se a estimativa passar do custo máximo, e para antes da conversa que poderia passar dele.
+- **CT-174** Nenhuma avaliação grava no banco, mesmo com `DATABASE_URL` definida, nem no `estado.json`.
+- **CT-175** O texto das respostas é conferido por regras fixas. Até o dia 15, só o texto fixo passa, sem nenhuma chamada ao Claude; quem entrou nos dias 16 e 20 recebe o proporcional junto com o integral do mês seguinte.
+- **CT-176** Falha conhecida aparece no relatório sem reprovar, e o relatório avisa quando ela passa a acertar.
+- **CT-177** Só uma continuação (expressão como "nesse caso", começo com "e" ou pronome sem tema próprio) herda a pergunta anterior, os itens ou a última resposta. Assunto novo, mesmo curto ou começando com "e", termina na camada 8, sem item, sem `perguntaReescrita` e sem chamar o Claude.
+- **CT-178** Quem diz que entrou até o dia 15 ou antes da compra recebe o texto fixo provisório, sem chamar o Claude, quando a busca encontra `va-admissao-valor`. A continuação usa o dia da pergunta anterior, e o dia da mensagem atual vence. Do dia 16 em diante, a regra não se aplica, nem a quem cita um dia sem falar da própria admissão ou pergunta outra coisa (o cartão, o plano de saúde).
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -320,7 +327,7 @@ Gerais
 
 ## 6. Lacunas
 
-As lacunas L-01 a L-15 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso.md#4-lacunas). As que afetam diretamente este plano:
+As lacunas L-01 a L-16 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso.md#4-lacunas). As que afetam diretamente este plano:
 
 | Lacuna | Efeito no teste |
 | --- | --- |
@@ -333,6 +340,7 @@ As lacunas L-01 a L-15 estão em [01-revisao-do-recurso.md](01-revisao-do-recurs
 | L-12 | CT-53 a CT-55 dependem de julgamento; falta critério de aceite. |
 | L-13 | CT-40 é exercitado com uma cópia da base em memória, porque nenhum item real é sensível. |
 | L-15 | Os casos de alerta de conduta verificam a regra atual, que também marca quem relata uma ofensa. A regra precisa da decisão do RH antes do piloto. |
+| L-16 | CT-175 e CT-178 verificam o texto provisório da admissão até o dia 15, não a regra real. Quando o RH confirmar, mudam junto com `admission-rule.ts`. |
 
 ## 7. Riscos
 
@@ -342,7 +350,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 
 | Risco | Condições que o mitigam | Prioridade |
 | --- | --- | --- |
-| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55 | Alta |
+| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177, CT-178 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
 | R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |

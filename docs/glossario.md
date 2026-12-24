@@ -34,7 +34,8 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | condução da conversa | `conversationFlow` | valor `conversation-flow` |
 | fora de escopo | `outOfScope` | valor `out-of-scope` |
 | dado pessoal | `personalData` | valor `personal-data` |
-| continuação | `followUp` | |
+| continuação | `followUp` | `isFollowUp`; `hasFollowUpSignal` é só o sinal escrito |
+| admissão até o dia da compra | `earlyAdmission` | regra provisória (L-16) em `admission-rule.ts`; depois do dia 15, `lateAdmission` |
 | caso específico | `specificCase` | |
 | pergunta composta | `compoundQuestion` | |
 | lista de benefícios | `benefitsList` | |
@@ -128,6 +129,11 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | tabelas da exclusão | `RetentionRepository` | `PrismaRetentionRepository`; nos testes, `MemoryRetentionRepository` |
 | limpar o contexto da conversa | `clearContexts` / `withoutContext` | histórico, memória, resumo, dúvidas pendentes e última resposta |
 | esquecer o que venceu (memória) | `forgetExpiredRecords` / `forgetExpiredAttempts` | |
+| avaliação / isolamento | `evaluation` / `isolateEnvironment`, `assertNoDatabase` | em `src/evaluation/`; nenhuma avaliação usa o banco |
+| limites da busca | `checkSearchLimits` / `SearchMetrics` | em `search-limits.ts`, só para o híbrido com o conjunto inteiro |
+| caso da avaliação / falha conhecida | `EvaluationCase` / `knownFailure` | em `cases.ts`; a falha conhecida não reprova, e `fixed` avisa que passou a acertar |
+| regra de texto / o que precisa / o que não pode aparecer | `TextRule` / `required` / `forbidden` | `unless` é a exceção da frase |
+| custo máximo / repetições | `maxCostUsd` / `repetitions` | opções da avaliação com o Claude, em `claude-run.ts`; o controle do gasto é `CostGuard` |
 | usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH

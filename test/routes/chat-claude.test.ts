@@ -24,14 +24,14 @@ import { criarChatFalso, CUSTO_USO, CUSTO_USO_CURTO, PRECOS } from '../helpers/f
 // - o custo soma a chamada de reescrita e a de resposta
 
 const RESPOSTA_PADRAO = {
-  resposta: 'Bruno, como você entrou no dia 10, o mês da admissão é proporcional.',
+  resposta: 'Bruno, como você entrou no dia 20, o mês da admissão é proporcional.',
   tema: 'Vale Alimentação / Refeição',
   confianca: 0.9,
   itensUsados: ['va-admissao-valor'],
 };
 
 let saidaResposta: unknown = RESPOSTA_PADRAO;
-let textoReescrita = 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?';
+let textoReescrita = 'Fui admitido no dia 20, quanto recebo de vale alimentação no primeiro mês?';
 let falhar = false;
 
 const chat = criarChatFalso({
@@ -57,14 +57,15 @@ const teste = criarAppDeTeste({
   }),
 });
 
-const CASO_ESPECIFICO = 'Entrei no dia 10. Quando vou receber o valor cheio?';
-const CONTINUACAO = 'Como falei, eu entrei no dia 10. Neste caso, quanto eu receberia?';
+// Dia 20: até o dia 15, a resposta é um texto fixo, sem o Claude (ver admission-rule.test.ts)
+const CASO_ESPECIFICO = 'Entrei no dia 20. Quando vou receber o valor cheio?';
+const CONTINUACAO = 'Como falei, eu entrei no dia 20. Neste caso, quanto eu receberia?';
 
 const promptDa = (chamada: [BaseMessage[], unknown]) => JSON.stringify(chamada[0].map((mensagem) => mensagem.content));
 
 beforeEach(() => {
   saidaResposta = RESPOSTA_PADRAO;
-  textoReescrita = 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?';
+  textoReescrita = 'Fui admitido no dia 20, quanto recebo de vale alimentação no primeiro mês?';
   falhar = false;
   orcamento.reset();
   chat.resposta.mockClear();

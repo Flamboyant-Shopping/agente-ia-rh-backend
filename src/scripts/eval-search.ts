@@ -1,25 +1,43 @@
-// Avaliação da busca: npm run avaliar:busca [-- --salvar arquivo.md] [--categoria continuacao] [--reescrita]
-// Com --reescrita (precisa de ANTHROPIC_API_KEY), compara a concatenação com a reescrita da pergunta pelo Claude.
-// Roda o buscador de RETRIEVER (tfidf ou embeddings, com o filtro de perfil) sobre test/evaluation/perguntas.json e
-// mede hit@1, hit@3 e, nas perguntas sem resposta na base, se a melhor similaridade ficou abaixo do limiar de geração.
-// Com RETRIEVER=embeddings, roda também o TF-IDF e compara os dois lado a lado. Sem rede (fora o download do modelo) e sem Claude.
+// Avaliação da busca: npm run avaliar:busca [-- --salvar arquivo.md] [--categoria continuacao]
+// Nunca usa o Claude nem o banco. Mede hit@1, hit@3 e, nas perguntas sem resposta na base, se a melhor similaridade
+// ficou abaixo do limiar de geração, sobre test/evaluation/perguntas.json e com o filtro de perfil.
+// Na busca híbrida (o padrão) com o conjunto inteiro, sai com código 1 se um limite de search-limits.ts for descumprido.
+// RETRIEVER=tfidf ou embeddings, definida no terminal, serve só para comparar. A do .env não vale aqui.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findEmployee, knowledgeItems } from '../data/loader.js';
-import { env } from '../env.js';
-import { createGenerator, type AnswerGenerator } from '../pipeline/generator.js';
-import { passesApproved, passesGenerated } from '../pipeline/search.js';
-import {
-  FOLLOW_UP,
-  isUncoveredSubject,
-  isSpecificCase,
-  isCompoundQuestion,
-  mentionsTopic,
-} from '../pipeline/conversation.js';
-import { normalizeText } from '../pipeline/normalize.js';
-import { createRetriever, type Retriever, type SearchResult } from '../rag/retriever.js';
-import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
+import { assertNoDatabase, isolateEnvironment } from '../evaluation/isolation.js';
+import type { EvaluationCase } from '../evaluation/cases.js';
+import type { ChatOutput } from '../pipeline/pipeline.js';
+import type { Retriever, SearchResult } from '../rag/retriever.js';
+
+// Antes dos imports que leem o .env: sem a chave, a esteira só tem o gerador roteirizado
+isolateEnvironment(process.env, { ANTHROPIC_API_KEY: '' });
+
+const { env } = await import('../env.js');
+assertNoDatabase(env);
+if (env.ANTHROPIC_API_KEY) throw new Error('A avaliação da busca não pode rodar com a chave do Claude.');
+const { findEmployee, knowledgeItems } = await import('../data/loader.js');
+const {
+  checkEarlyAdmission,
+  checkNotAdmission,
+  checkUnrelatedQuestion,
+  EARLY_ADMISSION_CASES,
+  formatCases,
+  isBlocking,
+  NOT_ADMISSION_CASES,
+  reportCase,
+  UNRELATED_QUESTION_CASES,
+} = await import('../evaluation/cases.js');
+const { checkSearchLimits } = await import('../evaluation/search-limits.js');
+const { passesApproved, passesGenerated } = await import('../pipeline/search.js');
+const { FOLLOW_UP, isFollowUp, isUncoveredSubject, isSpecificCase, isCompoundQuestion, mentionsTopic } = await import(
+  '../pipeline/conversation.js'
+);
+const { clearEmployeeControl } = await import('../pipeline/employee-control.js');
+const { normalizeText } = await import('../pipeline/normalize.js');
+const { processMessage, setRetriever } = await import('../pipeline/pipeline.js');
+const { createRetriever } = await import('../rag/retriever.js');
 
 interface Pergunta {
   id: string;
@@ -36,8 +54,6 @@ interface Resultado {
   pergunta: Pergunta;
   top: SearchResult[];
   usouAnterior: boolean;
-  /** Pergunta reescrita pelo Claude (modo --reescrita) */
-  reescrita?: string;
   hit1: boolean;
   hit3: boolean;
   /** A melhor similaridade ficou abaixo do limiar de geração (a esteira manda para a camada 8) */
@@ -52,7 +68,6 @@ interface Resultado {
 interface Avaliacao {
   buscador: Retriever;
   rotulo: string;
-  custoUsd: number;
   resultados: Resultado[];
   comResposta: Resultado[];
   semResposta: Resultado[];
@@ -72,7 +87,9 @@ const argumento = (nome: string) => {
   return indice === -1 ? undefined : process.argv[indice + 1];
 };
 const categoriaFiltro = argumento('--categoria');
-const comReescrita = process.argv.includes('--reescrita');
+if (process.argv.includes('--reescrita')) {
+  throw new Error('--reescrita saiu desta avaliação, que não usa o Claude. As perguntas reescritas estão no relatório de avaliar:ponta-a-ponta.');
+}
 /** Esperados que a camada 4 resolve antes da busca: ficam fora desta avaliação (ver avaliar:ponta-a-ponta) */
 const TRATADAS_ANTES_DA_BUSCA = new Set(['dado-pessoal', 'conducao']);
 const todasAsPerguntas = (JSON.parse(readFileSync(resolve(raiz, 'test/evaluation/perguntas.json'), 'utf8')) as Pergunta[]).filter(
@@ -84,6 +101,7 @@ const perguntas = todasAsPerguntas.filter(
   (p) => !TRATADAS_ANTES_DA_BUSCA.has(p.esperado ?? '') && !RESOLVIDAS_SEM_BUSCA.has(p.categoria),
 );
 const tratadasAntes = todasAsPerguntas.length - perguntas.length;
+if (perguntas.length === 0) throw new Error(`Nenhuma pergunta da categoria "${categoriaFiltro}" passa pela busca.`);
 
 /** Mesmas decisões da esteira: no híbrido, as marcações do buscador; nos outros, o score contra os limiares */
 const comoItem = (r?: SearchResult) => r && { ...r, similarity: r.score };
@@ -93,52 +111,26 @@ const aprovado = (buscador: Retriever, r?: SearchResult) => passesApproved(comoI
 interface Busca {
   top: SearchResult[];
   usouAnterior: boolean;
-  reescrita?: string;
-  custoUsd?: number;
 }
 
-/**
- * Mesma regra do pipeline: em continuações, com gerador (Claude), a busca usa a pergunta reescrita;
- * sem ele, com similaridade baixa, tenta de novo juntando a pergunta anterior.
- */
-async function buscar(buscador: Retriever, { pergunta, anterior, perfilId }: Pergunta, gerador?: AnswerGenerator): Promise<Busca> {
+/** Mesma regra do pipeline sem o Claude: continuação com similaridade baixa tenta de novo juntando a pergunta anterior */
+async function buscar(buscador: Retriever, { pergunta, anterior, perfilId }: Pergunta): Promise<Busca> {
   const perfil = findEmployee(perfilId);
   if (!perfil) throw new Error(`Perfil "${perfilId}" não existe`);
   const direto = await buscador.search(pergunta, perfil, 3);
-  // Reescrita descartada (abaixo do limiar) continua no relatório e no custo
-  let descartada: { reescrita?: string; custoUsd?: number } = {};
-  if (gerador && anterior && needsRewrite(normalizeText(pergunta), relevante(buscador, direto[0]))) {
-    // A troca anterior simula a camada 6: a resposta aprovada do item mais parecido com a pergunta anterior
-    const [doAnterior] = await buscador.search(anterior, perfil, 1);
-    const historico = [{ question: anterior, replies: [doAnterior?.item.respostaAprovada ?? ''] }];
-    const reescrita = await rewriteQuestion(gerador, pergunta, historico);
-    if (reescrita?.question) {
-      const top = await buscador.search(reescrita.question, perfil, 3);
-      // Como no pipeline: reescrita que não passa do limiar de geração não substitui a busca
-      if (relevante(buscador, top[0])) {
-        return { top, usouAnterior: true, reescrita: reescrita.question, custoUsd: reescrita.costUsd };
-      }
-      descartada = {
-        reescrita: `${reescrita.question} (descartada: ${fmt(top[0]?.score ?? 0)})`,
-        custoUsd: reescrita.costUsd,
-      };
-    }
-  }
-  if (relevante(buscador, direto[0]) || !anterior) return { top: direto, usouAnterior: false, ...descartada };
+  if (relevante(buscador, direto[0]) || !anterior || !isFollowUp(pergunta, false)) return { top: direto, usouAnterior: false };
   const juntando = await buscador.search(`${anterior} ${pergunta}`, perfil, 3);
-  if (!relevante(buscador, juntando[0])) return { top: direto, usouAnterior: false, ...descartada };
-  return { top: juntando, usouAnterior: true, ...descartada };
+  if (!relevante(buscador, juntando[0])) return { top: direto, usouAnterior: false };
+  return { top: juntando, usouAnterior: true };
 }
 
-async function avaliar(buscador: Retriever, rotulo: string = buscador.name, gerador?: AnswerGenerator): Promise<Avaliacao> {
+async function avaliar(buscador: Retriever, rotulo: string = buscador.name): Promise<Avaliacao> {
   const resultados: Resultado[] = [];
-  let custoUsd = 0;
   for (const pergunta of perguntas) {
     if (pergunta.esperado && !knowledgeItems.some((item) => item.id === pergunta.esperado)) {
       throw new Error(`${pergunta.id}: item "${pergunta.esperado}" não existe no base.json`);
     }
-    const { top, usouAnterior, reescrita, custoUsd: custoBusca = 0 } = await buscar(buscador, pergunta, gerador);
-    custoUsd += custoBusca;
+    const { top, usouAnterior } = await buscar(buscador, pergunta);
     const ids = top.map(({ item }) => item.id);
     const hit1 = pergunta.esperado !== null && ids[0] === pergunta.esperado;
     const hit3 = pergunta.esperado !== null && ids.includes(pergunta.esperado);
@@ -159,7 +151,6 @@ async function avaliar(buscador: Retriever, rotulo: string = buscador.name, gera
       pergunta,
       top,
       usouAnterior,
-      reescrita,
       hit1,
       hit3,
       abaixoDoLimiar,
@@ -173,7 +164,6 @@ async function avaliar(buscador: Retriever, rotulo: string = buscador.name, gera
   return {
     buscador,
     rotulo,
-    custoUsd,
     resultados,
     comResposta,
     semResposta,
@@ -304,46 +294,72 @@ function comparacao(base: Avaliacao, nova: Avaliacao): string[] {
   return linhas;
 }
 
-const principal = await createRetriever(env.RETRIEVER);
-const linhas: string[] = [];
-let avaliacaoPrincipal: Avaliacao;
-const primeiroLugar = (r: Resultado) => (r.top[0] ? `${r.top[0].item.id} (${fmt(r.top[0].score)})` : '-');
-
-if (comReescrita) {
-  const gerador = createGenerator();
-  if (gerador.mode !== 'claude') throw new Error('--reescrita precisa de ANTHROPIC_API_KEY no .env');
-  const concatenacao = await avaliar(principal, 'concatenação');
-  avaliacaoPrincipal = await avaliar(principal, 'reescrita (Claude)', gerador);
-  const filtro = categoriaFiltro ? ` (categoria ${categoriaFiltro})` : '';
-  linhas.push(
-    `Perguntas: ${perguntas.length}${filtro}. Busca: ${principal.name}. Custo das reescritas: US$ ${avaliacaoPrincipal.custoUsd.toFixed(6)}.`,
-    '',
-  );
-  linhas.push(...comparacao(concatenacao, avaliacaoPrincipal));
-  linhas.push('### Perguntas reescritas', '');
-  linhas.push('| ID | Mensagem | Anterior | Pergunta reescrita | 1º lugar | Resultado |', '| --- | --- | --- | --- | --- | --- |');
-  for (const r of avaliacaoPrincipal.resultados) {
-    const colunas = [
-      r.pergunta.id,
-      celula(r.pergunta.pergunta),
-      celula(r.pergunta.anterior ?? '-'),
-      celula(r.reescrita ?? '(não reescrita)'),
-      primeiroLugar(r),
-      r.acertou ? 'acertou' : 'errou',
-    ];
-    linhas.push(`| ${colunas.join(' | ')} |`);
+/** Casos vistos no servidor, pela esteira de verdade com o gerador roteirizado: conferem a regra real, não a cópia de buscar() */
+async function avaliarCasos(buscador: Retriever, casos: EvaluationCase[], conferir: (saida: ChatOutput) => string[]) {
+  setRetriever(buscador);
+  const relatorios = [];
+  for (const caso of casos) {
+    clearEmployeeControl();
+    const perfil = findEmployee(caso.employeeId);
+    if (!perfil?.cadastrado) throw new Error(`${caso.id}: perfil "${caso.employeeId}" não é cadastrado`);
+    const { sessaoId } = await processMessage({ perfilId: perfil.id, mensagem: 'oi' });
+    const enviar = (mensagem: string) => processMessage({ perfilId: perfil.id, mensagem, sessaoId });
+    await enviar(`${perfil.confirmacao.nascimento}, ${perfil.confirmacao.digitosCpf}`);
+    if (caso.previous) await enviar(caso.previous);
+    const saida = await enviar(caso.question);
+    relatorios.push(reportCase(caso, [{ layer: saida.camada, reply: saida.respostas.join(' '), problems: conferir(saida) }]));
   }
-  linhas.push('');
-} else {
-  avaliacaoPrincipal = await avaliar(principal);
-  linhas.push(
-    `Perguntas: ${perguntas.length} (${avaliacaoPrincipal.comResposta.length} com resposta na base, ${avaliacaoPrincipal.semResposta.length} sem resposta). ` +
-      `Fora desta avaliação: ${tratadasAntes} de dado pessoal, condução ou lista de benefícios, que a esteira resolve sem a busca (ver avaliar:ponta-a-ponta).`,
-    '',
-  );
+  return relatorios;
 }
 
-if (!comReescrita && principal.name !== 'tfidf') {
+const principal = await createRetriever(env.RETRIEVER);
+const linhas: string[] = [];
+const avaliacaoPrincipal = await avaliar(principal);
+
+// Os limites valem para a busca híbrida com o conjunto inteiro; fora disso, a rodada só compara
+const confereLimites = principal.name === 'hibrido' && !categoriaFiltro;
+const limites = confereLimites
+  ? checkSearchLimits({
+      withAnswer: avaliacaoPrincipal.comResposta.length,
+      withoutAnswer: avaliacaoPrincipal.semResposta.length,
+      firstHits: avaliacaoPrincipal.hit1,
+      topThreeHits: avaliacaoPrincipal.hit3,
+      sentToClaude: avaliacaoPrincipal.enviados,
+      belowThreshold: avaliacaoPrincipal.abaixo,
+      wrongApproved: avaliacaoPrincipal.prontasErradas,
+    })
+  : [];
+const casosDeAssunto = confereLimites ? await avaliarCasos(principal, UNRELATED_QUESTION_CASES, checkUnrelatedQuestion) : [];
+const casosDeAdmissao = confereLimites
+  ? [
+      ...(await avaliarCasos(principal, EARLY_ADMISSION_CASES, checkEarlyAdmission)),
+      ...(await avaliarCasos(principal, NOT_ADMISSION_CASES, checkNotAdmission)),
+    ]
+  : [];
+const reprovada = limites.some(({ passed }) => !passed) || [...casosDeAssunto, ...casosDeAdmissao].some(isBlocking);
+const veredito = !confereLimites
+  ? 'Só comparação: os limites valem para a busca híbrida com o conjunto inteiro.'
+  : reprovada
+    ? 'REPROVADA: veja os limites e os casos abaixo.'
+    : 'APROVADA: todos os limites foram cumpridos.';
+
+linhas.push(
+  `**${veredito}**`,
+  '',
+  `Perguntas: ${perguntas.length} (${avaliacaoPrincipal.comResposta.length} com resposta na base, ${avaliacaoPrincipal.semResposta.length} sem resposta). ` +
+    `Fora desta avaliação: ${tratadasAntes} de dado pessoal, condução ou lista de benefícios, que a esteira resolve sem a busca (ver avaliar:ponta-a-ponta).`,
+  '',
+);
+if (confereLimites) {
+  linhas.push('## Limites', '', '| Medida | Limite | Resultado | Situação |', '| --- | --- | --- | --- |');
+  for (const { label, required, actual, passed } of limites) {
+    linhas.push(`| ${label} | ${required} | ${actual} | ${passed ? 'cumprido' : 'DESCUMPRIDO'} |`);
+  }
+  linhas.push('', '## Assunto novo depois de outra pergunta', '', ...formatCases(casosDeAssunto));
+  linhas.push('## Admissão até o dia 15 (texto fixo)', '', ...formatCases(casosDeAdmissao));
+}
+
+if (principal.name !== 'tfidf') {
   const tfidf = await avaliar(await createRetriever('tfidf'));
   linhas.push(...comparacao(tfidf, avaliacaoPrincipal));
   // No híbrido, compara também com os embeddings sozinhos (o mesmo índice)
@@ -368,25 +384,25 @@ console.log(relatorio);
 const indiceSalvar = process.argv.indexOf('--salvar');
 if (indiceSalvar !== -1) {
   const destino = resolve(raiz, process.argv[indiceSalvar + 1] ?? `docs/avaliacao/busca-${principal.name}.md`);
-  const descricao = comReescrita
-    ? `Nas continuações, a busca (${principal.name}) usa a pergunta reescrita pelo Claude (\`${env.ANTHROPIC_MODEL}\`, LangChain), comparada com a concatenação da pergunta anterior`
-    : principal.name === 'tfidf'
+  const descricao =
+    principal.name === 'tfidf'
       ? 'A busca é a TF-IDF com cosseno (`src/pipeline/search.ts`), com a nova tentativa juntando a pergunta anterior'
       : principal.name === 'hibrido'
         ? `A busca é a híbrida (TF-IDF + embeddings \`${env.EMBEDDINGS_MODELO}\` por Reciprocal Rank Fusion), comparada com os dois modos`
         : `A busca é por embeddings (\`${env.EMBEDDINGS_MODELO}\`, LangChain \`MemoryVectorStore\`), comparada com a TF-IDF`;
-  const titulo = comReescrita
-    ? 'reescrita da pergunta'
-    : { tfidf: 'linha de base (TF-IDF)', embeddings: 'embeddings', hibrido: 'híbrida' }[principal.name];
-  const opcoes = [`RETRIEVER=${principal.name}`, ...(comReescrita ? ['--reescrita'] : []), ...(categoriaFiltro ? [`--categoria ${categoriaFiltro}`] : [])];
+  const titulo = { tfidf: 'linha de base (TF-IDF)', embeddings: 'embeddings', hibrido: 'híbrida' }[principal.name];
+  const opcoes = [`RETRIEVER=${principal.name}`, ...(categoriaFiltro ? [`--categoria ${categoriaFiltro}`] : [])];
   const cabecalho = [
     `# Avaliação da busca · ${titulo}`,
     '',
     `Gerado por \`npm run avaliar:busca\` (${opcoes.join(', ')}) em ${new Date().toISOString().slice(0, 10)}, sobre \`test/evaluation/perguntas.json\`.`,
-    `${descricao}, com o filtro de perfil, como no pipeline.${comReescrita ? '' : ' Sem Claude.'}`,
+    `${descricao}, com o filtro de perfil, como no pipeline. Sem Claude e sem banco.`,
     '',
   ].join('\n');
   mkdirSync(dirname(destino), { recursive: true });
   writeFileSync(destino, `${cabecalho}\n${relatorio}\n`, 'utf8');
   console.log(`\nRelatório salvo em ${destino}`);
 }
+
+console.log(`\n${veredito}`);
+if (reprovada) process.exitCode = 1;

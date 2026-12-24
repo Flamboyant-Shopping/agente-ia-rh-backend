@@ -21,14 +21,16 @@ import { keyPaths } from '../helpers/key-paths.js';
 // - erros: todos em { erro }
 
 const RESPOSTA_CLAUDE = {
-  resposta: 'Bruno, como você entrou no dia 10, o mês da admissão é proporcional.',
+  resposta: 'Bruno, como você entrou no dia 20, o mês da admissão é proporcional.',
   tema: 'Vale Alimentação / Refeição',
   confianca: 0.9,
   itensUsados: ['va-admissao-valor'],
 };
-const PERGUNTA_REESCRITA = 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?';
-const CASO_ESPECIFICO = 'Entrei no dia 10. Quando vou receber o valor cheio?';
-const CONTINUACAO = 'Como falei, eu entrei no dia 10. Neste caso, quanto eu receberia?';
+const PERGUNTA_REESCRITA = 'Fui admitido no dia 20, quanto recebo de vale alimentação no primeiro mês?';
+// Dia 20: até o dia 15, a resposta é um texto fixo, sem o Claude (ver admission-rule.test.ts)
+const CASO_ESPECIFICO = 'Entrei no dia 20. Quando vou receber o valor cheio?';
+const CONTINUACAO = 'Como falei, eu entrei no dia 20. Neste caso, quanto eu receberia?';
+const ADMISSAO_ATE_DIA_15 = 'Entrei no dia 10. Quando vou receber o valor cheio?';
 const CONFIRMACAO_ERRADA = '01/01/2000, 999';
 // Sem item relevante na base: vai para a camada 8 sem chamar o Claude e vira lacuna (ver chat-claude.test.ts)
 const SEM_INFORMACAO = 'como funciona o vale transporte intermunicipal?';
@@ -253,6 +255,13 @@ describe('contrato da API: POST /api/chat', () => {
     const saida = await perguntar('bruno', CASO_ESPECIFICO);
     expect(saida.camada).toBe(7);
     expectKeys(saida, [...CHAT_KEYS, ...USED_ITEMS_KEYS, ...CLAUDE_CALL_KEYS]);
+  });
+
+  it('texto fixo da admissão até o dia 15 (camada 7, sem o Claude): as mesmas chaves da resposta pronta', async () => {
+    const saida = await perguntar('bruno', ADMISSAO_ATE_DIA_15);
+    expect(saida.camada).toBe(7);
+    expect(saida.llm.chamadas).toEqual([]);
+    expectKeys(saida, [...CHAT_KEYS, ...USED_ITEMS_KEYS]);
   });
 
   it('continuação com a pergunta reescrita', async () => {

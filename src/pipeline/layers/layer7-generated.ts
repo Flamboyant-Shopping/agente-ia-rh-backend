@@ -2,13 +2,14 @@ import { knowledgeItems as allItems, topics } from '../../data/loader.js';
 import { itemsForEmployee } from '../../domain/audience-filter.js';
 import type { KnowledgeItem, Employee } from '../../domain/types.js';
 import { withinMargin, passesGenerated, type RankedItem } from '../search.js';
+import { ADMISSION_ITEM_ID } from '../admission-rule.js';
 import type { Layer, Context } from '../context.js';
 import {
   isUncoveredSubject,
   isConversationFlow,
   isBenefitsList,
   mentionedTopics,
-  looksLikeFollowUp,
+  isFollowUp,
   removeLeadingGreeting,
   CONVERSATION_FLOW_TOPIC,
   PERSONAL_DATA_TOPIC,
@@ -24,7 +25,7 @@ export const MIN_CONFIDENCE = 0.5;
 export const HUMAN_AGENT_OFFER_CONFIDENCE = 0.7;
 
 /** Itens da base que vão para o gerador; vazio quando nenhum é relevante */
-async function pickCandidates({ ranking, thresholds, mainItem, session, text }: Context): Promise<RankedItem[]> {
+async function pickCandidates({ ranking, thresholds, mainItem, session, message, text }: Context): Promise<RankedItem[]> {
   // Itens sensíveis nunca entram numa resposta gerada
   // Os 3 primeiros relevantes e os seguintes quase empatados com o 1º (MARGEM_TRECHOS, até MAX_TRECHOS)
   const candidates = (await ranking())
@@ -37,9 +38,9 @@ async function pickCandidates({ ranking, thresholds, mainItem, session, text }: 
   }
   if (candidates.length > 0) return coverMentionedTopics(candidates, await ranking(), text);
 
-  // Continuação da resposta anterior: usa os itens do tema dela
+  // Continuação da resposta anterior: usa os itens do tema dela. Assunto novo, mesmo curto, não herda nada
   const previous = session.lastAnswer;
-  if (!previous || !looksLikeFollowUp(text)) return [];
+  if (!previous || !isFollowUp(message, false)) return [];
   return previous.usedItems
     .filter((item) => !item.sensivel)
     .map((item) => ({ item, similarity: previous.confidence }));
@@ -88,12 +89,21 @@ export const layer7Generated: Layer = async (context) => {
   if (!employee.cadastrado) return null;
   const name = omitName ? undefined : employee.primeiroNome;
 
-  // Assunto de Pessoas sem conteúdo na base (bônus, feriado...): camada 8, sem chamar o gerador
-  if (isUncoveredSubject(text)) return null;
-
   // "Quais benefícios eu tenho?": sem busca, um trecho por tema liberado para o perfil
   const benefitsList = isBenefitsList(text);
   const candidates = benefitsList ? oneItemPerTopic(employee) : await pickCandidates(context);
+
+  // Admissão até o dia da compra: texto fixo, sem chamar o gerador (admission-rule.ts).
+  // Antes da trava abaixo, porque "fui admitido no dia 10" sozinho conta como assunto sem conteúdo
+  const admission = candidates.find(({ item }) => item.id === ADMISSION_ITEM_ID);
+  if (context.earlyAdmission && admission) {
+    session.consecutiveUncertain = 0;
+    return { replies: [messages.earlyAdmission], confidence: admission.similarity, usedItems: [admission.item] };
+  }
+
+  // Assunto de Pessoas sem conteúdo na base (bônus, feriado...): camada 8, sem chamar o gerador
+  if (isUncoveredSubject(text)) return null;
+
   if (candidates.length === 0) {
     // Mensagem que só anuncia uma nova dúvida: convite fixo, sem chamar o gerador
     if (isConversationFlow(text)) {

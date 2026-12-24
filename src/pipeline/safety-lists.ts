@@ -86,6 +86,7 @@ export const PEOPLE_SUBJECTS: RegExp[] = [
   /\b(demissao|demitid[oa]s?|rescisao|desligamento)\b/,
   /\b(treinamentos?|capacitac\w*|cursos?)\b/,
   /\buniformes?\b/,
+  /\bcreche\b/,
 ];
 
 export function matchesAny(text: string, patterns: RegExp[]): boolean {
