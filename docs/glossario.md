@@ -199,6 +199,13 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | confiança | `confidence` | |
 | itens usados | `usedItems` (API) / `usedItemIds` (saída do Claude) | |
 | item principal | `mainItem` | achado pela camada 6 e passado à 7 |
+| versão do item / conteúdo da versão | `KnowledgeItemVersion` / `VersionContent` | tabelas `knowledge_items`, `knowledge_item_versions` e `knowledge_variations` |
+| hash do conteúdo | `contentHash` | |
+| aprovado por / aprovado em / válido até | `approvedBy` / `approvedAt` / `validUntil` | |
+| inativado em | `inactivatedAt` | |
+| carga da base / plano da carga | `runLoad` / `planLoad` | comando `knowledge:load` |
+| conferência da base | `runCheck` | comando `knowledge:check` |
+| perfil enviado ao Claude | `ClaudeProfile` | só o primeiro nome |
 | menciona tema / temas mencionados | `mentionsTopic` / `mentionedTopics` | |
 | normalizar / tokenizar | `normalizeText` / `tokenize` | |
 
@@ -236,6 +243,9 @@ Outros termos para itens futuros: Vale Alimentação sozinho `food-allowance`, V
 | canal da conversa (banco) | simulador | `simulator` |
 | situação da conversa (banco) | bot, atendente, encerrada | `bot`, `human_agent`, `closed` (com sublinhado: o Prisma não aceita hífen) |
 | autor da mensagem (banco) | colaborador, bot, atendente | `employee`, `bot`, `human_agent` |
+| situação da versão do item (banco) | rascunho, aprovada, inativa | `draft`, `approved`, `inactive` |
+| origem da versão do item (banco) | carga do base.json, alteração por fora dela | `base_json`, `manual` |
+| resultado da carga por item | novo, versão nova, igual, conflito, fora do arquivo | `create`, `update`, `unchanged`, `conflict`, `missing` |
 | temas internos | `conducao`, `fora-de-escopo`, `dado-pessoal` | `conversation-flow`, `out-of-scope`, `personal-data` |
 | situação do tema | `piloto`, `a-preencher`, `aguarda-definicoes` | `pilot`, `pending-content`, `awaiting-decisions` |
 | nível | `auxiliar`, `assistente`, `encarregado`, `lider`, `analista`, `coordenador`, `gerente`, `estagiario` | `aide`, `assistant`, `supervisor`, `team-lead`, `analyst`, `coordinator`, `manager`, `intern` |
@@ -352,7 +362,7 @@ O valor `hibrido` de `RETRIEVER` passa a ser `hybrid`. Na etapa das variáveis, 
 | `avaliar:busca` | `eval:search` |
 | `avaliar:ponta-a-ponta` | `eval:e2e` |
 
-Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`.
+Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`, `knowledge:load`, `knowledge:check`.
 
 ## Pastas e arquivos
 

@@ -323,6 +323,12 @@ Gerais
 - **CT-181** Base inválida ou que falha ao montar não entra em uso: a atual continua e o motivo vai para o log. No híbrido sem o modelo de vetores, a base nova entra só com a busca por palavras.
 - **CT-182** A conversa que guardou um item confere de novo na base atual: alterado, vale o texto novo; removido, fora do público do perfil ou sensível, não é usado.
 - **CT-183** A avaliação da busca reprova se o 1º lugar, a similaridade ou a decisão de alguma das 94 perguntas mudar em relação à referência gravada, em qualquer dos três modos, ou se a referência não existir.
+- **CT-184** Do perfil, só o primeiro nome vai para o Claude, na resposta, na reescrita e no resumo. Qualquer outro campo, inclusive um novo no `employees.json`, reprova o teste.
+- **CT-185** A carga da base só grava com `--write`. Item igual não muda; diferente ganha outra versão e inativa a anterior; de outra origem ou inativado no banco é conflito e não é sobrescrito; fora do arquivo só gera aviso. Os itens entram aprovados pela carga inicial, com a anotação "a validar".
+- **CT-186** A carga é uma transação só e uma por vez: com falha no meio ou outra carga em andamento, nada é gravado.
+- **CT-187** A conferência compara o banco com o `base.json` em todos os campos, aponta item ausente, a mais, sem versão aprovada ou com hash errado, e sai com código 1 em qualquer diferença.
+- **CT-188** O banco recusa duas versões aprovadas do mesmo item, aprovação sem responsável ou data e qualquer mudança em versão aprovada ou nas variações dela.
+- **CT-189** A API não usa as tabelas da base, a exclusão por prazo não mexe nelas e o backup as inclui.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -357,7 +363,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 | --- | --- | --- |
 | R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
-| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92 | Alta |
+| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |
 | R-07 Dependência da Anthropic | CT-45, CT-50, CT-51, CT-95 | Alta |
 | R-08 Política da Meta | CT-77, CT-78, CT-96 (um balão por resposta, custo) | Média |

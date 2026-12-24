@@ -156,3 +156,75 @@ model LlmUsage {
   @@index([conversationId])
   @@map("llm_usage")
 }
+
+/// Só a versão approved vale. A draft pode ser editada; a approved só pode passar a inactive
+enum KnowledgeVersionStatus {
+  draft
+  approved
+  inactive
+
+  @@map("knowledge_version_status")
+}
+
+/// De onde veio a versão: a carga do base.json ou uma alteração feita por fora dela
+enum KnowledgeSource {
+  base_json
+  manual
+
+  @@map("knowledge_source")
+}
+
+/// Base de conhecimento, ainda sem uso no atendimento: a API lê só o base.json. O id é o do arquivo (va-valor)
+model KnowledgeItem {
+  id        String                 @id
+  createdAt DateTime               @map("created_at") @db.Timestamptz(3)
+  versions  KnowledgeItemVersion[]
+
+  @@map("knowledge_items")
+}
+
+/// O Prisma não representa as travas da migration knowledge_base: uma só versão aprovada por item, responsável e data
+/// na aprovação, e versão aprovada ou inativa que não muda
+model KnowledgeItemVersion {
+  id             String                 @id @db.Uuid
+  itemId         String                 @map("item_id")
+  version        Int
+  status         KnowledgeVersionStatus
+  source         KnowledgeSource
+  /// SHA-256 do conteúdo, inclusive das variações (src/knowledge/version-content.ts)
+  contentHash    String                 @map("content_hash")
+  area           String
+  /// Nome do tema em topics.json
+  topic          String
+  mainQuestion   String                 @map("main_question")
+  approvedAnswer String                 @map("approved_answer")
+  /// Campo ausente: vale para todos. Formato em src/knowledge/version-content.ts
+  audience       Json                   @db.JsonB
+  sensitive      Boolean
+  /// Anotação interna ("a validar"): nunca vai para o Claude, o chat ou a API
+  internalNote   String?                @map("internal_note")
+  reviewOwner    String                 @map("review_owner")
+  reviewedOn     DateTime               @map("reviewed_on") @db.Date
+  approvedBy     String?                @map("approved_by")
+  approvedAt     DateTime?              @map("approved_at") @db.Timestamptz(3)
+  /// Vazia: sem prazo
+  validUntil     DateTime?              @map("valid_until") @db.Date
+  inactivatedAt  DateTime?              @map("inactivated_at") @db.Timestamptz(3)
+  createdAt      DateTime               @map("created_at") @db.Timestamptz(3)
+  item           KnowledgeItem          @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  variations     KnowledgeVariation[]
+
+  @@unique([itemId, version])
+  @@map("knowledge_item_versions")
+}
+
+model KnowledgeVariation {
+  versionId String               @map("version_id") @db.Uuid
+  /// Ordem no arquivo, a partir de 0
+  position  Int
+  text      String
+  version   KnowledgeItemVersion @relation(fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([versionId, position])
+  @@map("knowledge_variations")
+}

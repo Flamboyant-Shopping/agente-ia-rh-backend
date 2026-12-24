@@ -284,3 +284,84 @@ DELETE FROM conversations WHERE employee_id = 'teste-retencao';
 EOF
 docker compose restart agente-rh-api
 ```
+
+## 10. Base de conhecimento no banco
+
+As tabelas `knowledge_*` guardam os itens do `base.json` com versões. O atendimento ainda não as usa: a API lê só o arquivo, e a carga nunca roda sozinha. Os dois comandos usam a conexão da API (`agente_rh_app`) e o `base.json` que está dentro da imagem.
+
+Antes de publicar esta versão, faça um backup (seção 6). Depois de publicar, faça outro: um backup anterior a estas tabelas, restaurado sobre um banco que já as tem, faz a migration falhar na subida seguinte.
+
+**1. Simular.** Nada é gravado:
+
+```bash
+docker compose exec -T agente-rh-api node dist/scripts/load-knowledge-base.js; echo "saída: $?"
+```
+
+Esperado na primeira vez: `SIMULAÇÃO, nada foi gravado`, `Novos: 16` e saída 0.
+
+**2. Gravar:**
+
+```bash
+docker compose exec -T agente-rh-api node dist/scripts/load-knowledge-base.js --write; echo "saída: $?"
+```
+
+Esperado: `gravação concluída`, `Novos: 16` e saída 0. Os itens entram como aprovados pela "carga inicial do base.json", só para a homologação.
+
+**3. Repetir sem duplicar.** Rode de novo o comando do passo 2. Esperado: `Novos: 0. Com versão nova: 0. Iguais: 16` e saída 0.
+
+**4. Conferir** o banco com o arquivo, campo a campo:
+
+```bash
+docker compose exec -T agente-rh-api node dist/scripts/check-knowledge-base.js; echo "saída: $?"
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -c "SELECT status, approved_by, count(*), count(internal_note) AS notes FROM knowledge_item_versions GROUP BY 1, 2"
+```
+
+Esperado: `Conferência aprovada` e saída 0; depois, uma linha com `approved`, `carga inicial do base.json`, 16 e 14 (os itens com a anotação "a validar").
+
+**5. Testar as travas** com o usuário da API. Cada tentativa é desfeita, mesmo que o banco a aceite:
+
+```bash
+docker compose exec -T agente-rh-api node --input-type=module - <<'EOF'
+import pg from 'pg';
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+const copy = (changes) => `INSERT INTO knowledge_item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('id', gen_random_uuid(), 'version', 99${changes}))).* FROM knowledge_item_versions v WHERE item_id = 'va-valor' AND status = 'approved'`;
+const attempts = {
+  'editar aprovada': "UPDATE knowledge_item_versions SET approved_answer = 'x' WHERE status = 'approved'",
+  'apagar aprovada': "DELETE FROM knowledge_item_versions WHERE status = 'approved'",
+  'editar variação': "UPDATE knowledge_variations SET text = 'x'",
+  'duas aprovadas': copy(''),
+  'aprovar sem responsável': copy(", 'approved_by', NULL"),
+  'aprovar sem data': copy(", 'approved_at', NULL"),
+};
+for (const [name, sql] of Object.entries(attempts)) {
+  await client.query('BEGIN');
+  await client.query(sql).then((r) => console.log('ERRO, permitido:', name, r.rowCount), (e) => console.log('negado:', name, '|', e.message));
+  await client.query('ROLLBACK');
+}
+await client.end();
+EOF
+```
+
+Esperado: seis linhas começando com `negado`. Rode depois do passo 2: com as tabelas vazias, não há o que negar.
+
+**6. Testar duas cargas ao mesmo tempo.** O primeiro comando segura a trava por 20 segundos; rode o segundo logo em seguida:
+
+```bash
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -c 'SELECT pg_advisory_xact_lock(5400540), pg_sleep(20)' > /dev/null &
+sleep 3; docker compose exec -T agente-rh-api node dist/scripts/load-knowledge-base.js --write; echo "saída: $?"
+```
+
+Esperado: `Outra carga da base está em andamento` e saída 1.
+
+**7. Conferir o backup.** Rode o `scripts/backup.sh` (seção 6) e conte as tabelas da base no arquivo mais recente:
+
+```bash
+gunzip -c "$(ls -t /opt/agente-ia-rh/backup/agente-rh-*.sql.gz | head -n 1)" | grep -c '^COPY public.knowledge_'    # esperado: 3
+```
+
+**Mensagens da carga:**
+
+- **`CONFLITO`:** o item foi alterado ou inativado no banco por fora da carga. Ele não é sobrescrito, os outros são gravados, e a saída é 1. Alguém precisa decidir qual texto vale.
+- **`AVISO`:** o item está aprovado no banco e saiu do `base.json`. Nada muda nele, mas a conferência aponta a diferença.
+- **`O comando parou com erro`:** a carga grava tudo ou nada. Rode a conferência para ver como o banco ficou.

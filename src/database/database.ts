@@ -37,7 +37,7 @@ function decodeOrKeep(text: string): string {
 }
 
 /** Motivo da falha numa linha, sem a URL e sem a senha (nem codificada, nem decodificada) */
-function describeError(error: unknown, databaseUrl: string): string {
+export function describeError(error: unknown, databaseUrl: string): string {
   const password = /:\/\/[^:@/]*:(.*)@/.exec(databaseUrl)?.[1];
   const secrets = password ? [databaseUrl, password, decodeOrKeep(password)] : [databaseUrl];
   return secrets
