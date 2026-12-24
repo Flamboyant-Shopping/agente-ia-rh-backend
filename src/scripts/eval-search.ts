@@ -1,15 +1,18 @@
 // Avaliação da busca: npm run avaliar:busca [-- --salvar arquivo.md] [--categoria continuacao]
 // Nunca usa o Claude nem o banco. Mede hit@1, hit@3 e, nas perguntas sem resposta na base, se a melhor similaridade
 // ficou abaixo do limiar de geração, sobre test/evaluation/perguntas.json e com o filtro de perfil.
-// Na busca híbrida (o padrão) com o conjunto inteiro, sai com código 1 se um limite de search-limits.ts for descumprido.
+// Na busca híbrida (o padrão) com o conjunto inteiro, sai com código 1 se um limite de search-limits.ts for descumprido ou
+// se alguma pergunta mudar em relação à referência (test/evaluation/search-reference.json), em qualquer dos três modos.
 // RETRIEVER=tfidf ou embeddings, definida no terminal, serve só para comparar. A do .env não vale aqui.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertNoDatabase, isolateEnvironment } from '../evaluation/isolation.js';
 import type { EvaluationCase } from '../evaluation/cases.js';
+import type { SearchMeasure, SearchQuestion } from '../evaluation/search-measure.js';
+import type { SearchReference } from '../evaluation/search-reference.js';
 import type { ChatOutput } from '../pipeline/pipeline.js';
-import type { Retriever, SearchResult } from '../rag/retriever.js';
+import type { Retriever } from '../rag/retriever.js';
 
 // Antes dos imports que leem o .env: sem a chave, a esteira só tem o gerador roteirizado
 isolateEnvironment(process.env, { ANTHROPIC_API_KEY: '' });
@@ -17,43 +20,35 @@ isolateEnvironment(process.env, { ANTHROPIC_API_KEY: '' });
 const { env } = await import('../env.js');
 assertNoDatabase(env);
 if (env.ANTHROPIC_API_KEY) throw new Error('A avaliação da busca não pode rodar com a chave do Claude.');
-const { findEmployee, knowledgeItems } = await import('../data/loader.js');
+const { findEmployee } = await import('../data/loader.js');
 const {
   checkEarlyAdmission,
+  checkLateAdmission,
   checkNotAdmission,
   checkUnrelatedQuestion,
   EARLY_ADMISSION_CASES,
   formatCases,
   isBlocking,
+  LATE_ADMISSION_CASES,
   NOT_ADMISSION_CASES,
   reportCase,
   UNRELATED_QUESTION_CASES,
 } = await import('../evaluation/cases.js');
 const { checkSearchLimits } = await import('../evaluation/search-limits.js');
-const { passesApproved, passesGenerated } = await import('../pipeline/search.js');
-const { FOLLOW_UP, isFollowUp, isUncoveredSubject, isSpecificCase, isCompoundQuestion, mentionsTopic } = await import(
-  '../pipeline/conversation.js'
-);
+const { createSearchMeasurer, usesSearch } = await import('../evaluation/search-measure.js');
+const { compareWithReference, REFERENCE_PATH, toOutcome } = await import('../evaluation/search-reference.js');
+const { assembleKnowledgeBase, fileKnowledge, setKnowledgeBase } = await import('../knowledge/knowledge-base.js');
+const { buildTopicKeywords } = await import('../knowledge/topic-keywords.js');
+const search = await import('../pipeline/search.js');
+const conversation = await import('../pipeline/conversation.js');
 const { clearEmployeeControl } = await import('../pipeline/employee-control.js');
 const { normalizeText } = await import('../pipeline/normalize.js');
-const { processMessage, setRetriever } = await import('../pipeline/pipeline.js');
+const { processMessage } = await import('../pipeline/pipeline.js');
 const { createRetriever } = await import('../rag/retriever.js');
 
-interface Pergunta {
-  id: string;
-  categoria: string;
-  perfilId: string;
-  pergunta: string;
-  /** Pergunta anterior do colaborador, nas continuações */
-  anterior?: string;
-  /** Id do item esperado, ou null quando o certo é "sem certeza" */
-  esperado: string | null;
-}
-
 interface Resultado {
-  pergunta: Pergunta;
-  top: SearchResult[];
-  usouAnterior: boolean;
+  pergunta: SearchQuestion;
+  medida: SearchMeasure;
   hit1: boolean;
   hit3: boolean;
   /** A melhor similaridade ficou abaixo do limiar de geração (a esteira manda para a camada 8) */
@@ -90,71 +85,37 @@ const categoriaFiltro = argumento('--categoria');
 if (process.argv.includes('--reescrita')) {
   throw new Error('--reescrita saiu desta avaliação, que não usa o Claude. As perguntas reescritas estão no relatório de avaliar:ponta-a-ponta.');
 }
-/** Esperados que a camada 4 resolve antes da busca: ficam fora desta avaliação (ver avaliar:ponta-a-ponta) */
-const TRATADAS_ANTES_DA_BUSCA = new Set(['dado-pessoal', 'conducao']);
-const todasAsPerguntas = (JSON.parse(readFileSync(resolve(raiz, 'test/evaluation/perguntas.json'), 'utf8')) as Pergunta[]).filter(
-  (p) => !categoriaFiltro || p.categoria === categoriaFiltro,
-);
-/** Categorias que a esteira resolve sem busca (a lista de benefícios usa um item por tema do perfil) */
-const RESOLVIDAS_SEM_BUSCA = new Set(['lista-beneficios']);
-const perguntas = todasAsPerguntas.filter(
-  (p) => !TRATADAS_ANTES_DA_BUSCA.has(p.esperado ?? '') && !RESOLVIDAS_SEM_BUSCA.has(p.categoria),
-);
+const todasAsPerguntas = (
+  JSON.parse(readFileSync(resolve(raiz, 'test/evaluation/perguntas.json'), 'utf8')) as SearchQuestion[]
+).filter((p) => !categoriaFiltro || p.categoria === categoriaFiltro);
+const perguntas = todasAsPerguntas.filter(usesSearch);
 const tratadasAntes = todasAsPerguntas.length - perguntas.length;
 if (perguntas.length === 0) throw new Error(`Nenhuma pergunta da categoria "${categoriaFiltro}" passa pela busca.`);
 
-/** Mesmas decisões da esteira: no híbrido, as marcações do buscador; nos outros, o score contra os limiares */
-const comoItem = (r?: SearchResult) => r && { ...r, similarity: r.score };
-const relevante = (buscador: Retriever, r?: SearchResult) => passesGenerated(comoItem(r), buscador.thresholds);
-const aprovado = (buscador: Retriever, r?: SearchResult) => passesApproved(comoItem(r), buscador.thresholds);
-
-interface Busca {
-  top: SearchResult[];
-  usouAnterior: boolean;
-}
-
-/** Mesma regra do pipeline sem o Claude: continuação com similaridade baixa tenta de novo juntando a pergunta anterior */
-async function buscar(buscador: Retriever, { pergunta, anterior, perfilId }: Pergunta): Promise<Busca> {
-  const perfil = findEmployee(perfilId);
-  if (!perfil) throw new Error(`Perfil "${perfilId}" não existe`);
-  const direto = await buscador.search(pergunta, perfil, 3);
-  if (relevante(buscador, direto[0]) || !anterior || !isFollowUp(pergunta, false)) return { top: direto, usouAnterior: false };
-  const juntando = await buscador.search(`${anterior} ${pergunta}`, perfil, 3);
-  if (!relevante(buscador, juntando[0])) return { top: direto, usouAnterior: false };
-  return { top: juntando, usouAnterior: true };
-}
+const { measure, isRelevant } = createSearchMeasurer(
+  { ...search, ...conversation, findEmployee, normalizeText },
+  buildTopicKeywords(fileKnowledge.topics),
+);
 
 async function avaliar(buscador: Retriever, rotulo: string = buscador.name): Promise<Avaliacao> {
   const resultados: Resultado[] = [];
   for (const pergunta of perguntas) {
-    if (pergunta.esperado && !knowledgeItems.some((item) => item.id === pergunta.esperado)) {
+    if (pergunta.esperado && !fileKnowledge.items.some((item) => item.id === pergunta.esperado)) {
       throw new Error(`${pergunta.id}: item "${pergunta.esperado}" não existe no base.json`);
     }
-    const { top, usouAnterior } = await buscar(buscador, pergunta);
+    const medida = await measure(buscador, pergunta);
+    const { top, belowThreshold: abaixoDoLimiar } = medida;
     const ids = top.map(({ item }) => item.id);
     const hit1 = pergunta.esperado !== null && ids[0] === pergunta.esperado;
     const hit3 = pergunta.esperado !== null && ids.includes(pergunta.esperado);
-    const abaixoDoLimiar = !relevante(buscador, top[0]);
-    // Mesmas regras da camada 6: sem resposta pronta para caso específico, continuação, busca com a pergunta anterior,
-    // pergunta composta (2 temas ou conta) e assunto de Pessoas sem conteúdo na base
-    const texto = normalizeText(pergunta.pergunta);
-    const respostaPronta =
-      aprovado(buscador, top[0]) &&
-      !usouAnterior &&
-      !isSpecificCase(texto) &&
-      !FOLLOW_UP.test(texto) &&
-      !isCompoundQuestion(texto) &&
-      !isUncoveredSubject(texto) &&
-      mentionsTopic(texto, top[0]?.item.tema);
-    const enviado = top.some((r) => r.item.id === pergunta.esperado && relevante(buscador, r));
+    const enviado = top.some((r) => r.item.id === pergunta.esperado && isRelevant(buscador, r));
     resultados.push({
       pergunta,
-      top,
-      usouAnterior,
+      medida,
       hit1,
       hit3,
       abaixoDoLimiar,
-      respostaPronta,
+      respostaPronta: medida.decision === 'approved',
       enviado,
       acertou: pergunta.esperado === null ? abaixoDoLimiar : hit1,
     });
@@ -211,7 +172,7 @@ function distribuicao(a: Avaliacao): string[] {
     const mediana = ordenados[Math.floor(ordenados.length / 2)];
     return `${fmt(ordenados[0])} / ${fmt(mediana)} / ${fmt(ordenados.at(-1)!)}`;
   };
-  const melhor = (r: Resultado) => r.top[0]?.score ?? 0;
+  const melhor = (r: Resultado) => r.medida.top[0]?.score ?? 0;
   return [
     '| Grupo | Perguntas | 1º lugar: mínimo / mediana / máximo |',
     '| --- | --- | --- |',
@@ -246,7 +207,7 @@ function detalhes(a: Avaliacao): string[] {
   linhas.push('| ID | Categoria | Perfil | Pergunta | Esperado | 1º lugar (similaridade) | 2º e 3º | hit@3 |');
   linhas.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const r of erros) {
-    const [primeiro, ...resto] = r.top;
+    const [primeiro, ...resto] = r.medida.top;
     const pergunta = r.pergunta.anterior ? `${r.pergunta.pergunta} (anterior: ${r.pergunta.anterior})` : r.pergunta.pergunta;
     const colunas = [
       r.pergunta.id,
@@ -264,9 +225,9 @@ function detalhes(a: Avaliacao): string[] {
 
   linhas.push('### Todas as perguntas', '', '| ID | Esperado | 1º lugar | Similaridade | Usou anterior | Resultado |', '| --- | --- | --- | --- | --- | --- |');
   for (const r of a.resultados) {
-    const primeiro = r.top[0];
+    const primeiro = r.medida.top[0];
     linhas.push(
-      `| ${r.pergunta.id} | ${r.pergunta.esperado ?? 'sem certeza'} | ${primeiro?.item.id ?? '-'} | ${fmt(primeiro?.score ?? 0)} | ${r.usouAnterior ? 'sim' : 'não'} | ${r.acertou ? 'acertou' : 'errou'} |`,
+      `| ${r.pergunta.id} | ${r.pergunta.esperado ?? 'sem certeza'} | ${primeiro?.item.id ?? '-'} | ${fmt(primeiro?.score ?? 0)} | ${r.medida.usedPrevious ? 'sim' : 'não'} | ${r.acertou ? 'acertou' : 'errou'} |`,
     );
   }
   return linhas;
@@ -285,7 +246,7 @@ function comparacao(base: Avaliacao, nova: Avaliacao): string[] {
   base.resultados.forEach((rb, i) => {
     const rn = nova.resultados[i];
     if (rb.acertou === rn.acertou) return;
-    const primeiro = (r: Resultado) => (r.top[0] ? `${r.top[0].item.id} (${fmt(r.top[0].score)})` : '-');
+    const primeiro = ({ medida: { top } }: Resultado) => (top[0] ? `${top[0].item.id} (${fmt(top[0].score)})` : '-');
     linhas.push(
       `| ${rb.pergunta.id} | ${rb.pergunta.esperado ?? 'sem certeza'} | ${primeiro(rb)} | ${primeiro(rn)} | ${rn.acertou ? 'passou a acertar' : 'passou a errar'} |`,
     );
@@ -294,9 +255,9 @@ function comparacao(base: Avaliacao, nova: Avaliacao): string[] {
   return linhas;
 }
 
-/** Casos vistos no servidor, pela esteira de verdade com o gerador roteirizado: conferem a regra real, não a cópia de buscar() */
+/** Casos vistos no servidor, pela esteira de verdade com o gerador roteirizado: conferem a regra real, não a cópia de search-measure.ts */
 async function avaliarCasos(buscador: Retriever, casos: EvaluationCase[], conferir: (saida: ChatOutput) => string[]) {
-  setRetriever(buscador);
+  setKnowledgeBase(assembleKnowledgeBase(fileKnowledge, buscador));
   const relatorios = [];
   for (const caso of casos) {
     clearEmployeeControl();
@@ -312,9 +273,30 @@ async function avaliarCasos(buscador: Retriever, casos: EvaluationCase[], confer
   return relatorios;
 }
 
-const principal = await createRetriever(env.RETRIEVER);
+const semLog = { info: () => {} };
+const principal = await createRetriever(env.RETRIEVER, { info: (mensagem) => console.log(mensagem) }, fileKnowledge.items);
 const linhas: string[] = [];
 const avaliacaoPrincipal = await avaliar(principal);
+const avaliacaoTfidf =
+  principal.name === 'tfidf' ? undefined : await avaliar(await createRetriever('tfidf', semLog, fileKnowledge.items));
+// No híbrido, compara também com os embeddings sozinhos (o mesmo índice)
+const avaliacaoEmbeddings =
+  principal.name === 'hibrido' ? await avaliar(await createRetriever('embeddings', semLog, fileKnowledge.items)) : undefined;
+
+/** Diferenças para a referência gravada, nos três modos; sem o arquivo, a avaliação também reprova */
+function conferirReferencia(avaliacoes: (Avaliacao | undefined)[]): string[] {
+  const caminho = resolve(raiz, REFERENCE_PATH);
+  if (!existsSync(caminho)) {
+    return [`o arquivo ${REFERENCE_PATH} não existe: grave a referência com npm run eval:search-reference (ver o README)`];
+  }
+  const atual: SearchReference = { embeddingsModel: env.EMBEDDINGS_MODELO, questions: {} };
+  for (const avaliacao of avaliacoes) {
+    for (const { pergunta, medida } of avaliacao?.resultados ?? []) {
+      (atual.questions[pergunta.id] ??= {})[avaliacao!.buscador.name] = toOutcome(medida);
+    }
+  }
+  return compareWithReference(JSON.parse(readFileSync(caminho, 'utf8')) as SearchReference, atual);
+}
 
 // Os limites valem para a busca híbrida com o conjunto inteiro; fora disso, a rodada só compara
 const confereLimites = principal.name === 'hibrido' && !categoriaFiltro;
@@ -329,19 +311,24 @@ const limites = confereLimites
       wrongApproved: avaliacaoPrincipal.prontasErradas,
     })
   : [];
+const mudancas = confereLimites ? conferirReferencia([avaliacaoPrincipal, avaliacaoTfidf, avaliacaoEmbeddings]) : [];
 const casosDeAssunto = confereLimites ? await avaliarCasos(principal, UNRELATED_QUESTION_CASES, checkUnrelatedQuestion) : [];
 const casosDeAdmissao = confereLimites
   ? [
       ...(await avaliarCasos(principal, EARLY_ADMISSION_CASES, checkEarlyAdmission)),
+      ...(await avaliarCasos(principal, LATE_ADMISSION_CASES, checkLateAdmission)),
       ...(await avaliarCasos(principal, NOT_ADMISSION_CASES, checkNotAdmission)),
     ]
   : [];
-const reprovada = limites.some(({ passed }) => !passed) || [...casosDeAssunto, ...casosDeAdmissao].some(isBlocking);
+const reprovada =
+  limites.some(({ passed }) => !passed) ||
+  mudancas.length > 0 ||
+  [...casosDeAssunto, ...casosDeAdmissao].some(isBlocking);
 const veredito = !confereLimites
-  ? 'Só comparação: os limites valem para a busca híbrida com o conjunto inteiro.'
+  ? 'Só comparação: os limites e a referência valem para a busca híbrida com o conjunto inteiro.'
   : reprovada
-    ? 'REPROVADA: veja os limites e os casos abaixo.'
-    : 'APROVADA: todos os limites foram cumpridos.';
+    ? 'REPROVADA: veja os limites, a referência e os casos no relatório.'
+    : 'APROVADA: todos os limites foram cumpridos e nenhuma pergunta mudou em relação à referência.';
 
 linhas.push(
   `**${veredito}**`,
@@ -355,16 +342,23 @@ if (confereLimites) {
   for (const { label, required, actual, passed } of limites) {
     linhas.push(`| ${label} | ${required} | ${actual} | ${passed ? 'cumprido' : 'DESCUMPRIDO'} |`);
   }
+  linhas.push(
+    '',
+    '## Referência da busca',
+    '',
+    ...(mudancas.length > 0
+      ? mudancas.map((mudanca) => `- ${mudanca}`)
+      : [`As ${perguntas.length} perguntas têm o mesmo 1º lugar, a mesma similaridade e a mesma decisão, nos três modos.`]),
+  );
   linhas.push('', '## Assunto novo depois de outra pergunta', '', ...formatCases(casosDeAssunto));
-  linhas.push('## Admissão até o dia 15 (texto fixo)', '', ...formatCases(casosDeAdmissao));
+  linhas.push('## Dia de admissão (respostas já escritas)', '', ...formatCases(casosDeAdmissao));
 }
 
-if (principal.name !== 'tfidf') {
-  const tfidf = await avaliar(await createRetriever('tfidf'));
+if (avaliacaoTfidf) {
+  const tfidf = avaliacaoTfidf;
   linhas.push(...comparacao(tfidf, avaliacaoPrincipal));
-  // No híbrido, compara também com os embeddings sozinhos (o mesmo índice)
-  if (principal.name === 'hibrido') {
-    const embeddings = await avaliar(await createRetriever('embeddings', { info: () => {} }));
+  if (avaliacaoEmbeddings) {
+    const embeddings = avaliacaoEmbeddings;
     linhas.push('### Três modos', '', '| Métrica | tfidf | embeddings | hibrido |', '| --- | --- | --- | --- |');
     const [mt, me, mh] = [metricas(tfidf), metricas(embeddings), metricas(avaliacaoPrincipal)];
     mt.forEach(([nome, valor], i) => linhas.push(`| ${nome} | ${valor} | ${me[i][1]} | ${mh[i][1]} |`));

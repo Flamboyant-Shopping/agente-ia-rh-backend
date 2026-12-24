@@ -1,4 +1,5 @@
 import type { KnowledgeItem, Employee } from '../domain/types.js';
+import type { KnowledgeBase } from '../knowledge/knowledge-base.js';
 import type { Thresholds } from '../rag/retriever.js';
 import type { ConversationMemory } from '../rag/memory.js';
 import type { RankedItem } from './search.js';
@@ -26,14 +27,16 @@ export interface Context {
   /** Mensagens do perfil no último minuto, contando esta (em qualquer sessão) */
   messagesInLastMinute: number;
   generator: AnswerGenerator;
+  /** Base com que a mensagem começou: as camadas usam só esta, mesmo que ela seja trocada no meio */
+  knowledge: KnowledgeBase;
   /** Itens ordenados por similaridade com a mensagem (calculado uma vez, quando pedido) */
   ranking: () => Promise<RankedItem[]>;
   /** Limiares de similaridade do buscador em uso (a escala muda entre TF-IDF e embeddings) */
   thresholds: Thresholds;
   /** A busca só achou itens juntando a pergunta anterior do colaborador à atual */
   rankingWithContext: boolean;
-  /** Preenchido pela busca: a pergunta é de quem entrou até o dia da compra mensal (admission-rule.ts) */
-  earlyAdmission?: boolean;
+  /** Preenchido pela busca: a pergunta é de quem disse que entrou até o dia da compra mensal ou depois (admission-rule.ts) */
+  admission?: 'early' | 'late';
   /** Item achado pela camada 6 numa pergunta sobre o caso da pessoa, para a camada 7 aplicar */
   mainItem?: KnowledgeItem;
   /** Memória da conversa (só trocas de conteúdo), usada na reescrita e na camada 7 */

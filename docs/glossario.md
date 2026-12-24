@@ -35,7 +35,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | fora de escopo | `outOfScope` | valor `out-of-scope` |
 | dado pessoal | `personalData` | valor `personal-data` |
 | continuação | `followUp` | `isFollowUp`; `hasFollowUpSignal` é só o sinal escrito |
-| admissão até o dia da compra | `earlyAdmission` | regra provisória (L-16) em `admission-rule.ts`; depois do dia 15, `lateAdmission` |
+| dia da admissão / período | `admission` / `AdmissionPeriod` | `early` (até o dia da compra, regra provisória L-16), `late` (depois) e `unclear`, em `admission-rule.ts`; texto fixo `messages.earlyAdmission` |
 | caso específico | `specificCase` | |
 | pergunta composta | `compoundQuestion` | |
 | lista de benefícios | `benefitsList` | |
@@ -74,7 +74,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | data com ano / data curta / telefone | `DATE_WITH_YEAR` / `SHORT_DATE` / `PHONE` | regex de `mask.ts`, o conteúdo não muda; antes `DATA_COM_ANO`, `DATA_CURTA`, `TELEFONE` |
 | sessão / estado da sessão | `session` / `sessionState` | |
 | histórico / troca | `history` / `turn` | |
-| última resposta | `lastAnswer` | |
+| última resposta | `lastAnswer` | só os ids dos itens (`usedItemIds`), conferidos na base da mensagem |
 | dúvida pendente | `pendingQuestion` | |
 | memória da conversa / resumo / reescrita | `conversationMemory` / `summary` / `rewrite` | |
 | janela de trocas | `TURN_WINDOW` | antes `JANELA_TROCAS` |
@@ -132,8 +132,9 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | avaliação / isolamento | `evaluation` / `isolateEnvironment`, `assertNoDatabase` | em `src/evaluation/`; nenhuma avaliação usa o banco |
 | limites da busca | `checkSearchLimits` / `SearchMetrics` | em `search-limits.ts`, só para o híbrido com o conjunto inteiro |
 | caso da avaliação / falha conhecida | `EvaluationCase` / `knownFailure` | em `cases.ts`; a falha conhecida não reprova, e `fixed` avisa que passou a acertar |
-| regra de texto / o que precisa / o que não pode aparecer | `TextRule` / `required` / `forbidden` | `unless` é a exceção da frase |
-| custo máximo / repetições | `maxCostUsd` / `repetitions` | opções da avaliação com o Claude, em `claude-run.ts`; o controle do gasto é `CostGuard` |
+| medição de uma pergunta / decisão | `SearchMeasure` / `SearchDecision` | em `search-measure.ts`: `approved`, `generated` e `uncertain` (camadas 6, 7 e 8) |
+| referência da busca / resultado da pergunta | `SearchReference` / `SearchOutcome` | em `search-reference.ts`; arquivo `test/evaluation/search-reference.json`, gravado por `eval:search-reference` |
+| custo máximo | `maxCostUsd` | opção da avaliação com o Claude, em `claude-run.ts`; o controle do gasto é `CostGuard` |
 | usuário da API no banco | `appUser` | `setupAppUser`, em `prisma/app-user.mjs`; no banco, `agente_rh_app` |
 
 ## Colaborador e dados de RH
@@ -160,6 +161,10 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | Português | Código | Observação |
 |---|---|---|
 | base de conhecimento | `knowledgeBase` | o arquivo continua `base.json` |
+| base em uso / conteúdo da base | `KnowledgeBase` / `KnowledgeContent` | em `src/knowledge/` e `loader.ts`; `currentKnowledgeBase`, `setKnowledgeBase`, `fileKnowledge` |
+| conferir / montar / trocar a base | `parseKnowledge` / `buildKnowledgeBase`, `assembleKnowledgeBase` / `replaceKnowledgeBase` | |
+| termos dos temas da base | `TopicKeywords` | por nome do tema; `buildTopicKeywords` |
+| índice do TF-IDF | `TfidfIndex` | em `search.ts`; um por base |
 | item da base / item público | `KnowledgeItem` / `PublicKnowledgeItem` | |
 | tema | `topic` | o item liga ao tema por `topicId` |
 | situação do tema | `status` | |
@@ -347,7 +352,7 @@ O valor `hibrido` de `RETRIEVER` passa a ser `hybrid`. Na etapa das variáveis, 
 | `avaliar:busca` | `eval:search` |
 | `avaliar:ponta-a-ponta` | `eval:e2e` |
 
-Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`.
+Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`.
 
 ## Pastas e arquivos
 

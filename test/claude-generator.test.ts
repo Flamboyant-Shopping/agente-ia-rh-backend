@@ -3,7 +3,8 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { findEmployee, knowledgeItems } from '../src/data/loader.js';
 import { itemsForEmployee } from '../src/domain/audience-filter.js';
 import type { RegisteredEmployee } from '../src/domain/types.js';
-import { rank } from '../src/pipeline/search.js';
+import { currentKnowledgeBase } from '../src/knowledge/knowledge-base.js';
+import { TfidfIndex } from '../src/pipeline/search.js';
 import { calculateCostUsd, REWRITE_MAX_TOKENS } from '../src/pipeline/claude-generator.js';
 import { DailyBudget } from '../src/pipeline/budget.js';
 import { layer7Generated } from '../src/pipeline/layers/layer7-generated.js';
@@ -17,7 +18,8 @@ import { CUSTO_USO, CUSTO_USO_CURTO, montarGeradorFalso, PRECOS, USO } from './h
 
 const bruno = findEmployee('bruno') as RegisteredEmployee;
 const pergunta = 'entrei dia 18, vou receber o vale cheio?';
-const candidatos = rank(pergunta, itemsForEmployee(bruno, knowledgeItems));
+const indice = new TfidfIndex(knowledgeItems);
+const candidatos = indice.rank(pergunta, itemsForEmployee(bruno, knowledgeItems));
 
 const valido = {
   resposta: 'Bruno, no mês da admissão o vale é proporcional.',
@@ -103,7 +105,7 @@ describe('ClaudeGenerator', () => {
 
   it('a observação dos itens não vai no prompt', async () => {
     const plano = findEmployee('carla') as RegisteredEmployee;
-    const itensPlano = rank('qual meu plano de saúde?', itemsForEmployee(plano, knowledgeItems));
+    const itensPlano = indice.rank('qual meu plano de saúde?', itemsForEmployee(plano, knowledgeItems));
     expect(itensPlano[0].item.observacao).toBeTruthy();
     const { gerador, resposta } = montarGeradorFalso(comValido);
     await gerador.generate('qual meu plano de saúde?', plano, itensPlano, []);
@@ -307,7 +309,8 @@ describe('camada 7 restrita à base', () => {
       omitName: false,
       messagesInLastMinute: 1,
       generator: gerador,
-      ranking: async () => rank(mensagem, itemsForEmployee(bruno, knowledgeItems)),
+      knowledge: currentKnowledgeBase(),
+      ranking: async () => indice.rank(mensagem, itemsForEmployee(bruno, knowledgeItems)),
       thresholds: { approved: 0.55, generated: 0.25 },
       memory: new ConversationMemory(),
       rankingWithContext: false,

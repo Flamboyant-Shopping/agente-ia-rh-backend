@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { findEmployee } from '../../src/data/loader.js';
+import { findEmployee, knowledgeItems } from '../../src/data/loader.js';
 import type { Employee } from '../../src/domain/types.js';
 import { env } from '../../src/env.js';
 import { ClaudeGenerator } from '../../src/pipeline/claude-generator.js';
@@ -54,7 +54,7 @@ describe('teste manual: dado pessoal antes das camadas 6 e 7', () => {
   it('"quanto eu ganho de vale refeição por mês?" cita o tema: não é dado pessoal e a busca acha o valor do vale', async () => {
     const pergunta = 'quanto eu ganho de vale refeição por mês?';
     expect((await perguntar('bruno', pergunta)).camada).not.toBe(4);
-    const [primeiro] = await new TfidfRetriever().search(pergunta, findEmployee('bruno') as Employee, 3);
+    const [primeiro] = await new TfidfRetriever(knowledgeItems).search(pergunta, findEmployee('bruno') as Employee, 3);
     expect(primeiro.item.id).toBe('va-valor');
   });
 });
@@ -256,7 +256,7 @@ describe('teste manual 3: cortesia na camada 4', () => {
 describe('teste manual: busca', () => {
   // A busca decide quais trechos vão ao Claude; no modo roteirizado (sem chave), a confiança é a própria similaridade
   it('"por onde vou receber o vale?" traz o item do cartão em 1º, acima do limiar da camada 7', async () => {
-    const [primeiro] = await new TfidfRetriever().search('por onde vou receber o vale?', findEmployee('bruno') as Employee, 3);
+    const [primeiro] = await new TfidfRetriever(knowledgeItems).search('por onde vou receber o vale?', findEmployee('bruno') as Employee, 3);
     expect(primeiro.item.id).toBe('va-admissao-prazo');
     expect(primeiro.score).toBeGreaterThanOrEqual(env.LIMIAR_GERADA);
   });

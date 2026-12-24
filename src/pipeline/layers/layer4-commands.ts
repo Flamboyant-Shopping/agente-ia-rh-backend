@@ -68,7 +68,7 @@ export function isStandardMessage(text: string): boolean {
 }
 
 // Camada 4: comandos e mensagens padrão
-export const layer4Commands: Layer = async ({ employee, session, text, onlyVerificationData }) => {
+export const layer4Commands: Layer = async ({ employee, session, text, onlyVerificationData, knowledge }) => {
   if (!employee.cadastrado) return null;
   const name = employee.primeiroNome;
 
@@ -95,7 +95,7 @@ export const layer4Commands: Layer = async ({ employee, session, text, onlyVerif
   // Regra explícita, antes das camadas 6 e 7: a única exceção é a pergunta citar um tema da base
   // ("o vale é descontado no contracheque?", "quanto desconta o plano do salário?"). Não usa similaridade:
   // no híbrido, "qual o valor do meu salário?" tinha score máximo no item do valor do vale e recebia a resposta errada.
-  if (matchesAny(text, PERSONAL_DATA) && !mentionsTopic(text)) {
+  if (matchesAny(text, PERSONAL_DATA) && !mentionsTopic(text, undefined, knowledge.topicKeywords)) {
     return { replies: [messages.personalData(name)], topic: PERSONAL_DATA_TOPIC };
   }
   return null;

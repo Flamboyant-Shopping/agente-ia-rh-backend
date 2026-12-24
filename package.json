@@ -19,6 +19,7 @@
     "test:rotas": "vitest run test/routes --reporter=verbose",
     "test:cobertura": "vitest run --coverage",
     "avaliar:busca": "tsx src/scripts/eval-search.ts",
+    "eval:search-reference": "tsx src/scripts/save-search-reference.ts",
     "test:rag": "vitest run --config vitest.rag.config.ts --reporter=verbose",
     "avaliar:ponta-a-ponta": "tsx src/scripts/eval-e2e.ts"
   },

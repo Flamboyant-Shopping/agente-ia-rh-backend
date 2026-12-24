@@ -135,7 +135,7 @@ Condições explícitas vêm da documentação e do código; implícitas (marcad
 
 ### 5.7 Camada 7 · Resposta gerada
 
-- **CT-43** A regra da base é aplicada ao caso concreto da pessoa (ex.: admissão no dia 20). Até o dia 15, vale o CT-178.
+- **CT-43** A regra da base é aplicada ao caso concreto da pessoa (ex.: vai trabalhar só 15 dias). Para quem diz o dia da admissão, valem o CT-178 e o CT-179.
 - **CT-44** Continuações ("como falei", "nesse caso") usam a pergunta ou o tema anterior.
 - **CT-45** Sem item com similaridade a partir de 0,25, o Claude não é chamado e a mensagem segue para a camada 8.
 - **CT-46** Resposta com `itensUsados` vazio ou com id não enviado é descartada ("resposta sem base") e segue para a camada 8.
@@ -314,10 +314,15 @@ Gerais
 - **CT-172** A avaliação da busca não usa o Claude nem o banco e sai com código 1 se um limite for descumprido na busca híbrida com o conjunto inteiro, ou se a quantidade de perguntas mudar sem os limites serem revistos.
 - **CT-173** A avaliação com o Claude não roda com `npm test`. Sem `--confirm`, só mostra as chamadas e o custo estimado. Não começa se a estimativa passar do custo máximo, e para antes da conversa que poderia passar dele.
 - **CT-174** Nenhuma avaliação grava no banco, mesmo com `DATABASE_URL` definida, nem no `estado.json`.
-- **CT-175** O texto das respostas é conferido por regras fixas. Até o dia 15, só o texto fixo passa, sem nenhuma chamada ao Claude; quem entrou nos dias 16 e 20 recebe o proporcional junto com o integral do mês seguinte.
+- **CT-175** O texto das respostas é conferido por regras fixas. Até o dia 15, só o texto fixo passa, e nos dias 16 e 20, só a resposta aprovada de `va-admissao-valor`, sem nenhuma chamada ao Claude.
 - **CT-176** Falha conhecida aparece no relatório sem reprovar, e o relatório avisa quando ela passa a acertar.
 - **CT-177** Só uma continuação (expressão como "nesse caso", começo com "e" ou pronome sem tema próprio) herda a pergunta anterior, os itens ou a última resposta. Assunto novo, mesmo curto ou começando com "e", termina na camada 8, sem item, sem `perguntaReescrita` e sem chamar o Claude.
-- **CT-178** Quem diz que entrou até o dia 15 ou antes da compra recebe o texto fixo provisório, sem chamar o Claude, quando a busca encontra `va-admissao-valor`. A continuação usa o dia da pergunta anterior, e o dia da mensagem atual vence. Do dia 16 em diante, a regra não se aplica, nem a quem cita um dia sem falar da própria admissão ou pergunta outra coisa (o cartão, o plano de saúde).
+- **CT-178** Quem diz que entrou até o dia 15 ou antes da compra recebe o texto fixo provisório, sem chamar o Claude, quando a busca encontra `va-admissao-valor`. A continuação usa o dia da pergunta anterior, e o dia da mensagem atual vence. A regra não se aplica a quem cita um dia sem falar da própria admissão ou pergunta outra coisa (o cartão, o plano de saúde).
+- **CT-179** Quem diz que entrou do dia 16 em diante ou depois da compra recebe a resposta aprovada de `va-admissao-valor`, como está na base, sem chamar o Claude, com as mesmas condições, exceções e regra de continuação do CT-178. Se não der para saber o lado da compra ("antes do dia 20"), nenhuma das duas respostas se aplica.
+- **CT-180** Itens, temas, termos e busca da base mudam juntos, num objeto imutável, só depois de a nova estar pronta. A mensagem termina com a base em que começou, mesmo que a troca aconteça no meio; a seguinte usa a nova. Trocas simultâneas rodam na ordem.
+- **CT-181** Base inválida ou que falha ao montar não entra em uso: a atual continua e o motivo vai para o log. No híbrido sem o modelo de vetores, a base nova entra só com a busca por palavras.
+- **CT-182** A conversa que guardou um item confere de novo na base atual: alterado, vale o texto novo; removido, fora do público do perfil ou sensível, não é usado.
+- **CT-183** A avaliação da busca reprova se o 1º lugar, a similaridade ou a decisão de alguma das 94 perguntas mudar em relação à referência gravada, em qualquer dos três modos, ou se a referência não existir.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -350,7 +355,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 
 | Risco | Condições que o mitigam | Prioridade |
 | --- | --- | --- |
-| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177, CT-178 | Alta |
+| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
 | R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |

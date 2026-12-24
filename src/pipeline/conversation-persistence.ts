@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { findEmployee, knowledgeItems } from '../data/loader.js';
+import { findEmployee } from '../data/loader.js';
 import type { ConversationRecorder } from '../database/conversation-recorder.js';
 import {
   CONVERSATION_STATE_VERSION,
@@ -8,7 +8,6 @@ import {
   type StoredSessionState,
 } from '../database/conversation.js';
 import type { ConversationRecords } from '../database/records.js';
-import { itemsForEmployee } from '../domain/audience-filter.js';
 import type { Employee } from '../domain/types.js';
 import { env } from '../env.js';
 import { ConversationMemory, memoryFor } from '../rag/memory.js';
@@ -90,27 +89,12 @@ async function toStoredConversation(
       // Troca sem a versão gravável não existe hoje; se aparecer, fica de fora em vez de ir sem máscara
       history: session.history.flatMap(({ stored }) => stored ?? []),
       memory: turns.flatMap((turn) => toStorableTurn(turn, employee)),
-      ...(lastAnswer && {
-        lastAnswer: {
-          topic: lastAnswer.topic,
-          usedItemIds: lastAnswer.usedItems.map(({ id }) => id),
-          confidence: lastAnswer.confidence,
-        },
-      }),
+      ...(lastAnswer && { lastAnswer }),
     },
   };
 }
 
-/** Os itens vêm da base atual e só os liberados para o perfil; se algum saiu, a última resposta não volta */
-function restoreLastAnswer({ lastAnswer }: StoredConversation['state'], employee: Employee): Session['lastAnswer'] {
-  if (!lastAnswer) return undefined;
-  const { topic, usedItemIds, confidence } = lastAnswer;
-  const allowed = itemsForEmployee(employee, knowledgeItems);
-  const usedItems = usedItemIds.flatMap((id) => allowed.find((item) => item.id === id) ?? []);
-  return usedItems.length === usedItemIds.length ? { topic, usedItems, confidence } : undefined;
-}
-
-function toSession(stored: StoredConversation, employee: Employee): Session {
+function toSession(stored: StoredConversation): Session {
   const { state } = stored;
   const verificationExpired = Date.now() - stored.lastMessageAt.getTime() >= env.VERIFICATION_TTL_MINUTES * 60 * 1000;
   const wasVerified = state.sessionState === 'verified' || state.sessionState === 'with-human-agent';
@@ -126,7 +110,8 @@ function toSession(stored: StoredConversation, employee: Employee): Session {
     pendingQuestions: state.pendingQuestions,
     // Só para exibição na demonstração: ficam na tabela de mensagens
     humanAgentMessages: [],
-    lastAnswer: restoreLastAnswer(state, employee),
+    // A camada 7 confere os itens na base atual antes de usar
+    lastAnswer: state.lastAnswer,
     needsReverification: state.needsReverification || (wasVerified && verificationExpired),
     returnToHumanAgent: state.returnToHumanAgent,
   };
@@ -137,11 +122,9 @@ export async function findOrResumeSession(sessionId: string, employeeId?: string
   const inMemory = getSession(sessionId);
   if (inMemory) return inMemory;
   const stored = await recorder?.find(sessionId, employeeId);
-  if (!stored) return undefined;
-  const employee = findEmployee(stored.employeeId);
-  if (!employee) return undefined;
+  if (!stored || !findEmployee(stored.employeeId)) return undefined;
   const memory = new ConversationMemory(stored.state.memory, stored.summary ?? undefined);
-  return restoreSession(toSession(stored, employee), memory);
+  return restoreSession(toSession(stored), memory);
 }
 
 /** Sessão para uma mensagem do colaborador: a que está em memória, a retomada do banco ou uma nova */

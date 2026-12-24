@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { knowledgeItems } from '../src/data/loader.js';
 import {
   checkEarlyAdmission,
+  checkLateAdmission,
   checkNotAdmission,
-  checkText,
   checkUnrelatedQuestion,
   EARLY_ADMISSION_CASES,
   formatCases,
@@ -57,7 +58,7 @@ describe('limites da busca', () => {
 });
 
 describe('texto do dia de admissão', () => {
-  const caseFor = (day: number) => LATE_ADMISSION_CASES.find(({ id }) => id === `D${day}`)!;
+  const approvedAnswer = knowledgeItems.find(({ id }) => id === 'va-admissao-valor')!.respostaAprovada;
   const noCall = { llm: { modo: 'claude' as const, chamadas: [] }, llmUsada: false };
 
   it('os dias 10, 14 e 15, a data 10/12 e as continuações exigem o texto fixo', () => {
@@ -87,25 +88,29 @@ describe('texto do dia de admissão', () => {
     expect(checkNotAdmission({ respostas: [`Bruno, ${messages.earlyAdmission}`] })).toHaveLength(1);
   });
 
-  it('a exceção vale só para a frase dela, não para a resposta inteira', () => {
-    const complete = 'Você recebe o proporcional junto com o valor integral do mês seguinte.';
-    const exception = 'Se você entrou antes da compra, a regra é outra.';
-    expect(checkText(`${exception} ${complete}`, caseFor(16))).toEqual([]);
-    expect(checkText(`${exception} Você entrou antes da compra. ${complete}`, caseFor(16))).toHaveLength(1);
+  it('os dias 16 e 20 exigem a resposta aprovada do item, como está na base', () => {
+    expect(LATE_ADMISSION_CASES.map(({ question }) => question)).toEqual([
+      'Entrei no dia 16. Quando vou receber o valor cheio?',
+      'Entrei no dia 20. Quando vou receber o valor cheio?',
+    ]);
+    expect(checkLateAdmission({ respostas: [approvedAnswer], ...noCall })).toEqual([]);
   });
 
-  it('dias 16 e 20 precisam da regra completa', () => {
-    const complete = 'Como você entrou depois da compra, recebe o proporcional junto com o valor integral do mês seguinte.';
-    for (const day of [16, 20]) {
-      expect(checkText(complete, caseFor(day))).toEqual([]);
-      expect(checkText('No mês da admissão o valor é proporcional.', caseFor(day))).toEqual([
-        'faltou citar o valor integral',
-        'faltou citar o mês seguinte',
-      ]);
-      expect(checkText(`Você entrou antes da compra. ${complete}`, caseFor(day))).toEqual([
-        'diz que a pessoa entrou antes da compra',
-      ]);
-    }
+  it.each([
+    // A resposta que o Claude deu no servidor
+    'Bruno, o proporcional sai no mês da admissão, e o valor integral, no mês seguinte.',
+    'Como você entrou depois da compra, recebe o proporcional junto com o valor integral do mês seguinte.',
+    `Bruno, ${approvedAnswer}`,
+    messages.earlyAdmission,
+  ])('do dia 16 em diante, qualquer outro texto reprova: %s', (reply) => {
+    expect(checkLateAdmission({ respostas: [reply], ...noCall })).toHaveLength(1);
+  });
+
+  it('do dia 16 em diante, uma chamada ao Claude reprova, mesmo com o texto certo', () => {
+    const respostas = [approvedAnswer];
+    const answer = { tipo: 'resposta' as const, custoUsd: 0.0001 };
+    expect(checkLateAdmission({ respostas, llm: { modo: 'claude', chamadas: [answer] }, llmUsada: false })).toHaveLength(1);
+    expect(checkLateAdmission({ respostas, ...noCall, llmUsada: true })).toHaveLength(1);
   });
 });
 
@@ -156,11 +161,10 @@ describe('avaliação com o Claude', () => {
   const prices = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 };
 
   it('sem --confirm, não está autorizada', () => {
-    expect(parseClaudeRunOptions([])).toEqual({ confirmed: false, maxCostUsd: 0.1, repetitions: 30, savePath: undefined });
-    expect(parseClaudeRunOptions(['--confirm', '--max-cost-usd', '0.05', '--repetitions', '5', '--salvar', 'a.md'])).toEqual({
+    expect(parseClaudeRunOptions([])).toEqual({ confirmed: false, maxCostUsd: 0.1, savePath: undefined });
+    expect(parseClaudeRunOptions(['--confirm', '--max-cost-usd', '0.05', '--salvar', 'a.md'])).toEqual({
       confirmed: true,
       maxCostUsd: 0.05,
-      repetitions: 5,
       savePath: 'a.md',
     });
   });
@@ -168,8 +172,8 @@ describe('avaliação com o Claude', () => {
   it.each([
     [['--max-cost-usd', '0']],
     [['--max-cost-usd', '0,10']],
-    [['--repetitions', '0']],
-    [['--repetitions', '101']],
+    // Saiu junto com os casos que repetiam a mesma pergunta ao Claude
+    [['--repetitions', '1']],
     [['--sim']],
     [['confirm']],
   ])('opção inválida é erro: %j', (args) => {
@@ -218,7 +222,11 @@ describe('isolamento das avaliações', () => {
     expect(() => assertNoDatabase({})).not.toThrow();
   });
 
-  it.each(['src/scripts/eval-search.ts', 'src/scripts/eval-e2e.ts'])('%s se isola antes de carregar o env.ts', (path) => {
+  it.each([
+    'src/scripts/eval-search.ts',
+    'src/scripts/eval-e2e.ts',
+    'src/scripts/save-search-reference.ts',
+  ])('%s se isola antes de carregar o env.ts', (path) => {
     const source = readFile(path);
     const isolated = source.indexOf('isolateEnvironment(process.env');
     expect(isolated).toBeGreaterThan(-1);

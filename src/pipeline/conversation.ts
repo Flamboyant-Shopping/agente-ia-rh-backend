@@ -1,9 +1,10 @@
-import { topics } from '../data/loader.js';
+import type { TopicKeywords } from '../knowledge/topic-keywords.js';
 import { PEOPLE_SUBJECTS, matchesAny } from './safety-lists.js';
 import { normalizeText, looksLikeContent, tokenize } from './normalize.js';
 
 // Sinais do contexto da conversa, usados pela busca da esteira e pelas camadas 6 e 7. Recebem o texto normalizado,
-// menos os de continuação, que recebem a mensagem como foi escrita.
+// menos os de continuação, que recebem a mensagem como foi escrita. Os que dependem dos temas recebem, por último, os
+// termos da base com que a mensagem começou (context.knowledge.topicKeywords).
 
 /** Tema das respostas que só conduzem a conversa: não geram lacuna nem contam para o transbordo */
 export const CONVERSATION_FLOW_TOPIC = 'conducao';
@@ -41,19 +42,19 @@ export function isSpecificCase(text: string): boolean {
 }
 
 /** Sinal escrito de continuação ("nesse caso", "como falei", "e se", começo com "e"), fora de assunto sem conteúdo na base */
-export function hasFollowUpSignal(message: string): boolean {
+export function hasFollowUpSignal(message: string, topicKeywords: TopicKeywords): boolean {
   const text = normalizeText(message);
-  return !isUncoveredSubject(text) && (FOLLOW_UP.test(text) || STARTS_WITH_AND.test(message));
+  return !isUncoveredSubject(text, topicKeywords) && (FOLLOW_UP.test(text) || STARTS_WITH_AND.test(message));
 }
 
 /**
  * A mensagem continua a anterior? Só então ela herda a pergunta, os itens e a última resposta (junção, reescrita e
  * camada 7). O começo com "e" e os pronomes só contam quando a busca da própria mensagem não achou tema.
  */
-export function isFollowUp(message: string, hasOwnTopic: boolean): boolean {
+export function isFollowUp(message: string, hasOwnTopic: boolean, topicKeywords: TopicKeywords): boolean {
   const text = normalizeText(message);
-  if (hasOwnTopic) return FOLLOW_UP.test(text) && !isUncoveredSubject(text);
-  return hasFollowUpSignal(message) || (PRONOUNS.test(text) && !isUncoveredSubject(text));
+  if (hasOwnTopic) return FOLLOW_UP.test(text) && !isUncoveredSubject(text, topicKeywords);
+  return hasFollowUpSignal(message, topicKeywords) || (PRONOUNS.test(text) && !isUncoveredSubject(text, topicKeywords));
 }
 
 /** Só anuncia uma nova dúvida ou comenta ("queria tirar outra dúvida", "entendi") */
@@ -75,17 +76,12 @@ export function removeLeadingGreeting(text: string, name?: string): string {
   return stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-// Termos de cada tema (topics.json), normalizados uma vez
-const keywordsByTopic = new Map(
-  topics.map((topic) => [topic.nome, (topic.termos ?? []).map((keyword) => normalizeText(keyword))] as const),
-);
-
 /**
  * A pergunta cita o tema? Com topicName, só os termos daquele tema; sem ele, de qualquer tema da base.
  * Tema sem termos cadastrados não trava (devolve true).
  */
-export function mentionsTopic(text: string, topicName?: string): boolean {
-  const keywords = topicName ? keywordsByTopic.get(topicName) : [...keywordsByTopic.values()].flat();
+export function mentionsTopic(text: string, topicName: string | undefined, topicKeywords: TopicKeywords): boolean {
+  const keywords = topicName ? topicKeywords.get(topicName) : [...topicKeywords.values()].flat();
   if (!keywords || (topicName && keywords.length === 0)) return true;
   const padded = ` ${text} `;
   return keywords.some((keyword) => padded.includes(` ${keyword} `));
@@ -96,9 +92,9 @@ export function mentionsTopic(text: string, topicName?: string): boolean {
 const GENERIC_KEYWORDS = new Set(['beneficio', 'cartao', 'operadora', 'seguradora']);
 
 /** Temas da base (com termos cadastrados) que a pergunta cita; com withoutGeneric, só pelos termos próprios do tema */
-export function mentionedTopics(text: string, withoutGeneric = false): string[] {
+export function mentionedTopics(text: string, withoutGeneric: boolean, topicKeywords: TopicKeywords): string[] {
   const padded = ` ${text} `;
-  return [...keywordsByTopic]
+  return [...topicKeywords]
     .filter(([, keywords]) =>
       keywords.some((keyword) => !(withoutGeneric && GENERIC_KEYWORDS.has(keyword)) && padded.includes(` ${keyword} `)),
     )
@@ -108,30 +104,34 @@ export function mentionedTopics(text: string, withoutGeneric = false): string[] 
 const CALCULATION_REQUEST = /\b(soma|somad[oa]s?|somar|total|junt[oa]s?|mais|diferenca)\b/;
 
 /** Pergunta com 2 ou mais temas ou que pede conta/comparação: nunca recebe resposta pronta */
-export function isCompoundQuestion(text: string): boolean {
-  return mentionedTopics(text, true).length >= 2 || CALCULATION_REQUEST.test(text);
+export function isCompoundQuestion(text: string, topicKeywords: TopicKeywords): boolean {
+  return mentionedTopics(text, true, topicKeywords).length >= 2 || CALCULATION_REQUEST.test(text);
 }
 
 /**
  * Assunto de Pessoas reconhecido que não tem conteúdo na base (bônus, feriado, vale transporte...).
  * O termo do assunto sai antes de procurar o tema: "vale transporte" não conta como o tema do vale alimentação.
  */
-export function isUncoveredSubject(text: string): boolean {
+export function isUncoveredSubject(text: string, topicKeywords: TopicKeywords): boolean {
   if (!matchesAny(text, PEOPLE_SUBJECTS)) return false;
   const withoutSubject = PEOPLE_SUBJECTS.reduce((rest, pattern) => rest.replace(new RegExp(pattern.source, 'g'), ' '), text);
-  return mentionedTopics(withoutSubject).length === 0;
+  return mentionedTopics(withoutSubject, false, topicKeywords).length === 0;
 }
 
 /** A mensagem tem um sentido identificável: pergunta de conteúdo, tema da base ou assunto de Pessoas */
-export function hasMeaning(message: string, text: string): boolean {
-  return looksLikeContent(message) || mentionedTopics(text).length > 0 || matchesAny(text, PEOPLE_SUBJECTS);
+export function hasMeaning(message: string, text: string, topicKeywords: TopicKeywords): boolean {
+  return (
+    looksLikeContent(message) ||
+    mentionedTopics(text, false, topicKeywords).length > 0 ||
+    matchesAny(text, PEOPLE_SUBJECTS)
+  );
 }
 
 const BENEFITS_LIST =
   /\b((quais|que) (sao )?(os )?(meus )?beneficios|meus beneficios|(lista|relacao) (de|dos) (meus )?beneficios|o que (eu )?recebo da empresa|beneficios (que )?eu tenho)\b/;
 
 /** "Quais benefícios eu tenho?" e variações, sem citar um tema específico */
-export function isBenefitsList(text: string): boolean {
+export function isBenefitsList(text: string, topicKeywords: TopicKeywords): boolean {
   if (!BENEFITS_LIST.test(text)) return false;
-  return mentionedTopics(text.replace(/\bbeneficios?\b/g, ' ')).length === 0;
+  return mentionedTopics(text.replace(/\bbeneficios?\b/g, ' '), false, topicKeywords).length === 0;
 }

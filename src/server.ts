@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
-import { knowledgeItems, employees } from './data/loader.js';
+import { employees } from './data/loader.js';
 import { env } from './env.js';
+import { currentKnowledgeBase } from './knowledge/knowledge-base.js';
 
 // Inicializa o servidor HTTP
 async function main() {
@@ -29,7 +30,7 @@ async function main() {
       llm: comClaude ? 'claude' : 'roteirizado',
       modelo: comClaude ? env.ANTHROPIC_MODEL : undefined,
       orcamentoDiarioUsd: env.LLM_ORCAMENTO_DIARIO_USD,
-      itensNaBase: knowledgeItems.length,
+      itensNaBase: currentKnowledgeBase().items.length,
       perfis: employees.length,
     },
     'API pronta',

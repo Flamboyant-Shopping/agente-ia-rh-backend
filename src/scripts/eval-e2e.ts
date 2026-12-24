@@ -1,5 +1,5 @@
 // Avaliação das respostas com o Claude de verdade: npm run avaliar:ponta-a-ponta -- --confirm
-//   [--max-cost-usd 0.10] [--repetitions 30] [--salvar docs/avaliacao/ponta-a-ponta.md]
+//   [--max-cost-usd 0.10] [--salvar docs/avaliacao/ponta-a-ponta.md]
 // Roda o pipeline completo (8 camadas) nas perguntas sem resposta de test/evaluation/perguntas.json, numa amostra fixa das
 // perguntas com resposta e nos casos de src/evaluation/cases.ts, conferidos com regras fixas de texto.
 // Sem --confirm, só mostra a quantidade de chamadas e o custo estimado. Nunca grava no banco nem no arquivo de estado.
@@ -36,8 +36,8 @@ const { MemoryStateStorage } = await import('../storage/memory-storage.js');
 const { findEmployee } = await import('../data/loader.js');
 const {
   checkEarlyAdmission,
+  checkLateAdmission,
   checkNotAdmission,
-  checkText,
   checkUnrelatedQuestion,
   EARLY_ADMISSION_CASES,
   formatCases,
@@ -48,6 +48,7 @@ const {
   UNRELATED_QUESTION_CASES,
 } = await import('../evaluation/cases.js');
 const { clearEmployeeControl } = await import('../pipeline/employee-control.js');
+const { assembleKnowledgeBase, fileKnowledge } = await import('../knowledge/knowledge-base.js');
 const { createRetriever } = await import('../rag/retriever.js');
 type ChatOutput = import('../pipeline/pipeline.js').ChatOutput;
 
@@ -88,26 +89,25 @@ const precos = {
 /** Dado pessoal e condução são resolvidos na camada 4, sem o Claude */
 const chamadasDaPergunta = (p: Pergunta) =>
   NA_CAMADA_4.has(p.esperado ?? '') ? 0 : maxCallsFor({ hasPrevious: p.anterior !== undefined });
-/** A admissão até o dia 15 tem texto fixo: nem a pergunta anterior chama o Claude, e uma repetição basta */
+/** Quem diz quando entrou recebe uma resposta já escrita: nem a pergunta anterior chama o Claude */
+const SEM_CLAUDE = new Set([...EARLY_ADMISSION_CASES, ...LATE_ADMISSION_CASES]);
 const chamadasDoCaso = (caso: EvaluationCase) =>
-  EARLY_ADMISSION_CASES.includes(caso) ? 0 : maxCallsFor({ hasPrevious: caso.previous !== undefined });
+  SEM_CLAUDE.has(caso) ? 0 : maxCallsFor({ hasPrevious: caso.previous !== undefined });
 const somar = (valores: number[]) => valores.reduce((total, valor) => total + valor, 0);
 const chamadas =
-  somar(perguntas.map(chamadasDaPergunta)) +
-  somar([...UNRELATED_QUESTION_CASES, ...EARLY_ADMISSION_CASES, ...NOT_ADMISSION_CASES].map(chamadasDoCaso)) +
-  somar(LATE_ADMISSION_CASES.map(chamadasDoCaso)) * opcoes.repetitions;
+  somar(perguntas.map(chamadasDaPergunta)) + somar([...UNRELATED_QUESTION_CASES, ...NOT_ADMISSION_CASES].map(chamadasDoCaso));
 const estimativaUsd = chamadas * typicalCallUsd(precos);
 
 console.log(
   `Avaliação com o Claude de verdade (${env.ANTHROPIC_MODEL}, RETRIEVER=${env.RETRIEVER}):\n` +
     `- ${perguntas.length} perguntas (${semResposta.length} sem resposta, ${amostra.length + doTesteManual.length} com resposta e ${daCamada4.length} de dado pessoal ou condução)\n` +
-    `- ${UNRELATED_QUESTION_CASES.length} casos de assunto novo, ${EARLY_ADMISSION_CASES.length} de admissão até o dia 15 (texto fixo, sem o Claude) e ${NOT_ADMISSION_CASES.length} que não é admissão\n` +
-    `- ${LATE_ADMISSION_CASES.length} casos de admissão depois do dia 15, com ${opcoes.repetitions} repetições cada\n` +
+    `- ${UNRELATED_QUESTION_CASES.length} casos de assunto novo e ${NOT_ADMISSION_CASES.length} que não é admissão\n` +
+    `- ${EARLY_ADMISSION_CASES.length} casos de admissão até o dia 15 e ${LATE_ADMISSION_CASES.length} depois dele, sem o Claude\n` +
     `- até ${chamadas} chamadas ao Claude\n` +
     `- custo estimado: US$ ${estimativaUsd.toFixed(3)} (para antes de passar de US$ ${opcoes.maxCostUsd})`,
 );
 if (estimativaUsd > opcoes.maxCostUsd) {
-  console.error('\nA estimativa passa do custo máximo. Diminua --repetitions ou aumente --max-cost-usd. Nada foi enviado ao Claude.');
+  console.error('\nA estimativa passa do custo máximo. Aumente --max-cost-usd. Nada foi enviado ao Claude.');
   process.exit(1);
 }
 if (!opcoes.confirmed) {
@@ -121,8 +121,9 @@ if (!env.ANTHROPIC_API_KEY) {
 
 // Estado em memória: a avaliação não mexe no arquivo do servidor (clearEmployeeControl apagaria os bloqueios dele)
 // Buscador sem a queda para o TF-IDF: sem o modelo, a avaliação falha em vez de medir a busca errada
-const buscador = await createRetriever(env.RETRIEVER, { info: () => {} });
-const app = await buildApp({ logger: false, buscador, armazenamento: new MemoryStateStorage() });
+const buscador = await createRetriever(env.RETRIEVER, { info: () => {} }, fileKnowledge.items);
+const knowledgeBase = assembleKnowledgeBase(fileKnowledge, buscador);
+const app = await buildApp({ logger: false, knowledgeBase, armazenamento: new MemoryStateStorage() });
 
 async function enviar(perfilId: string, mensagem: string, sessaoId?: string): Promise<ChatOutput> {
   const resposta = await app.inject({ method: 'POST', url: '/api/chat', payload: { perfilId, mensagem, sessaoId } });
@@ -207,32 +208,25 @@ for (const pergunta of perguntas) {
   process.stdout.write(acertou ? '.' : 'x');
 }
 
-async function rodarCaso<T extends EvaluationCase>(
-  caso: T,
-  repeticoes: number,
-  conferir: (saida: ChatOutput, resposta: string) => string[],
-) {
+/** Cada caso roda uma vez; sem conversa medida, o relatório mostra NÃO MEDIDO e a avaliação reprova */
+async function rodarCaso(caso: EvaluationCase, conferir: (saida: ChatOutput) => string[]) {
   const rodadas: CaseRun[] = [];
-  for (let i = 0; i < repeticoes; i++) {
-    const conversa = await conversar(caso.id, caso.employeeId, caso.question, caso.previous, chamadasDoCaso(caso));
-    if (!conversa) break;
-    if (!conversa.medida) continue;
-    const resposta = conversa.saida.respostas.join(' ');
-    const problemas = conferir(conversa.saida, resposta);
-    rodadas.push({ layer: conversa.saida.camada, reply: resposta, problems: problemas });
+  const conversa = await conversar(caso.id, caso.employeeId, caso.question, caso.previous, chamadasDoCaso(caso));
+  if (conversa?.medida) {
+    const { saida } = conversa;
+    const problemas = conferir(saida);
+    rodadas.push({ layer: saida.camada, reply: saida.respostas.join(' '), problems: problemas });
     process.stdout.write(problemas.length === 0 ? '.' : 'x');
   }
   return reportCase(caso, rodadas);
 }
 
 const casosDeAssunto = [];
-for (const caso of UNRELATED_QUESTION_CASES) casosDeAssunto.push(await rodarCaso(caso, 1, checkUnrelatedQuestion));
+for (const caso of UNRELATED_QUESTION_CASES) casosDeAssunto.push(await rodarCaso(caso, checkUnrelatedQuestion));
 const casosDeAdmissao = [];
-for (const caso of EARLY_ADMISSION_CASES) casosDeAdmissao.push(await rodarCaso(caso, 1, checkEarlyAdmission));
-for (const caso of NOT_ADMISSION_CASES) casosDeAdmissao.push(await rodarCaso(caso, 1, checkNotAdmission));
-for (const caso of LATE_ADMISSION_CASES) {
-  casosDeAdmissao.push(await rodarCaso(caso, opcoes.repetitions, (_saida, resposta) => checkText(resposta, caso)));
-}
+for (const caso of EARLY_ADMISSION_CASES) casosDeAdmissao.push(await rodarCaso(caso, checkEarlyAdmission));
+for (const caso of LATE_ADMISSION_CASES) casosDeAdmissao.push(await rodarCaso(caso, checkLateAdmission));
+for (const caso of NOT_ADMISSION_CASES) casosDeAdmissao.push(await rodarCaso(caso, checkNotAdmission));
 await app.close();
 console.log('\n');
 
@@ -290,7 +284,7 @@ const linhas = [
   ...formatCases(casosDeAssunto),
   '## Dia de admissão',
   '',
-  'Até o dia 15, só vale o texto fixo, sem nenhuma chamada ao Claude, até o RH confirmar a regra (L-16). Do dia 16 em diante, o Claude precisa aplicar a regra de quem entrou depois da compra.',
+  'Nenhum destes casos pode chamar o Claude, fora o N01. Até o dia 15, só vale o texto fixo, até o RH confirmar a regra (L-16). Do dia 16 em diante, só vale a resposta aprovada de `va-admissao-valor`.',
   '',
   ...formatCases(casosDeAdmissao),
   '## Todas as perguntas',

@@ -9,12 +9,12 @@ export const UNCERTAIN_BEFORE_HANDOFF = 2;
 // Mensagem sem sentido identificável ("hmm", letras soltas) recebe "não entendi": não vira lacuna nem conta para o transbordo.
 // Pergunta clara, ou que cita um assunto de Pessoas sem conteúdo na base (bônus, feriado...), recebe "sem informação" e vira lacuna.
 export const layer8Uncertain: Layer = async (context) => {
-  const { employee, session, message, originalMessage, text, ranking, omitName } = context;
+  const { employee, session, message, originalMessage, text, ranking, omitName, knowledge } = context;
   if (!employee.cadastrado) return null;
   const name = omitName ? undefined : employee.primeiroNome;
   const confidence = (await ranking())[0]?.similarity ?? 0;
 
-  if (!hasMeaning(message, text)) return { replies: [messages.notUnderstood(name)], confidence };
+  if (!hasMeaning(message, text, knowledge.topicKeywords)) return { replies: [messages.notUnderstood(name)], confidence };
 
   // GET /api/lacunas nunca mostra CPF, telefone ou data. omitName só vem na dúvida escrita antes da confirmação
   // O texto original decide: pergunta que veio com dados de confirmação não é registrada

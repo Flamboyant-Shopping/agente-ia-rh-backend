@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { knowledgeItems, topics, validateDataFile, checkTopics } from '../src/data/loader.js';
+import { knowledgeItems, parseKnowledge, topics, validateDataFile, checkTopics } from '../src/data/loader.js';
 import type { KnowledgeItem, Topic } from '../src/domain/types.js';
 
 // Validação dos JSON da pasta data na subida: mensagem com id e posição, e tema de cada item em topics.json
@@ -36,6 +36,29 @@ describe('validateDataFile', () => {
   it('dados válidos voltam sem alteração', () => {
     const dados = [{ id: 'a', revisadoEm: '2026-01-10' }];
     expect(validateDataFile('base.json', schema, dados)).toEqual(dados);
+  });
+});
+
+describe('parseKnowledge', () => {
+  it('devolve uma cópia que ninguém altera, sem mexer nos dados recebidos', () => {
+    const items = structuredClone(knowledgeItems) as KnowledgeItem[];
+    const parsed = parseKnowledge(items, [...topics].reverse());
+    expect(parsed).toEqual({ items: knowledgeItems, topics });
+    items[0].variacoes.push('outra');
+    expect(parsed.items[0].variacoes).not.toContain('outra');
+    expect(() => (parsed.items as KnowledgeItem[]).pop()).toThrow(TypeError);
+    expect(() => parsed.items[0].variacoes.push('outra')).toThrow(TypeError);
+    expect(() => Object.assign(parsed.topics[0], { nome: 'Outro' })).toThrow(TypeError);
+  });
+
+  it.each([
+    ['base vazia', []],
+    ['id repetido', [knowledgeItems[0], knowledgeItems[0]]],
+    ['campo faltando', [{ ...knowledgeItems[0], respostaAprovada: '' }]],
+    ['tema que não existe', [{ ...knowledgeItems[0], tema: 'Inexistente' }]],
+    ['dados que não são uma lista', { itens: knowledgeItems }],
+  ])('%s é erro', (_caso, items) => {
+    expect(() => parseKnowledge(items, topics)).toThrow('base.json');
   });
 });
 

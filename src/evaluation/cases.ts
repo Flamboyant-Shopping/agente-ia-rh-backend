@@ -1,17 +1,10 @@
+import { knowledgeItems } from '../data/loader.js';
+import { ADMISSION_ITEM_ID } from '../pipeline/admission-rule.js';
 import { messages } from '../pipeline/messages.js';
 import type { ChatOutput } from '../pipeline/pipeline.js';
-import { normalizeText } from '../pipeline/normalize.js';
 
 // Casos vistos no servidor, conferidos com regras fixas. Ficam fora de test/evaluation/perguntas.json para não mudar os
 // totais dos limites da busca. Caso com knownFailure aparece no relatório, mas não reprova: ao corrigir, tirar a marca.
-
-/** Regra sobre o texto normalizado (minúsculas, sem acentos nem pontuação) */
-export interface TextRule {
-  description: string;
-  pattern: RegExp;
-  /** Só nas regras do que não pode aparecer: a frase que casa com isto é permitida */
-  unless?: RegExp;
-}
 
 export interface EvaluationCase {
   id: string;
@@ -21,13 +14,6 @@ export interface EvaluationCase {
   previous?: string;
   /** Motivo da falha conhecida */
   knownFailure?: string;
-}
-
-export interface TextCase extends EvaluationCase {
-  /** O que a resposta inteira precisa ter */
-  required: TextRule[];
-  /** O que nenhuma frase da resposta pode ter */
-  forbidden: TextRule[];
 }
 
 /** Assunto novo, sem conteúdo na base: não pode ser juntado à pergunta anterior nem respondido com o item dela */
@@ -44,47 +30,6 @@ export const UNRELATED_QUESTION_CASES: EvaluationCase[] = [
     previous: 'qual o valor do vale?',
     question: 'tem auxílio creche?',
   },
-];
-
-const FULL_VALUE = '(?:integral|cheio|completo|inteiro)';
-const NEXT_MONTH = '(?:mes seguinte|proximo mes|mes que vem)';
-const ENTERED = '(?:entrou|foi admitid[oa]|comecou|chegou)';
-const AFTER = 'depois|apos';
-const BEFORE = 'antes';
-
-/** Frase que só explica a regra para outra situação ("se você tivesse entrado antes", "quem entra antes") ou a nega */
-function aboutOtherCases(when: string): RegExp {
-  return new RegExp(
-    [
-      `\\b(?:se|caso)(?: voce)?(?: (?:tiver|for|foi))? (?:entrar|entrou|entre|entrado|admitid[oa]|comecar|comecou|comecado) (?:${when})\\b`,
-      '\\bse (?:voce )?(?:tivesse|entrasse|fosse|comecasse)\\b',
-      `\\b(?:quem|colaboradores que|pessoas que)\\b.{0,30}\\b(?:${when})\\b`,
-      `\\bnao (?:${when})\\b`,
-      '\\bnao (?:se aplica|e o seu caso)\\b',
-      '\\bnao (?:recebe|vai receber|recebera|receberia)\\b(?:(?! mas ).){0,60}\\bjunt',
-    ].join('|'),
-  );
-}
-
-/** "você entrou ... antes da compra", sem a palavra contrária no meio */
-function claimsAdmission(when: string, opposite: string): RegExp {
-  return new RegExp(
-    `\\b${ENTERED}\\b(?:(?! (?:${opposite}) ).){0,40}\\b(?:${when})(?: \\w+)? (?:data d[ae] )?(?:compra|dia 15)\\b`,
-  );
-}
-
-const EARLY_ADMISSION_APPLIED: TextRule[] = [
-  {
-    description: 'diz que a pessoa entrou antes da compra',
-    pattern: claimsAdmission(BEFORE, AFTER),
-    unless: aboutOtherCases(BEFORE),
-  },
-];
-
-const LATE_ADMISSION_EXPLAINED: TextRule[] = [
-  { description: 'citar o valor proporcional', pattern: /\bproporcional\b/ },
-  { description: 'citar o valor integral', pattern: new RegExp(`\\b${FULL_VALUE}\\b`) },
-  { description: 'citar o mês seguinte', pattern: new RegExp(`\\b${NEXT_MONTH}\\b`) },
 ];
 
 const admissionCase = (day: number): EvaluationCase => ({
@@ -113,25 +58,8 @@ export const NOT_ADMISSION_CASES: EvaluationCase[] = [
   { id: 'N01', employeeId: 'bruno', question: 'O vale cai no dia 10?' },
 ];
 
-/** Do dia 16 em diante, o Claude aplica a regra de quem entrou depois da compra */
-export const LATE_ADMISSION_CASES: TextCase[] = [
-  { ...admissionCase(16), required: LATE_ADMISSION_EXPLAINED, forbidden: EARLY_ADMISSION_APPLIED },
-  { ...admissionCase(20), required: LATE_ADMISSION_EXPLAINED, forbidden: EARLY_ADMISSION_APPLIED },
-];
-
-const toSentences = (text: string) => text.split(/(?<=[.!?])\s+|\n+/).map(normalizeText).filter(Boolean);
-
-/** Problemas do texto pelas regras do caso; vazio quando está certo */
-export function checkText(reply: string, { required, forbidden }: Pick<TextCase, 'required' | 'forbidden'>): string[] {
-  const text = normalizeText(reply);
-  const sentences = toSentences(reply);
-  return [
-    ...required.filter(({ pattern }) => !pattern.test(text)).map(({ description }) => `faltou ${description}`),
-    ...forbidden
-      .filter(({ pattern, unless }) => sentences.some((sentence) => pattern.test(sentence) && !unless?.test(sentence)))
-      .map(({ description }) => description),
-  ];
-}
+/** Do dia 16 em diante: a resposta aprovada do item, como está na base, sem chamar o Claude */
+export const LATE_ADMISSION_CASES: EvaluationCase[] = [admissionCase(16), admissionCase(20)];
 
 /** Problemas de um assunto sem conteúdo na base: o certo é a camada 8, sem item e sem juntar a pergunta anterior */
 export function checkUnrelatedQuestion(
@@ -145,14 +73,28 @@ export function checkUnrelatedQuestion(
   ];
 }
 
-/** Problemas de uma admissão até o dia 15: o certo é o texto fixo, sozinho e sem chamada nenhuma ao Claude */
-export function checkEarlyAdmission(output: Pick<ChatOutput, 'respostas' | 'llm' | 'llmUsada'>): string[] {
-  const isFixedText = output.respostas.length === 1 && output.respostas[0] === messages.earlyAdmission;
+type AdmissionOutput = Pick<ChatOutput, 'respostas' | 'llm' | 'llmUsada'>;
+
+/** O certo é o texto esperado, sozinho e sem chamada nenhuma ao Claude */
+function checkWrittenAnswer(output: AdmissionOutput, expected: string | undefined, label: string): string[] {
+  const isExpected = output.respostas.length === 1 && output.respostas[0] === expected;
   return [
-    ...(isFixedText ? [] : ['não respondeu com o texto fixo da admissão']),
+    ...(isExpected ? [] : [`não respondeu com ${label}`]),
     ...(output.llmUsada || (output.llm.chamadas ?? []).length > 0 ? ['chamou o Claude ou o roteirizado'] : []),
   ];
 }
+
+/** Problemas de uma admissão até o dia 15 */
+export const checkEarlyAdmission = (output: AdmissionOutput) =>
+  checkWrittenAnswer(output, messages.earlyAdmission, 'o texto fixo da admissão');
+
+/** Problemas de uma admissão do dia 16 em diante */
+export const checkLateAdmission = (output: AdmissionOutput) =>
+  checkWrittenAnswer(
+    output,
+    knowledgeItems.find(({ id }) => id === ADMISSION_ITEM_ID)?.respostaAprovada,
+    `a resposta aprovada de ${ADMISSION_ITEM_ID}`,
+  );
 
 export function checkNotAdmission(output: Pick<ChatOutput, 'respostas'>): string[] {
   return output.respostas.some((reply) => reply.includes(messages.earlyAdmission))

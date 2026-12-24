@@ -62,7 +62,7 @@ describe('índice', () => {
 
 describe('TfidfRetriever', () => {
   it('devolve os itens do perfil com o score do TF-IDF', async () => {
-    const resultados = await new TfidfRetriever().search('qual o valor do vale?', perfil('bruno'), 3);
+    const resultados = await new TfidfRetriever(knowledgeItems).search('qual o valor do vale?', perfil('bruno'), 3);
     expect(resultados).toHaveLength(3);
     expect(resultados[0].item.id).toBe('va-valor');
     expect(resultados[0].score).toBeCloseTo(1, 5);
@@ -72,7 +72,7 @@ describe('TfidfRetriever', () => {
 describe('EmbeddingsRetriever (embeddings falsos)', async () => {
   const embeddings = new EmbeddingsDeLetras();
   const { store, documents: documentos } = await createSearchIndex(knowledgeItems, embeddings);
-  const buscador = new EmbeddingsRetriever(store, embeddings, { approved: 0.95, generated: 0.89 });
+  const buscador = new EmbeddingsRetriever(store, embeddings, knowledgeItems, { approved: 0.95, generated: 0.89 });
 
   it('indexa todos os documentos', () => {
     expect(documentos).toBe(knowledgeItems.reduce((total, item) => total + item.variacoes.length + 1, 0));

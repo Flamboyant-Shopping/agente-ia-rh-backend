@@ -1,6 +1,6 @@
-import { knowledgeItems as allItems, topics } from '../../data/loader.js';
 import { itemsForEmployee } from '../../domain/audience-filter.js';
 import type { KnowledgeItem, Employee } from '../../domain/types.js';
+import type { KnowledgeBase } from '../../knowledge/knowledge-base.js';
 import { withinMargin, passesGenerated, type RankedItem } from '../search.js';
 import { ADMISSION_ITEM_ID } from '../admission-rule.js';
 import type { Layer, Context } from '../context.js';
@@ -25,7 +25,8 @@ export const MIN_CONFIDENCE = 0.5;
 export const HUMAN_AGENT_OFFER_CONFIDENCE = 0.7;
 
 /** Itens da base que vão para o gerador; vazio quando nenhum é relevante */
-async function pickCandidates({ ranking, thresholds, mainItem, session, message, text }: Context): Promise<RankedItem[]> {
+async function pickCandidates(context: Context): Promise<RankedItem[]> {
+  const { ranking, thresholds, mainItem, message, text, knowledge } = context;
   // Itens sensíveis nunca entram numa resposta gerada
   // Os 3 primeiros relevantes e os seguintes quase empatados com o 1º (MARGEM_TRECHOS, até MAX_TRECHOS)
   const candidates = (await ranking())
@@ -36,22 +37,31 @@ async function pickCandidates({ ranking, thresholds, mainItem, session, message,
     const index = candidates.findIndex(({ item }) => item.id === mainItem.id);
     if (index > 0) candidates.unshift(...candidates.splice(index, 1));
   }
-  if (candidates.length > 0) return coverMentionedTopics(candidates, await ranking(), text);
+  if (candidates.length > 0) {
+    return coverMentionedTopics(candidates, await ranking(), mentionedTopics(text, true, knowledge.topicKeywords));
+  }
 
   // Continuação da resposta anterior: usa os itens do tema dela. Assunto novo, mesmo curto, não herda nada
-  const previous = session.lastAnswer;
-  if (!previous || !isFollowUp(message, false)) return [];
-  return previous.usedItems
-    .filter((item) => !item.sensivel)
-    .map((item) => ({ item, similarity: previous.confidence }));
+  return isFollowUp(message, false, knowledge.topicKeywords) ? lastAnswerItems(context) : [];
+}
+
+/**
+ * Itens da última resposta, conferidos de novo na base desta mensagem: valem o texto atual e o público atual.
+ * Se algum saiu da base ou deixou de ser do perfil, a última resposta não é usada.
+ */
+function lastAnswerItems({ session, employee, knowledge }: Context): RankedItem[] {
+  const { usedItemIds = [], confidence = 0 } = session.lastAnswer ?? {};
+  const allowed = itemsForEmployee(employee, knowledge.items);
+  const items = usedItemIds.flatMap((id) => allowed.find((item) => item.id === id) ?? []);
+  if (items.length < usedItemIds.length) return [];
+  return items.filter((item) => !item.sensivel).map((item) => ({ item, similarity: confidence }));
 }
 
 /**
  * Pergunta que cita 2 ou mais temas ("o vale e o plano"): o melhor item de cada tema citado vai na frente,
  * para a resposta cobrir todos. Só reordena itens do ranking, que já vem filtrado pelo perfil.
  */
-function coverMentionedTopics(candidates: RankedItem[], ranking: RankedItem[], text: string): RankedItem[] {
-  const mentioned = mentionedTopics(text, true);
+function coverMentionedTopics(candidates: RankedItem[], ranking: RankedItem[], mentioned: string[]): RankedItem[] {
   if (mentioned.length < 2) return candidates;
   const front = mentioned.flatMap(
     (topic) => candidates.find(({ item }) => item.tema === topic) ?? ranking.find(({ item }) => item.tema === topic && !item.sensivel) ?? [],
@@ -61,10 +71,10 @@ function coverMentionedTopics(candidates: RankedItem[], ranking: RankedItem[], t
 }
 
 /** Um item por tema liberado para o perfil: o de público mais específico (ex.: o plano do nível da pessoa) */
-function oneItemPerTopic(employee: Employee): RankedItem[] {
+function oneItemPerTopic({ items, topics }: KnowledgeBase, employee: Employee): RankedItem[] {
   const specificity = (item: KnowledgeItem) => Object.values(item.publico).filter((values) => values?.length).length;
   const byTopic = new Map<string, KnowledgeItem>();
-  for (const item of itemsForEmployee(employee, allItems)) {
+  for (const item of itemsForEmployee(employee, items)) {
     if (item.sensivel) continue;
     const current = byTopic.get(item.tema);
     if (!current || specificity(item) > specificity(current)) byTopic.set(item.tema, item);
@@ -85,24 +95,26 @@ const FIXED_REPLIES: Record<string, (name?: string) => string> = {
 // Camada 7: resposta gerada a partir dos itens mais próximos (Claude, ou roteirizada sem chave).
 // Só gera com itens da base: sem item relevante, o gerador não é chamado.
 export const layer7Generated: Layer = async (context) => {
-  const { employee, session, message, text, generator, omitName } = context;
+  const { employee, session, message, text, generator, omitName, knowledge } = context;
   if (!employee.cadastrado) return null;
   const name = omitName ? undefined : employee.primeiroNome;
 
   // "Quais benefícios eu tenho?": sem busca, um trecho por tema liberado para o perfil
-  const benefitsList = isBenefitsList(text);
-  const candidates = benefitsList ? oneItemPerTopic(employee) : await pickCandidates(context);
+  const benefitsList = isBenefitsList(text, knowledge.topicKeywords);
+  const candidates = benefitsList ? oneItemPerTopic(knowledge, employee) : await pickCandidates(context);
 
-  // Admissão até o dia da compra: texto fixo, sem chamar o gerador (admission-rule.ts).
+  // Quem disse quando entrou recebe, sem chamar o gerador, o texto fixo (até o dia da compra) ou a resposta aprovada do
+  // item (depois dela), ver admission-rule.ts.
   // Antes da trava abaixo, porque "fui admitido no dia 10" sozinho conta como assunto sem conteúdo
   const admission = candidates.find(({ item }) => item.id === ADMISSION_ITEM_ID);
-  if (context.earlyAdmission && admission) {
+  if (context.admission && admission) {
     session.consecutiveUncertain = 0;
-    return { replies: [messages.earlyAdmission], confidence: admission.similarity, usedItems: [admission.item] };
+    const reply = context.admission === 'early' ? messages.earlyAdmission : admission.item.respostaAprovada;
+    return { replies: [reply], confidence: admission.similarity, usedItems: [admission.item] };
   }
 
   // Assunto de Pessoas sem conteúdo na base (bônus, feriado...): camada 8, sem chamar o gerador
-  if (isUncoveredSubject(text)) return null;
+  if (isUncoveredSubject(text, knowledge.topicKeywords)) return null;
 
   if (candidates.length === 0) {
     // Mensagem que só anuncia uma nova dúvida: convite fixo, sem chamar o gerador
