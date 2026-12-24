@@ -67,6 +67,9 @@ export const messages = {
     withName(name, 'não achei uma resposta exata para a sua pergunta, mas estas informações devem ajudar:'),
   benefitsListOpening: (name?: string) => withName(name, 'na base eu tenho informações sobre estes benefícios para você:'),
   benefitsListClosing: 'A lista completa dos seus benefícios é confirmada com o Departamento Pessoal.',
+  // Admissão até o dia 15: texto provisório, até o RH confirmar a regra (admission-rule.ts, pendência L-16)
+  earlyAdmission:
+    'No mês da admissão, o vale é proporcional aos dias trabalhados. Como você entrou antes da compra mensal ou perto dela, que acontece por volta do dia 15, preciso que o DP confirme quando você recebe o proporcional e o primeiro valor integral. Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.',
   // Só quando o Claude devolve confiança abaixo de HUMAN_AGENT_OFFER_CONFIDENCE (resposta completa não leva a oferta)
   humanAgentOffer: 'Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.',
   // Dúvidas guardadas antes da confirmação, além da respondida

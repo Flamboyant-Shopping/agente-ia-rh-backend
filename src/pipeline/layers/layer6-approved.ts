@@ -41,8 +41,15 @@ export const layer6Approved: Layer = async (context) => {
 
   // Continuação ou caso concreto da pessoa: a camada 7 aplica a regra em vez da resposta pronta.
   // Mensagem que depende da conversa ("e quanto custa isso?") nunca recebe resposta pronta, mesmo com score alto.
-  // Pergunta com mais de um tema ou que pede conta ("somado", "diferença") também vai para a camada 7.
-  if (context.rankingWithContext || isSpecificCase(text) || FOLLOW_UP.test(text) || isCompoundQuestion(text)) {
+  // Pergunta com mais de um tema ou que pede conta ("somado", "diferença") também vai para a camada 7,
+  // e a de quem entrou até o dia da compra, que tem texto fixo lá ("comecei antes da compra" não tem número).
+  if (
+    context.rankingWithContext ||
+    context.earlyAdmission ||
+    isSpecificCase(text) ||
+    FOLLOW_UP.test(text) ||
+    isCompoundQuestion(text)
+  ) {
     context.mainItem = best.item;
     return null;
   }

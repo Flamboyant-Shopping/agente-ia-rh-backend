@@ -2,7 +2,8 @@ import { topics } from '../data/loader.js';
 import { PEOPLE_SUBJECTS, matchesAny } from './safety-lists.js';
 import { normalizeText, looksLikeContent, tokenize } from './normalize.js';
 
-// Sinais do contexto da conversa, usados pelas camadas 6 e 7. Recebem o texto normalizado.
+// Sinais do contexto da conversa, usados pela busca da esteira e pelas camadas 6 e 7. Recebem o texto normalizado,
+// menos os de continuação, que recebem a mensagem como foi escrita.
 
 /** Tema das respostas que só conduzem a conversa: não geram lacuna nem contam para o transbordo */
 export const CONVERSATION_FLOW_TOPIC = 'conducao';
@@ -21,6 +22,13 @@ const SPECIFIC_CASE =
 export const FOLLOW_UP =
   /\b(nesse caso|neste caso|como (eu )?(falei|disse)|e se|e quanto|isso|disso|nisso|entao|dai)\b/;
 
+// "E onde eu troco a senha?". Lê a mensagem como foi escrita: sem o acento, "É possível...?" pareceria começar com "e"
+const STARTS_WITH_AND =
+  /^\s*(?:mas\s+)?e\s+(?!(?:a[ií]|verdade|poss[ií]vel|obrigat[óo]ri[oa]|permitid[oa]|necess[áa]ri[oa])(?!\p{L}))/iu;
+
+// Pronomes que apontam para algo dito antes
+const PRONOUNS = /\b(isso|isto|disso|nisso|esse|essa|esses|essas|nesse|nessa|ele|ela|dele|dela|nele|nela|o mesmo|a mesma)\b/;
+
 const CONVERSATION_FLOW = /\b(duvida|pergunta|questao|entendi|ok|certo|beleza)\b/;
 
 /** Até 4 palavras significativas */
@@ -32,9 +40,20 @@ export function isSpecificCase(text: string): boolean {
   return SPECIFIC_CASE.test(text);
 }
 
-/** "Nesse caso", "como falei", "e se"... ou mensagem curta, sem tema próprio */
-export function looksLikeFollowUp(text: string): boolean {
-  return FOLLOW_UP.test(text) || isShort(text);
+/** Sinal escrito de continuação ("nesse caso", "como falei", "e se", começo com "e"), fora de assunto sem conteúdo na base */
+export function hasFollowUpSignal(message: string): boolean {
+  const text = normalizeText(message);
+  return !isUncoveredSubject(text) && (FOLLOW_UP.test(text) || STARTS_WITH_AND.test(message));
+}
+
+/**
+ * A mensagem continua a anterior? Só então ela herda a pergunta, os itens e a última resposta (junção, reescrita e
+ * camada 7). O começo com "e" e os pronomes só contam quando a busca da própria mensagem não achou tema.
+ */
+export function isFollowUp(message: string, hasOwnTopic: boolean): boolean {
+  const text = normalizeText(message);
+  if (hasOwnTopic) return FOLLOW_UP.test(text) && !isUncoveredSubject(text);
+  return hasFollowUpSignal(message) || (PRONOUNS.test(text) && !isUncoveredSubject(text));
 }
 
 /** Só anuncia uma nova dúvida ou comenta ("queria tirar outra dúvida", "entendi") */

@@ -140,10 +140,15 @@ npm test                 # todos os testes, um por linha, com o resumo no final 
 npm run test:rotas       # só os testes de integração das rotas (test/routes)
 npm run test:cobertura   # cobertura: tabela no terminal e relatório HTML em coverage/index.html
 npm run test:rag         # testes do buscador por embeddings com o modelo real (baixa o modelo na 1ª vez)
-npm run avaliar:busca    # avaliação da busca (hit@1, hit@3, perguntas sem resposta); use RETRIEVER=embeddings para comparar
-                         # -- --categoria continuacao --reescrita compara concatenação e reescrita (chama o Claude)
-npm run avaliar:ponta-a-ponta  # pipeline completo com o Claude real em 35 perguntas; mostra o custo (centavos) e pede confirmação
+npm run avaliar:busca    # avaliação da busca, sem Claude e sem banco (sai com código 1 se um limite for descumprido)
+npm run avaliar:ponta-a-ponta               # só mostra a quantidade de chamadas e o custo estimado
+npm run avaliar:ponta-a-ponta -- --confirm  # avaliação das respostas com o Claude de verdade (gasta centavos)
 ```
+
+- **Avaliações** (`src/evaluation/`): nunca rodam com `npm test`, não gravam no banco, mesmo com `DATABASE_URL` no `.env`, nem no `estado.json`.
+  - **Busca:** confere os limites de `search-limits.ts` na busca híbrida, mesmo que o `.env` tenha outro `RETRIEVER`. Com `$env:RETRIEVER = 'tfidf'` ou `'embeddings'` no terminal, ou com `-- --categoria <nome>`, só compara. `-- --salvar <arquivo>` grava o relatório.
+  - **Respostas:** opções `--max-cost-usd` (padrão 0.10), `--repetitions` (padrão 30, para cada dia de admissão depois do dia 15; até o dia 15 o texto é fixo e roda uma vez) e `--salvar <arquivo>`. Não começa se a estimativa passar do custo máximo e para antes da conversa que poderia passar dele. O texto é conferido por regras fixas, em `cases.ts`. O gasto não entra no orçamento diário da API.
+  - **Falhas conhecidas:** casos com `knownFailure` aparecem no relatório e não reprovam. Quando passam a acertar, o relatório avisa. Hoje não há nenhum: todo caso que erra reprova.
 
 - `npm test` sempre usa `RETRIEVER=tfidf` (rápido e sem download). O buscador por embeddings tem um teste com embeddings falsos em `test/retriever.test.ts` e o teste com o modelo real em `test/rag/`, só em `npm run test:rag`.
 - Os testes de rota usam `buildApp()` e `app.inject()` do Fastify: não sobem servidor, não abrem porta e não acessam a rede.
@@ -165,10 +170,10 @@ Cada mensagem passa pelas camadas em ordem. A primeira que resolver responde e a
 | 4. Comandos e mensagens padrão | Saudação, agradecimento, frases de condução ("tenho outra dúvida", "ok"), pedido de atendente (transbordo), "sair" e pedido de dado pessoal (salário, holerite, saldo de férias, banco de horas, descontos do mês), que recebe a orientação de consultar o portal do RM ou o DP. Se a base tem resposta aprovada para a pergunta, ela vence o dado pessoal. Mensagem só com a data de nascimento e os dígitos do CPF, já com a identificação feita, recebe um texto fixo; junto com uma pergunta, esses dados são retirados antes da busca e do Claude | `src/pipeline/layers/layer4-commands.ts` |
 | 5. Filtro de segurança | Ofensas e assédio (alerta de conduta), tentativas de burla (alerta de burla) e assuntos fora de escopo (esportes, entretenimento, notícias, clima, política, receitas), que recebem recusa educada sem lacuna. Listas em `src/pipeline/safety-lists.ts` | `src/pipeline/layers/layer5-safety.ts` |
 | 6. Respostas aprovadas | Busca a resposta aprovada mais parecida entre os itens liberados para o perfil. Item sensível faz transbordo. Pergunta com dados do próprio colaborador (datas, números, "eu entrei") ou que continua a conversa passa para a camada 7, para a regra ser aplicada ao caso | `src/pipeline/layers/layer6-approved.ts` |
-| 7. Resposta gerada | Claude (ou roteirizado) a partir dos itens mais próximos. Entende continuações ("como falei", "nesse caso") pela pergunta e pelo tema anteriores. Sem item relevante, não chama o Claude. Confiança abaixo de 0.5 ou resposta sem trecho da base seguem para a 8. Condução, fora de escopo e dado pessoal reconhecidos pelo Claude recebem o texto fixo | `src/pipeline/layers/layer7-generated.ts` |
+| 7. Resposta gerada | Claude (ou roteirizado) a partir dos itens mais próximos. Entende continuações ("como falei", "nesse caso", "e onde...?") pela pergunta e pelo tema anteriores; assunto novo não herda nada. Quem diz que entrou até o dia 15 recebe um texto fixo, sem o Claude, até o RH confirmar a regra (`admission-rule.ts`, pendência L-16). Sem item relevante, não chama o Claude. Confiança abaixo de 0.5 ou resposta sem trecho da base seguem para a 8. Condução, fora de escopo e dado pessoal reconhecidos pelo Claude recebem o texto fixo | `src/pipeline/layers/layer7-generated.ts` |
 | 8. Sem certeza | Registra a lacuna e oferece atendente; na segunda vez seguida, faz transbordo. Mensagem com menos de 3 palavras significativas só pede mais detalhes | `src/pipeline/layers/layer8-uncertain.ts` |
 
-Arquivos de apoio: `src/rag/` (buscadores, embeddings e índice), `employee-control.ts` (bloqueio e limite por perfil), `conversation.ts` (sinais de continuação e caso específico), `search.ts` (similaridade), `generator.ts` e `claude-generator.ts` (camada 7), `system-prompt.ts`, `budget.ts`, `sessions.ts`, `records.ts` (alertas e lacunas), `normalize.ts` e `messages.ts`.
+Arquivos de apoio: `src/rag/` (buscadores, embeddings e índice), `employee-control.ts` (bloqueio e limite por perfil), `conversation.ts` (sinais de continuação e caso específico), `admission-rule.ts` (admissão até o dia 15), `search.ts` (similaridade), `generator.ts` e `claude-generator.ts` (camada 7), `system-prompt.ts`, `budget.ts`, `sessions.ts`, `records.ts` (alertas e lacunas), `normalize.ts` e `messages.ts`.
 
 ## Endpoints
 
@@ -263,8 +268,8 @@ A chamada usa o LangChain.js: `ChatAnthropic` com `withStructuredOutput` (schema
 ### Memória da conversa e reescrita da pergunta
 
 - **Memória** (`src/rag/memory.ts`): um `InMemoryChatMessageHistory` por sessão, só com trocas de conteúdo das camadas 6 a 8. Mensagens de identificação (data e dígitos do CPF), comandos, alertas, mensagens do atendente, condução, fora de escopo e dado pessoal nunca entram; a dúvida enviada antes da identificação entra no lugar da mensagem de confirmação. A janela guarda as últimas 6 trocas; as mais antigas viram um resumo curto feito pelo Claude (com chave) ou são descartadas (sem chave).
-- **Reescrita** (`src/rag/rewrite.ts`): quando a mensagem é continuação ("como falei", "nesse caso", "e quanto", "isso"…) ou tem pronome sem tema próprio, o Claude transforma memória + mensagem numa pergunta completa ("Como falei, entrei dia 10. Quanto recebo?" vira "Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?"), com `max_tokens` 80. A busca usa a pergunta reescrita, e a camada 7 a recebe junto com a original. Reescrita que não alcança o limiar de geração é descartada. Sem chave, a esteira usa a concatenação (pergunta anterior + atual).
-- O `claude-haiku-5-5` não aceita `temperature` ("temperature is deprecated for this model"), por isso a reescrita não usa temperatura 0. Avaliação em `docs/avaliacao/reescrita-continuacoes.md` (`npm run avaliar:busca -- --categoria continuacao --reescrita`, precisa de chave).
+- **Reescrita** (`src/rag/rewrite.ts`): quando a mensagem é continuação ("como falei", "nesse caso", "e quanto", "isso"…), ou começa com "e" ou tem pronome sem tema próprio, o Claude transforma memória + mensagem numa pergunta completa ("Como falei, entrei dia 20. Quanto recebo?" vira "Fui admitido no dia 20, quanto recebo de vale alimentação no primeiro mês?"), com `max_tokens` 80. A busca usa a pergunta reescrita, e a camada 7 a recebe junto com a original. Reescrita que não alcança o limiar de geração é descartada. Sem chave, a esteira usa a concatenação (pergunta anterior + atual), também só em continuações. Assunto novo ("como funciona a PLR?") nunca é reescrito nem concatenado, e a admissão até o dia 15 não chama a reescrita.
+- O `claude-haiku-5-5` não aceita `temperature` ("temperature is deprecated for this model"), por isso a reescrita não usa temperatura 0. Avaliação em `docs/avaliacao/reescrita-continuacoes.md`; hoje, as perguntas reescritas aparecem no relatório de `avaliar:ponta-a-ponta`.
 
 ### Ligar e desligar
 

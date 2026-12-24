@@ -15,10 +15,11 @@ import { criarChatFalso, PRECOS } from '../helpers/fake-chat.js';
 
 const DADOS = confirmacaoCerta('bruno');
 const JA_CONFIRMADOS = 'Os seus dados já estão confirmados. Como posso ajudar?';
-const PRIMEIRA = 'Entrei no dia 10. Quando vou receber o valor cheio?';
-const CONTINUACAO = 'Como falei, eu entrei no dia 10. Neste caso, quanto eu receberia?';
-const CONTINUACAO_COM_DADOS = `Como falei, eu entrei no dia 10. Meus dados são ${DADOS}. Neste caso, quanto eu receberia?`;
-const REESCRITA = 'Fui admitido no dia 10, quanto recebo de vale alimentação no primeiro mês?';
+// Dia 20: até o dia 15, a resposta é um texto fixo, sem o Claude
+const PRIMEIRA = 'Entrei no dia 20. Quando vou receber o valor cheio?';
+const CONTINUACAO = 'Como falei, eu entrei no dia 20. Neste caso, quanto eu receberia?';
+const CONTINUACAO_COM_DADOS = `Como falei, eu entrei no dia 20. Meus dados são ${DADOS}. Neste caso, quanto eu receberia?`;
+const REESCRITA = 'Fui admitido no dia 20, quanto recebo de vale alimentação no primeiro mês?';
 
 let textoCurto = REESCRITA;
 
@@ -128,12 +129,12 @@ describe('conteúdo enviado ao Claude quando os dados vêm junto com uma pergunt
   it('dúvida escrita com os dados antes da confirmação é respondida sem eles', async () => {
     const { sessaoId } = await teste.enviar(
       'bruno',
-      'nasci em 12 de março de 1990, entrei no dia 10, quando vou receber o valor cheio?',
+      'nasci em 12 de março de 1990, entrei no dia 20, quando vou receber o valor cheio?',
     );
     const saida = await teste.enviar('bruno', DADOS, sessaoId);
     expect(saida.camada).toBe(7);
     const [resposta] = enviados(chat.resposta);
-    expect(resposta).toContain('<pergunta>\nentrei no dia 10, quando vou receber o valor cheio?\n</pergunta>');
+    expect(resposta).toContain('<pergunta>\nentrei no dia 20, quando vou receber o valor cheio?\n</pergunta>');
     semDados(resposta, ...saida.respostas, await memoriaDe(sessaoId), historicoDe(sessaoId));
   });
 });

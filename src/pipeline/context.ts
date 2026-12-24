@@ -32,6 +32,8 @@ export interface Context {
   thresholds: Thresholds;
   /** A busca só achou itens juntando a pergunta anterior do colaborador à atual */
   rankingWithContext: boolean;
+  /** Preenchido pela busca: a pergunta é de quem entrou até o dia da compra mensal (admission-rule.ts) */
+  earlyAdmission?: boolean;
   /** Item achado pela camada 6 numa pergunta sobre o caso da pessoa, para a camada 7 aplicar */
   mainItem?: KnowledgeItem;
   /** Memória da conversa (só trocas de conteúdo), usada na reescrita e na camada 7 */
