@@ -78,10 +78,10 @@ const toPublishedItem = (itemId: string, version: StoredVersion): PublishedItem 
   content: version.content,
 });
 
-/** Itens aprovados e no prazo, como a API os lê. Com draft, o item dele entra com o rascunho no lugar da aprovada */
-export function publishedOn(stored: VersionedItem[], day: string, draft?: StoredVersion): PublishedItem[] {
+/** Itens aprovados e no prazo, como a API os lê. Com replacement, o item dela entra com essa versão, e não com a aprovada */
+export function publishedOn(stored: VersionedItem[], day: string, replacement?: StoredVersion): PublishedItem[] {
   const published = stored.flatMap((item) => {
-    const version = draft && item.versions.includes(draft) ? draft : approvedOf(item);
+    const version = replacement && item.versions.includes(replacement) ? replacement : approvedOf(item);
     return version ? [toPublishedItem(item.id, version)] : [];
   });
   return activeOn(published, day);
@@ -167,14 +167,53 @@ export function planApproval(
   } satisfies VersionChange;
 }
 
-export function planInactivation(stored: VersionedItem[], itemId: string, inactivatedBy: string, reason: string, today: string) {
+/** A versão aprovada de um item que pode ser inativado */
+export function requireRemovable(stored: VersionedItem[], itemId: string, today: string): StoredVersion {
   const approved = approvedOf(findItem(stored, itemId));
   if (!approved) throw new CommandRefusal(`O item ${itemId} não tem versão aprovada para inativar.`);
   // A API recusa uma base vazia e ficaria com a anterior, que ainda tem o item
   if (publishedOn(stored, today).every(({ id }) => id === itemId)) {
     throw new CommandRefusal(`O item ${itemId} é o único em vigor: a API não aceita uma base sem nenhum item.`);
   }
-  return { action: 'inactivate', itemId, versionId: approved.id, inactivatedBy, reason } satisfies VersionChange;
+  return approved;
+}
+
+/** De um item já inativado, a última versão que esteve em vigor */
+export function requireRemoved(stored: VersionedItem[], itemId: string): StoredVersion {
+  const [last] = findItem(stored, itemId)
+    .versions.filter(({ status }) => status === 'inactive')
+    .sort((a, b) => (b.inactivatedAt?.getTime() ?? 0) - (a.inactivatedAt?.getTime() ?? 0));
+  if (!last) throw new CommandRefusal(`O item ${itemId} nunca esteve em vigor: a base já é medida sem ele.`);
+  return last;
+}
+
+export function planInactivation(
+  stored: VersionedItem[],
+  itemId: string,
+  /** A versão mostrada e, com a prévia, a base que ela mediu: a inativação só vale para isto */
+  expected: { approved: StoredVersion; fingerprint: string | undefined },
+  details: { inactivatedBy: string; reason: string; limitOverrideReason: string | null; previewSkipReason: string | null },
+  today: string,
+) {
+  const approved = requireRemovable(stored, itemId, today);
+  if (approved.id !== expected.approved.id) {
+    throw new CommandRefusal(`A versão aprovada do item ${itemId} mudou durante o comando. Nada foi inativado: rode de novo.`);
+  }
+  // Sem a prévia, nada foi medido: uma mudança em outro item não impede a emergência
+  if (expected.fingerprint !== undefined && publishedFingerprint(stored, today) !== expected.fingerprint) {
+    throw new CommandRefusal('A base mudou durante a prévia. Nada foi inativado: rode o comando de novo.');
+  }
+  return { action: 'inactivate', itemId, versionId: approved.id, ...details } satisfies VersionChange;
+}
+
+/** Só apaga o rascunho que foi mostrado */
+export function planDiscard(stored: VersionedItem[], itemId: string, shownDraftId: string) {
+  const draft = requireDraft(stored, itemId);
+  if (draft.id !== shownDraftId) {
+    throw new CommandRefusal('O rascunho foi trocado por outro durante o comando. Nada foi apagado: rode de novo.');
+  }
+  const removesItem = findItem(stored, itemId).versions.length === 1;
+  return { action: 'discard-draft', itemId, draftId: draft.id, removesItem } satisfies VersionChange;
 }
 
 /** Texto obrigatório de uma opção, sem espaços a mais */

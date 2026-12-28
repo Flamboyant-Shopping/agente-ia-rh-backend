@@ -80,6 +80,10 @@ export interface StoredVersion extends ApprovedVersion {
   /** null na versão só substituída por outra */
   inactivatedBy: string | null;
   inactivationReason: string | null;
+  /** Motivo de inativar com um limite da busca descumprido */
+  inactivationOverrideReason: string | null;
+  /** Motivo de inativar sem a prévia: ninguém sabe se um limite foi descumprido. Nunca junto com o anterior */
+  previewSkipReason: string | null;
 }
 
 export interface VersionedItem {
@@ -112,7 +116,22 @@ export type VersionChange =
       approvedBy: string;
       limitOverrideReason: string | null;
     }
-  | { action: 'inactivate'; itemId: string; versionId: string; inactivatedBy: string; reason: string };
+  | {
+      action: 'inactivate';
+      itemId: string;
+      versionId: string;
+      inactivatedBy: string;
+      reason: string;
+      limitOverrideReason: string | null;
+      previewSkipReason: string | null;
+    }
+  | {
+      action: 'discard-draft';
+      itemId: string;
+      draftId: string;
+      /** O rascunho é a única versão: o item, que nunca foi aprovado, sai junto */
+      removesItem: boolean;
+    };
 
 /** Rascunhos, aprovação e histórico. Só os comandos usam: a API nunca vê um rascunho */
 export interface KnowledgeVersionRepository {

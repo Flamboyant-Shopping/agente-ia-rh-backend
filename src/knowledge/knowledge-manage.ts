@@ -8,7 +8,7 @@ import type {
 import type { SearchQuestion } from '../evaluation/search-measure.js';
 import { dayInSaoPaulo } from '../pipeline/budget.js';
 import { findPersonalData } from '../security/personal-data-check.js';
-import { runPreview } from './knowledge-preview.js';
+import { printDraft, runPreview, runRemovalPreview, runRemovedPreview } from './knowledge-preview.js';
 import {
   approvedOf,
   assertDifferentPeople,
@@ -17,11 +17,14 @@ import {
   findItem,
   parseDraft,
   planApproval,
+  planDiscard,
   planDraft,
   planInactivation,
   planRestore,
   requiredText,
   requireDraft,
+  requireRemovable,
+  requireRemoved,
   STATUS_LABELS,
   toDraftFile,
 } from './knowledge-versions.js';
@@ -33,18 +36,27 @@ export const USAGE = `Comandos:
   list
   history ITEM [--version N]        com --version, mostra a versão no formato do arquivo de rascunho
   draft --file ARQUIVO [--replace-draft]        ARQUIVO "-" lê da entrada padrão
-  preview ITEM
+  discard ITEM [--confirm]          mostra o rascunho e, com --confirm, apaga
+  preview ITEM [--without-item]     prévia do rascunho ou, com --without-item, da base sem o item. Não grava nada
   approve ITEM --written-by NOME --approved-by NOME [--override-limits MOTIVO]
-  inactivate ITEM --by NOME --reason MOTIVO
+  inactivate ITEM --by NOME --reason MOTIVO [--override-limits MOTIVO | --skip-preview MOTIVO]
+                                    --skip-preview é para a emergência: não carrega o modelo nem confere a busca
   restore ITEM --version N [--replace-draft]`;
+
+/** Mostrado depois de uma inativação sem prévia. Num contêiner à parte: carrega outra cópia do modelo */
+const effectCommand = (itemId: string) =>
+  `docker compose run --rm --no-deps -T agente-rh-api node dist/scripts/manage-knowledge-base.js preview ${itemId} --without-item`;
 
 const OPTIONS = {
   file: { type: 'string' },
   version: { type: 'string' },
   'replace-draft': { type: 'boolean' },
+  confirm: { type: 'boolean' },
+  'without-item': { type: 'boolean' },
   'written-by': { type: 'string' },
   'approved-by': { type: 'string' },
   'override-limits': { type: 'string' },
+  'skip-preview': { type: 'string' },
   by: { type: 'string' },
   reason: { type: 'string' },
 } as const;
@@ -60,9 +72,10 @@ const COMMANDS = {
   list: { takesItem: false, required: [], optional: [] },
   history: { takesItem: true, required: [], optional: ['version'] },
   draft: { takesItem: false, required: ['file'], optional: ['replace-draft'] },
-  preview: { takesItem: true, required: [], optional: [] },
+  discard: { takesItem: true, required: [], optional: ['confirm'] },
+  preview: { takesItem: true, required: [], optional: ['without-item'] },
   approve: { takesItem: true, required: ['written-by', 'approved-by'], optional: ['override-limits'] },
-  inactivate: { takesItem: true, required: ['by', 'reason'], optional: [] },
+  inactivate: { takesItem: true, required: ['by', 'reason'], optional: ['override-limits', 'skip-preview'] },
   restore: { takesItem: true, required: ['version'], optional: ['replace-draft'] },
 } as const satisfies Record<string, CommandShape>;
 type CommandName = keyof typeof COMMANDS;
@@ -71,9 +84,18 @@ export type ManageCommand =
   | { name: 'list' }
   | { name: 'history'; itemId: string; version?: number }
   | { name: 'draft'; file: string; replaceDraft: boolean }
-  | { name: 'preview'; itemId: string }
+  | { name: 'discard'; itemId: string; confirmed: boolean }
+  | { name: 'preview'; itemId: string; withoutItem: boolean }
   | { name: 'approve'; itemId: string; writtenBy: string; approvedBy: string; limitOverrideReason?: string }
-  | { name: 'inactivate'; itemId: string; inactivatedBy: string; reason: string }
+  | {
+      name: 'inactivate';
+      itemId: string;
+      inactivatedBy: string;
+      reason: string;
+      limitOverrideReason?: string;
+      /** Presente: inativa sem a prévia */
+      previewSkipReason?: string;
+    }
   | { name: 'restore'; itemId: string; version: number; replaceDraft: boolean };
 
 const refuseUsage = (problem: string) => new CommandRefusal(`${problem}\n\n${USAGE}`);
@@ -107,6 +129,14 @@ export function parseManageCommand(args: string[]): ManageCommand {
   if (missing) throw refuseUsage(`${command} exige --${missing}.`);
 
   const replaceDraft = values['replace-draft'] ?? false;
+  const overrideReason = values['override-limits'];
+  const skipReason = values['skip-preview'];
+  if (overrideReason !== undefined && skipReason !== undefined) {
+    throw refuseUsage('--override-limits e --skip-preview não podem ser usadas juntas: sem a prévia, nenhum limite é conferido.');
+  }
+  const limitOverride = overrideReason !== undefined && {
+    limitOverrideReason: requiredText(overrideReason, 'o motivo de seguir com o limite descumprido'),
+  };
   switch (command) {
     case 'list':
       return { name: command };
@@ -114,20 +144,15 @@ export function parseManageCommand(args: string[]): ManageCommand {
       return { name: command, itemId, ...(values.version !== undefined && { version: toVersionNumber(values.version) }) };
     case 'draft':
       return { name: command, file: requiredText(values.file!, 'o arquivo do rascunho'), replaceDraft };
+    case 'discard':
+      return { name: command, itemId, confirmed: values.confirm ?? false };
     case 'preview':
-      return { name: command, itemId };
+      return { name: command, itemId, withoutItem: values['without-item'] ?? false };
     case 'approve': {
       const writtenBy = requiredText(values['written-by']!, 'quem escreveu');
       const approvedBy = requiredText(values['approved-by']!, 'quem aprovou');
       assertDifferentPeople(writtenBy, approvedBy);
-      const reason = values['override-limits'];
-      return {
-        name: command,
-        itemId,
-        writtenBy,
-        approvedBy,
-        ...(reason !== undefined && { limitOverrideReason: requiredText(reason, 'o motivo de aprovar com o limite descumprido') }),
-      };
+      return { name: command, itemId, writtenBy, approvedBy, ...limitOverride };
     }
     case 'inactivate':
       return {
@@ -135,6 +160,8 @@ export function parseManageCommand(args: string[]): ManageCommand {
         itemId,
         inactivatedBy: requiredText(values.by!, 'quem inativou'),
         reason: requiredText(values.reason!, 'o motivo'),
+        ...limitOverride,
+        ...(skipReason !== undefined && { previewSkipReason: requiredText(skipReason, 'o motivo de inativar sem a prévia') }),
       };
     case 'restore':
       return { name: command, itemId, version: toVersionNumber(values.version!), replaceDraft };
@@ -172,6 +199,8 @@ const historyTextsOf = (version: StoredVersion) =>
     'motivo do limite': version.limitOverrideReason ?? '',
     'quem inativou': version.inactivatedBy ?? '',
     'motivo da inativação': version.inactivationReason ?? '',
+    'motivo do limite na inativação': version.inactivationOverrideReason ?? '',
+    'motivo de inativar sem prévia': version.previewSkipReason ?? '',
   });
 
 function warnPersonalData(origin: string, texts: [string, string][], warn: (line: string) => void) {
@@ -215,6 +244,12 @@ function printHistory({ id, versions }: VersionedItem, print: (line: string) => 
         : 'substituída por outra versão';
       print(`  ${how} (${formatMoment(version.inactivatedAt)})`);
     }
+    if (version.inactivationOverrideReason) {
+      print(`  inativada com limite da busca descumprido. Motivo: ${version.inactivationOverrideReason}`);
+    }
+    if (version.previewSkipReason) {
+      print(`  inativada SEM PRÉVIA: a busca não foi conferida. Motivo: ${version.previewSkipReason}`);
+    }
     const previous = versions[index + 1];
     if (previous) {
       const fields = compareContent(previous.content, version.content).map(({ field }) => field);
@@ -224,6 +259,38 @@ function printHistory({ id, versions }: VersionedItem, print: (line: string) => 
     const same = versions.slice(index + 2).find(({ contentHash }) => contentHash === version.contentHash);
     if (same) print(`  mesmo conteúdo da versão ${same.version}`);
   });
+}
+
+/** O que vai para o histórico: o motivo, só se algum limite foi mesmo descumprido */
+function acceptLimits(unmetLimits: unknown[], reason: string | undefined, refusal: string): string | null {
+  if (unmetLimits.length === 0) return null;
+  if (!reason) throw new CommandRefusal(`${refusal}: há limite descumprido. Para seguir assim mesmo, use --override-limits com o motivo.`);
+  return reason;
+}
+
+function printOverride(recorded: string | null, informed: string | undefined, print: (line: string) => void) {
+  if (recorded) print('O motivo de seguir com limite descumprido ficou no histórico.');
+  else if (informed) print('Nenhum limite foi descumprido: o motivo de --override-limits não foi registrado.');
+}
+
+/** A prévia do inactivate. Se ela não terminar, o erro segue para quem chamou, depois de citar a saída de emergência */
+async function previewInactivation(
+  { published, readQuestions, print, warn }: ManageDependencies,
+  stored: VersionedItem[],
+  itemId: string,
+  today: string,
+) {
+  try {
+    return await runRemovalPreview(published, stored, itemId, readQuestions(), today, print);
+  } catch (error) {
+    if (!(error instanceof CommandRefusal)) {
+      warn(
+        'A prévia não terminou, e nada foi inativado. Se o modelo não carregar e o item precisar sair logo, ' +
+          'use --skip-preview com o motivo: inativa sem carregar o modelo e sem conferir a busca.',
+      );
+    }
+    throw error;
+  }
 }
 
 async function execute(command: ManageCommand, dependencies: ManageDependencies): Promise<number> {
@@ -280,8 +347,30 @@ async function execute(command: ManageCommand, dependencies: ManageDependencies)
       }
       return 0;
     }
+    case 'discard': {
+      const { itemId, confirmed } = command;
+      const stored = await versions.findVersions();
+      const draft = requireDraft(stored, itemId);
+      printDraft(stored, itemId, print);
+      print(`Criado em ${formatMoment(draft.createdAt)}, ${formatDeadline(draft.validUntil)}.`);
+      warnPersonalData(`rascunho de ${itemId}`, textsOf(draft.content), warn);
+      if (!confirmed) throw new CommandRefusal('Nada foi apagado. Para apagar este rascunho, rode de novo com --confirm.');
+      await versions.changeVersions((current) => planDiscard(current, itemId, draft.id));
+      print(`Rascunho apagado: versão ${draft.version} do item ${itemId}. As versões aprovadas e inativas não mudaram.`);
+      return 0;
+    }
     case 'preview': {
       const stored = await versions.findVersions();
+      if (command.withoutItem) {
+        const { itemId } = command;
+        const isInUse = approvedOf(findItem(stored, itemId)) !== undefined;
+        const { version, content } = isInUse ? requireRemovable(stored, itemId, today) : requireRemoved(stored, itemId);
+        warnPersonalData(`${itemId}, versão ${version}`, textsOf(content), warn);
+        const runWithoutItem = isInUse ? runRemovalPreview : runRemovedPreview;
+        const removal = await runWithoutItem(published, stored, itemId, dependencies.readQuestions(), today, print);
+        print('Nada foi gravado.');
+        return removal.unmetLimits.length > 0 ? 1 : 0;
+      }
       const draft = requireDraft(stored, command.itemId);
       warnPersonalData(`rascunho de ${command.itemId}`, textsOf(draft.content), warn);
       const { unmetLimits } = await runPreview(published, stored, command.itemId, dependencies.readQuestions(), today, print);
@@ -299,32 +388,44 @@ async function execute(command: ManageCommand, dependencies: ManageDependencies)
       ];
       warnPersonalData(`rascunho de ${itemId}`, [...textsOf(draft.content), ...typed], warn);
       const preview = await runPreview(published, stored, itemId, dependencies.readQuestions(), today, print);
-      const hasUnmetLimits = preview.unmetLimits.length > 0;
-      if (hasUnmetLimits && !command.limitOverrideReason) {
-        throw new CommandRefusal('Nada foi aprovado: há limite descumprido. Para aprovar assim mesmo, use --override-limits com o motivo.');
-      }
-      const limitOverrideReason = hasUnmetLimits ? command.limitOverrideReason! : null;
+      const limitOverrideReason = acceptLimits(preview.unmetLimits, command.limitOverrideReason, 'Nada foi aprovado');
       // O dia de novo: a prévia pode ter passado da meia-noite
       await versions.changeVersions((current) =>
         planApproval(current, itemId, preview, { writtenBy, approvedBy, limitOverrideReason }, dayInSaoPaulo(new Date())),
       );
       print(`Aprovada a versão ${draft.version} do item ${itemId}, escrita por ${writtenBy} e aprovada por ${approvedBy}.`);
-      if (hasUnmetLimits) print('O motivo de aprovar com limite descumprido ficou no histórico.');
-      else if (command.limitOverrideReason) print('Nenhum limite foi descumprido: o motivo de --override-limits não foi registrado.');
+      printOverride(limitOverrideReason, command.limitOverrideReason, print);
       print('Com KNOWLEDGE_SOURCE=database, a API passa a usar em até 30 segundos, mais o tempo de gerar os vetores.');
       return 0;
     }
     case 'inactivate': {
       const { itemId, inactivatedBy, reason } = command;
-      warnPersonalData('nome e motivo informados', [['quem inativou', inactivatedBy], ['motivo', reason]], warn);
-      let content: VersionContent | undefined;
-      await versions.changeVersions((stored) => {
-        content = approvedOf(findItem(stored, itemId))?.content;
-        return planInactivation(stored, itemId, inactivatedBy, reason, today);
-      });
-      if (content) warnPersonalData(`${itemId}, versão inativada`, textsOf(content), warn);
+      const typed: [string, string][] = [
+        ['quem inativou', inactivatedBy],
+        ['motivo', reason],
+        ['motivo do limite', command.limitOverrideReason ?? ''],
+        ['motivo de inativar sem prévia', command.previewSkipReason ?? ''],
+      ];
+      warnPersonalData('nome e motivos informados', typed, warn);
+      const stored = await versions.findVersions();
+      const approved = requireRemovable(stored, itemId, today);
+      warnPersonalData(`${itemId}, versão ${approved.version}`, textsOf(approved.content), warn);
+      const previewSkipReason = command.previewSkipReason ?? null;
+      const preview = previewSkipReason === null ? await previewInactivation(dependencies, stored, itemId, today) : undefined;
+      const limitOverrideReason = acceptLimits(preview?.unmetLimits ?? [], command.limitOverrideReason, 'Nada foi inativado');
+      const expected = { approved, fingerprint: preview?.fingerprint };
+      const details = { inactivatedBy, reason, limitOverrideReason, previewSkipReason };
+      // O dia de novo: a prévia pode ter passado da meia-noite
+      await versions.changeVersions((current) =>
+        planInactivation(current, itemId, expected, details, dayInSaoPaulo(new Date())),
+      );
       print(`Item ${itemId} inativado por ${inactivatedBy}. O histórico continua no banco.`);
+      printOverride(limitOverrideReason, command.limitOverrideReason, print);
       print('Com KNOWLEDGE_SOURCE=database, a API deixa de usar em até 30 segundos.');
+      if (previewSkipReason !== null) {
+        warn('AVISO: a busca NÃO foi conferida. Alguma pergunta pode ter passado a receber a resposta de outro item. Para ver o efeito:');
+        warn(`  ${effectCommand(itemId)}`);
+      }
       return 0;
     }
   }

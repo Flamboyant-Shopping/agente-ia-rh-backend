@@ -85,14 +85,17 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
   - Sem confirmação do banco, a base vale por `KNOWLEDGE_COPY_MAX_AGE_HOURS` (padrão 72), na memória e na cópia, contadas da última confirmação. Depois, ou sem cópia válida, a API usa `unavailableKnowledge`, sem nenhum item: responde "sem informação", registra erro e mostra `source: "none"` no `/api/health`. Identificação, comandos e atendente não dependem da base.
   - Conteúdo muda só pelo comando `knowledge:manage`: rascunho, prévia e aprovação por duas pessoas diferentes. Nunca criar rota HTTP para isso nem pôr nome de pessoa no código: quem aprova no RH ainda não foi definido.
   - Um rascunho nunca chega à API: `PrismaPublishedKnowledgeRepository` só lê `approved`, e só os comandos usam o `KnowledgeVersionRepository`.
-  - A prévia e a aprovação rodam as 94 perguntas no híbrido, com os limites de `search-limits.ts`. Limite descumprido só passa com `--override-limits`, e o motivo fica no histórico. A aprovação confere, na transação, se a base e o rascunho são os da prévia.
+  - A prévia, a aprovação e a inativação rodam as 94 perguntas no híbrido, com os limites de `search-limits.ts`. Limite descumprido só passa com `--override-limits`, e o motivo fica no histórico. A aprovação e a inativação conferem, na transação, se a base e a versão são as da prévia.
+  - Na prévia, a pergunta que esperava um item fora da base (`expectedItemMissing`) só acerta com "sem certeza"; resposta pronta com outro item sempre descumpre um limite. A avaliação local não usa essa regra: todo item esperado está no `base.json`.
+  - `inactivate --skip-preview` é a saída de emergência: nunca carrega o modelo nem roda as perguntas, e o motivo fica em `previewSkipReason`, separado do motivo do limite. As outras travas continuam. Não existe na aprovação.
+  - `discard` só apaga rascunho, e só com `--confirm`.
   - A ordem dos itens (`position`) e das variações é a do `base.json` e desempata a busca: nunca ler a base sem ela.
   - Os vetores do banco só valem para o modelo que gera o mesmo vetor para a frase fixa (`PROBE_TEXT`). Mudar a frase faz todos serem gerados de novo.
   - A API só grava vetores, nunca conteúdo. Os temas e os termos continuam no `topics.json`.
   - Antes de ligar `database`, e depois de mexer na leitura, rodar `knowledge:compare`: só lê e exige a mesma base do arquivo. Depois da primeira aprovação no banco, a diferença para o arquivo é esperada.
   - A carga (`knowledge:load`) nunca roda na subida e só grava com `--write`; `knowledge:check` só lê.
   - A carga serve só para um banco vazio ou para itens nunca alterados fora dela: com qualquer versão `manual` no histórico, inclusive rascunho, o item não é sobrescrito. Também não inativa item que saiu do arquivo, e grava tudo numa transação só.
-  - As travas (uma aprovada por item, responsável e data, autor diferente de quem aprovou, versão aprovada que não muda) ficam nas migrations `knowledge_base` e `knowledge_approval`: o Prisma não as representa, e um `prisma migrate dev` pode propor apagar o índice parcial. Nunca aceitar.
+  - As travas (uma aprovada por item, responsável e data, autor diferente de quem aprovou, versão aprovada que não muda) ficam nas migrations `knowledge_base`, `knowledge_approval` e `knowledge_inactivation`: o Prisma não as representa, e um `prisma migrate dev` pode propor apagar o índice parcial. Nunca aceitar.
   - A aprovação registrada como "carga inicial do base.json" vale só para a homologação: não é aprovação do RH.
   - Não têm dados de colaborador: ficam fora da exclusão por prazo.
 - Publicação da API no servidor: `scripts/deploy.sh` (`docs/publicacao.md`, seção 4). Só roda no `gfl-shf-vm093`, não volta de versão sozinho e nunca mostra o `.env`.

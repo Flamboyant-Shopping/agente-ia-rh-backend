@@ -27,6 +27,8 @@ function newVersion(content: VersionContent, changes: Partial<StoredVersion>): S
     inactivatedAt: null,
     inactivatedBy: null,
     inactivationReason: null,
+    inactivationOverrideReason: null,
+    previewSkipReason: null,
     ...changes,
   };
 }
@@ -89,13 +91,21 @@ export class MemoryVersionRepository implements KnowledgeVersionRepository {
       if (replacedVersionId) Object.assign(find(replacedVersionId, 'approved'), { status: 'inactive', inactivatedAt: now });
       if (versions.some(({ status }) => status === 'approved')) throw new Error('duas versões aprovadas');
       Object.assign(find(draftId, 'draft'), { status: 'approved', writtenBy, approvedBy, approvedAt: now, limitOverrideReason });
+    } else if (change.action === 'discard-draft') {
+      versions.splice(versions.indexOf(find(change.draftId, 'draft')), 1);
+      if (change.removesItem) {
+        if (versions.length > 0) throw new Error('o item ainda tem versões');
+        items.splice(items.indexOf(item), 1);
+      }
     } else {
-      const { versionId, inactivatedBy, reason } = change;
+      const { versionId, inactivatedBy, reason, limitOverrideReason, previewSkipReason } = change;
       Object.assign(find(versionId, 'approved'), {
         status: 'inactive',
         inactivatedAt: now,
         inactivatedBy,
         inactivationReason: reason,
+        inactivationOverrideReason: limitOverrideReason,
+        previewSkipReason,
       });
     }
   }

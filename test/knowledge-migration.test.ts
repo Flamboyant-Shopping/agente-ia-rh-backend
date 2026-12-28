@@ -72,6 +72,36 @@ describe('migration dos rascunhos e da aprovação', () => {
   });
 });
 
+describe('migration da inativação com limite descumprido', () => {
+  const inactivation = read('prisma/migrations/20261230120000_knowledge_inactivation/migration.sql');
+
+  it('só acrescenta as duas colunas de motivo, que nunca vêm juntas nem sem o nome de quem inativou', () => {
+    expect(inactivation).not.toMatch(/\b(DROP|TRUNCATE|GRANT|REVOKE|SECURITY DEFINER)\b|DELETE FROM|^UPDATE /m);
+    expect(inactivation.match(/(?:ALTER|CREATE) TABLE/g)).toHaveLength(1);
+    const columns = [...inactivation.matchAll(/ADD COLUMN "(\w+)"/g)].map(([, name]) => name);
+    expect(columns).toEqual(['inactivation_override_reason', 'preview_skip_reason']);
+    expect(inactivation).toContain('CHECK ("inactivation_override_reason" IS NULL OR "preview_skip_reason" IS NULL)');
+    for (const column of columns) {
+      expect(inactivation).toMatch(new RegExp(`"${column}" IS NULL\\s+OR \\("inactivated_by" IS NOT NULL AND btrim\\("${column}"\\) <> ''\\)`));
+    }
+  });
+
+  it('mantém as travas anteriores: só a situação e os dados da inativação mudam, e a versão manual exige autor', () => {
+    const [, allowed] = /ARRAY\[([^\]]+)\]/.exec(inactivation)!;
+    expect(allowed.split(',').map((column) => column.trim())).toEqual([
+      "'status'",
+      "'inactivated_at'",
+      "'inactivated_by'",
+      "'inactivation_reason'",
+      "'inactivation_override_reason'",
+      "'preview_skip_reason'",
+    ]);
+    expect(inactivation).toContain('(to_jsonb(NEW) - inactivation_columns) = (to_jsonb(OLD) - inactivation_columns)');
+    expect(inactivation).toMatch(/NEW\.status = 'approved' AND NEW\.source = 'manual' AND NEW\.written_by IS NULL THEN\s+RAISE/);
+    expect(inactivation).toContain('cannot be changed');
+  });
+});
+
 describe('isolamento da base no banco', () => {
   /** Arquivos de src, menos o cliente gerado do Prisma */
   const sources = readdirSync(join(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' })

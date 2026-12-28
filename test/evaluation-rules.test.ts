@@ -18,6 +18,7 @@ import { CostGuard, maxCallsFor, maxCallUsd, parseClaudeRunOptions, typicalCallU
 import { assertNoDatabase, isolateEnvironment } from '../src/evaluation/isolation.js';
 import {
   checkSearchLimits,
+  gotWorse,
   toSearchMetrics,
   type MeasuredQuestion,
   type SearchMetrics,
@@ -42,13 +43,46 @@ describe('limites da busca', () => {
   const failures = (change: Partial<SearchMetrics>) =>
     checkSearchLimits({ ...baseline, ...change }).filter(({ passed }) => !passed).length;
 
+  const measured = (esperado: string | null, ids: string[], decision: SearchDecision, sent = false) =>
+    ({
+      question: { esperado },
+      measure: { top: ids.map((id) => ({ item: { id } })), decision, belowThreshold: decision === 'uncertain' },
+      sent,
+    }) as MeasuredQuestion;
+  /** Pergunta que esperava um item que saiu da base */
+  const orphan = (ids: string[], decision: SearchDecision): MeasuredQuestion => ({
+    ...measured('a', ids, decision),
+    expectedItemMissing: true,
+  });
+
+  it('com o item esperado fora da base, só "sem certeza" é acerto, e resposta pronta é sempre limite descumprido', () => {
+    const hits = (entry: MeasuredQuestion) => {
+      const { withAnswer, firstHits, topThreeHits, sentToClaude, wrongApproved } = toSearchMetrics([entry]);
+      return { withAnswer, firstHits, topThreeHits, sentToClaude, wrongApproved };
+    };
+    const missed = { withAnswer: 1, firstHits: 0, topThreeHits: 0, sentToClaude: 0, wrongApproved: 0 };
+    expect(hits(orphan(['b'], 'uncertain'))).toEqual({ ...missed, firstHits: 1, topThreeHits: 1, sentToClaude: 1 });
+    expect(hits(orphan(['b'], 'generated'))).toEqual(missed);
+    expect(hits(orphan(['b'], 'approved'))).toEqual({ ...missed, wrongApproved: 1 });
+    // Mesmo com todos os outros limites no máximo
+    const best = { firstHits: 75, topThreeHits: 75, sentToClaude: 75, belowThreshold: 19 };
+    expect(failures({ ...best, wrongApproved: 1 })).toBe(1);
+  });
+
+  it('pergunta que piorou: perdeu o item certo, o "sem certeza" ou ganhou resposta pronta errada', () => {
+    const right = measured('a', ['a'], 'approved', true);
+    expect(gotWorse(right, orphan(['b'], 'uncertain'))).toBe(false);
+    expect(gotWorse(right, orphan(['b'], 'generated'))).toBe(true);
+    expect(gotWorse(right, orphan(['b'], 'approved'))).toBe(true);
+    expect(gotWorse(right, measured('a', ['a'], 'generated', true))).toBe(false);
+    expect(gotWorse(right, measured('a', ['b', 'a'], 'generated', true))).toBe(true);
+    expect(gotWorse(right, measured('a', ['a'], 'uncertain', false))).toBe(true);
+    expect(gotWorse(measured(null, ['b'], 'uncertain'), measured(null, ['b'], 'generated'))).toBe(true);
+    expect(gotWorse(measured(null, ['b'], 'generated'), measured(null, ['b'], 'approved'))).toBe(true);
+    expect(gotWorse(measured(null, ['b'], 'generated'), measured(null, ['b'], 'uncertain'))).toBe(false);
+  });
+
   it('a conta dos limites separa as perguntas com e sem resposta na base', () => {
-    const measured = (esperado: string | null, ids: string[], decision: SearchDecision, sent = false) =>
-      ({
-        question: { esperado },
-        measure: { top: ids.map((id) => ({ item: { id } })), decision, belowThreshold: decision === 'uncertain' },
-        sent,
-      }) as MeasuredQuestion;
     const metrics = toSearchMetrics([
       measured('a', ['a', 'b'], 'approved', true),
       measured('a', ['b', 'a'], 'generated', true),

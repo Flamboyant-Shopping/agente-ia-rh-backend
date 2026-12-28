@@ -115,7 +115,11 @@ describe('gravação dos rascunhos e da aprovação', () => {
     };
     const client = {
       $queryRaw: async () => [{ locked }],
-      knowledgeItem: { findMany: async () => [], create: record('item.create', {}) },
+      knowledgeItem: {
+        findMany: async () => [],
+        create: record('item.create', {}),
+        deleteMany: record('item.deleteMany', { count }),
+      },
       knowledgeItemVersion: {
         create: record('version.create', {}),
         updateMany: record('version.updateMany', { count }),
@@ -182,11 +186,46 @@ describe('gravação dos rascunhos e da aprovação', () => {
       versionId: 'v1',
       inactivatedBy: 'Pessoa Um',
       reason: 'Encerrado.',
+      limitOverrideReason: 'Texto errado.',
+      previewSkipReason: null,
     }));
     expect(calls[0].args).toEqual({
       where: { id: 'v1', status: 'approved' },
-      data: { status: 'inactive', inactivatedAt: expect.any(Date), inactivatedBy: 'Pessoa Um', inactivationReason: 'Encerrado.' },
+      data: {
+        status: 'inactive',
+        inactivatedAt: expect.any(Date),
+        inactivatedBy: 'Pessoa Um',
+        inactivationReason: 'Encerrado.',
+        inactivationOverrideReason: 'Texto errado.',
+        previewSkipReason: null,
+      },
     });
+  });
+
+  it('inativar sem prévia grava o motivo na coluna própria', async () => {
+    const { repository, calls } = fakeVersions();
+    await repository.changeVersions(() => ({
+      action: 'inactivate',
+      itemId: item.id,
+      versionId: 'v1',
+      inactivatedBy: 'Pessoa Um',
+      reason: 'Encerrado.',
+      limitOverrideReason: null,
+      previewSkipReason: 'O modelo não carrega.',
+    }));
+    expect(calls[0].args.data).toMatchObject({ inactivationOverrideReason: null, previewSkipReason: 'O modelo não carrega.' });
+  });
+
+  it('descartar só apaga rascunho, e o item só sai se não tiver nenhuma versão', async () => {
+    const discard = { action: 'discard-draft', itemId: item.id, draftId: 'rascunho' } as const;
+    const kept = fakeVersions();
+    await kept.repository.changeVersions(() => ({ ...discard, removesItem: false }));
+    expect(kept.calls).toEqual([{ name: 'version.deleteMany', args: { where: { id: 'rascunho', status: 'draft' } } }]);
+
+    const removed = fakeVersions();
+    await removed.repository.changeVersions(() => ({ ...discard, removesItem: true }));
+    expect(names(removed.calls)).toEqual(['version.deleteMany', 'item.deleteMany']);
+    expect(removed.calls[1].args.where).toEqual({ id: item.id, versions: { none: {} } });
   });
 
   it('se a linha já não está como se esperava, a transação falha', async () => {

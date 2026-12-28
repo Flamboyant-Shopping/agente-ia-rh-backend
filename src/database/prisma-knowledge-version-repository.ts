@@ -23,6 +23,8 @@ function toStoredVersion(row: VersionRow): StoredVersion {
     inactivatedAt: row.inactivatedAt,
     inactivatedBy: row.inactivatedBy,
     inactivationReason: row.inactivationReason,
+    inactivationOverrideReason: row.inactivationOverrideReason,
+    previewSkipReason: row.previewSkipReason,
   };
 }
 
@@ -70,12 +72,26 @@ async function applyChange(client: Prisma.TransactionClient, change: VersionChan
       return;
     }
     case 'inactivate': {
-      const { versionId, inactivatedBy, reason } = change;
+      const { versionId, inactivatedBy, reason, limitOverrideReason, previewSkipReason } = change;
       const inactivated = await versions.updateMany({
         where: { id: versionId, status: 'approved' },
-        data: { status: 'inactive', inactivatedAt: now, inactivatedBy, inactivationReason: reason },
+        data: {
+          status: 'inactive',
+          inactivatedAt: now,
+          inactivatedBy,
+          inactivationReason: reason,
+          inactivationOverrideReason: limitOverrideReason,
+          previewSkipReason,
+        },
       });
       assertChanged(inactivated, itemId);
+      return;
+    }
+    case 'discard-draft': {
+      assertChanged(await versions.deleteMany({ where: { id: change.draftId, status: 'draft' } }), itemId);
+      if (change.removesItem) {
+        assertChanged(await client.knowledgeItem.deleteMany({ where: { id: itemId, versions: { none: {} } } }), itemId);
+      }
     }
   }
 }
