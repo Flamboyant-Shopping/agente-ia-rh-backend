@@ -324,7 +324,7 @@ Gerais
 - **CT-182** A conversa que guardou um item confere de novo na base atual: alterado, vale o texto novo; removido, fora do público do perfil ou sensível, não é usado.
 - **CT-183** A avaliação da busca reprova se o 1º lugar, a similaridade ou a decisão de alguma das 94 perguntas mudar em relação à referência gravada, em qualquer dos três modos, ou se a referência não existir.
 - **CT-184** Do perfil, só o primeiro nome vai para o Claude, na resposta, na reescrita e no resumo. Qualquer outro campo, inclusive um novo no `employees.json`, reprova o teste.
-- **CT-185** A carga da base só grava com `--write`. Item igual não muda; diferente ganha outra versão e inativa a anterior; de outra origem ou inativado no banco é conflito e não é sobrescrito; fora do arquivo só gera aviso. Os itens entram aprovados pela carga inicial, com a anotação "a validar".
+- **CT-185** A carga da base só grava com `--write`. Item igual não muda; diferente ganha outra versão e inativa a anterior; inativado, ou com qualquer versão feita fora da carga, inclusive rascunho, é conflito e não é sobrescrito; fora do arquivo só gera aviso. Os itens entram aprovados pela carga inicial, com a anotação "a validar".
 - **CT-186** A carga é uma transação só e uma por vez: com falha no meio ou outra carga em andamento, nada é gravado.
 - **CT-187** A conferência compara o banco com o `base.json` em todos os campos, aponta item ausente, a mais, sem versão aprovada ou com hash errado, e sai com código 1 em qualquer diferença.
 - **CT-188** O banco recusa duas versões aprovadas do mesmo item, aprovação sem responsável ou data e qualquer mudança em versão aprovada ou nas variações dela.
@@ -332,14 +332,24 @@ Gerais
 - **CT-190** Os itens vêm do arquivo por padrão. Com `KNOWLEDGE_SOURCE=database`, vêm dos itens aprovados e no prazo do banco; o último dia do prazo ainda vale.
 - **CT-191** A ordem dos itens e das variações no banco é a do `base.json`, inclusive nos itens gravados antes da coluna de posição. A carga acompanha uma mudança de ordem sem criar versão, e a conferência a aponta.
 - **CT-192** Versão nova, item que sai ou vence e ordem diferente trocam a base inteira, sem reiniciar. Sem mudança, o conteúdo não é lido de novo.
-- **CT-193** Com o banco fora do ar, a base em uso continua. Na subida, vale a última cópia válida; sem ela, o `base.json`, com erro no log. Cópia cortada, alterada ou fora do formato é recusada.
+- **CT-193** Com o banco fora do ar, a base em uso continua até o limite de tempo (CT-201). Na subida, vale a última cópia válida; sem ela, a API sobe sem base e nunca usa o `base.json`. Cópia cortada, alterada ou fora do formato é recusada.
 - **CT-194** Base vazia, inválida ou com hash errado no banco nunca substitui a atual nem a cópia, e não é montada de novo a cada conferência.
 - **CT-195** Os vetores do banco são reaproveitados, e só os que faltam são gerados. Modelo trocado com o mesmo nome é percebido pela frase fixa: aviso no log e todos gerados de novo. Falha do banco não impede a busca.
-- **CT-196** O `/api/health` mostra a origem, a quantidade de itens, quando a base entrou em uso e se a última leitura falhou, sem mudar os outros campos.
+- **CT-196** O `/api/health` mostra a origem (`database`, `copy`, `file` ou `none`, sem base), a quantidade de itens, quando a base entrou em uso e se a última leitura falhou, sem mudar os outros campos.
 - **CT-197** A comparação reprova qualquer diferença de conteúdo, ordem, pesos, vetor acima de 0,0001 ou resultado das 94 perguntas, avisa quando faltam vetores e não grava nada.
 - **CT-198** O script de publicação só roda no servidor certo, segue a ordem definida, devolve a pasta se falhar antes da subida, não volta sozinho depois dela e não mostra senhas.
 - **CT-199** A validade é conferida em cada mensagem, no dia de Brasília, com ou sem banco e também na base da cópia. O item vale até o fim do último dia; vencido, não aparece na busca, na resposta aprovada, no que vai para o Claude (trechos, histórico e resumo), na regra da admissão, na lista de benefícios, na continuação nem em `/api/base`. A virada no meio de uma mensagem só vale para a próxima.
 - **CT-200** Retirar um item vencido não muda a pontuação, a ordem nem as marcações dos outros, e o seguinte não vira resposta pronta no lugar dele. Sem nenhum vencido, a base e a busca são as mesmas.
+- **CT-201** Sem confirmação do banco, a base vale por 72 horas (`KNOWLEDGE_COPY_MAX_AGE_HOURS`), na memória e na cópia, contadas da última confirmação. Reiniciar não recomeça a contagem, e cópia com data no futuro é recusada.
+- **CT-202** Sem base, as perguntas recebem "sem informação", o log registra um erro só e o `/api/health` mostra `none`. A identificação, os comandos e o atendente continuam. Quando o banco volta, a base volta sem reiniciar.
+- **CT-203** Depois de uma troca, a resposta que usou, ou pode ter usado, um item alterado ou retirado não vai para o Claude pelo histórico nem pelo resumo, inclusive em conversa retomada do banco. As outras continuam.
+- **CT-204** Um rascunho só é aceito no formato certo, com tema que existe e diferente da versão aprovada. Se já houver outro do mesmo item, só é substituído com `--replace-draft`. A versão aprovada não muda.
+- **CT-205** A prévia mostra os campos que mudam, cada pergunta da avaliação que muda e os limites, antes e depois. Não grava nada, nem vetores, e sai com 1 se um limite for descumprido.
+- **CT-206** A aprovação exige duas pessoas diferentes. Com limite descumprido, exige `--override-limits`, e o motivo fica no histórico. Se a base ou o rascunho mudar durante a prévia, nada é aprovado.
+- **CT-207** Inativar exige nome e motivo, e o último item em vigor não pode sair. Devolver uma versão antiga cria um rascunho, que passa pela mesma aprovação. O histórico mostra quem fez o quê.
+- **CT-208** Todos os comandos avisam quando um texto parece ter CPF, telefone, e-mail ou data, sem mostrar o valor e sem impedir.
+- **CT-209** O texto de um rascunho nunca aparece no chat, em `/api/base`, no prompt, no log nem na cópia local.
+- **CT-210** As avaliações locais usam sempre o `base.json` e nunca o banco, mesmo com `KNOWLEDGE_SOURCE=database` no ambiente.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -372,9 +382,9 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 
 | Risco | Condições que o mitigam | Prioridade |
 | --- | --- | --- |
-| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199, CT-200 | Alta |
+| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199 a CT-207, CT-209 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
-| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184 | Alta |
+| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |
 | R-07 Dependência da Anthropic | CT-45, CT-50, CT-51, CT-95 | Alta |
 | R-08 Política da Meta | CT-77, CT-78, CT-96 (um balão por resposta, custo) | Média |

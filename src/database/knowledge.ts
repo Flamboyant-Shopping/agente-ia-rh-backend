@@ -1,7 +1,7 @@
 import type { VersionContent } from '../knowledge/version-content.js';
 
-// Base de conhecimento no banco: a parte dos comandos (carga e conferência) e a parte que a API lê com
-// KNOWLEDGE_SOURCE=database.
+// Base de conhecimento no banco: a parte dos comandos (carga, conferência, rascunhos e aprovação) e a parte que a API lê
+// com KNOWLEDGE_SOURCE=database.
 
 export type KnowledgeSource = 'base_json' | 'manual';
 
@@ -28,6 +28,8 @@ export interface StoredKnowledgeItem {
   /** Versão mais recente, em qualquer situação; ausente se o item não tem nenhuma */
   latest?: { version: number; source: KnowledgeSource };
   approved?: ApprovedVersion;
+  /** Alguma versão, em qualquer situação, não veio da carga: ela não mexe mais neste item */
+  changedOutsideLoad: boolean;
 }
 
 /** Versão que a carga grava, já aprovada */
@@ -60,6 +62,67 @@ export interface KnowledgeRepository {
    * Uma carga por vez: com outra em andamento, falha com LoadInProgressError, sem esperar.
    */
   saveVersions(approvedBy: string, decide: (stored: StoredKnowledgeItem[]) => LoadChanges): Promise<void>;
+}
+
+export type KnowledgeVersionStatus = 'draft' | 'approved' | 'inactive';
+
+/** Versão em qualquer situação, com o histórico dela. No rascunho e na inativa que nunca foi aprovada, approvedBy é null */
+export interface StoredVersion extends ApprovedVersion {
+  status: KnowledgeVersionStatus;
+  /** Último dia em que vale (AAAA-MM-DD); null: sem prazo */
+  validUntil: string | null;
+  createdAt: Date;
+  /** null nas versões da carga */
+  writtenBy: string | null;
+  /** Motivo de aprovar com um limite da busca descumprido */
+  limitOverrideReason: string | null;
+  inactivatedAt: Date | null;
+  /** null na versão só substituída por outra */
+  inactivatedBy: string | null;
+  inactivationReason: string | null;
+}
+
+export interface VersionedItem {
+  id: string;
+  position: number;
+  /** Da mais nova para a mais antiga */
+  versions: StoredVersion[];
+}
+
+/** Uma gravação dos comandos de rascunho e aprovação */
+export type VersionChange =
+  | {
+      action: 'save-draft';
+      itemId: string;
+      /** Só no item novo */
+      position?: number;
+      version: number;
+      content: VersionContent;
+      validUntil: string | null;
+      /** Rascunho apagado, para este entrar no lugar */
+      replacedDraftId?: string;
+    }
+  | {
+      action: 'approve';
+      itemId: string;
+      draftId: string;
+      /** Aprovada que passa a inativa; ausente se o item não tem nenhuma */
+      replacedVersionId?: string;
+      writtenBy: string;
+      approvedBy: string;
+      limitOverrideReason: string | null;
+    }
+  | { action: 'inactivate'; itemId: string; versionId: string; inactivatedBy: string; reason: string };
+
+/** Rascunhos, aprovação e histórico. Só os comandos usam: a API nunca vê um rascunho */
+export interface KnowledgeVersionRepository {
+  /** Todos os itens, na ordem da base, com todas as versões */
+  findVersions(): Promise<VersionedItem[]>;
+  /**
+   * Lê tudo, chama decide para saber o que gravar e grava, numa transação só. Um erro em decide não grava nada.
+   * Divide a trava com a carga: com outra gravação em andamento, falha com LoadInProgressError, sem esperar.
+   */
+  changeVersions(decide: (stored: VersionedItem[]) => VersionChange): Promise<void>;
 }
 
 /** Versão aprovada, sem o conteúdo: basta para saber se algo mudou, porque versão aprovada não é editada */

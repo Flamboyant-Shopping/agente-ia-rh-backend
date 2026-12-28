@@ -7,8 +7,18 @@ import { knowledgeItems } from '../src/data/loader.js';
 import { envSchema } from '../src/env.js';
 import { currentKnowledgeBase, fileKnowledge, setKnowledgeBase, type KnowledgeBase } from '../src/knowledge/knowledge-base.js';
 import { FileKnowledgeCopy } from '../src/knowledge/knowledge-copy.js';
-import { KnowledgeSync, knowledgeStatus, REJECTED_RETRY_MS, setKnowledgeSync } from '../src/knowledge/knowledge-sync.js';
+import {
+  COPY_REFRESH_MS,
+  KnowledgeSync,
+  knowledgeStatus,
+  REJECTED_RETRY_MS,
+  setKnowledgeSync,
+} from '../src/knowledge/knowledge-sync.js';
+import { clearEmployeeControl } from '../src/pipeline/employee-control.js';
+import { messages } from '../src/pipeline/messages.js';
+import type { ChatOutput } from '../src/pipeline/pipeline.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
+import { confirmacaoCerta } from './helpers/app.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
 import { MemoryPublishedKnowledge, publishedItem } from './helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
@@ -20,6 +30,8 @@ import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 const ITEM = 'va-valor';
 // 28/12/2026 12:00 em Brasília
 const NOON = new Date('2026-12-28T15:00:00Z');
+const MAX_AGE_MS = 72 * 60 * 60_000;
+const afterNoon = (ms: number) => new Date(NOON.getTime() + ms);
 
 const logger = {
   info: vi.fn<(message: string) => void>(),
@@ -34,7 +46,7 @@ let tables: MemoryPublishedKnowledge;
 let databaseUp: boolean;
 
 const createSync = () => {
-  const sync = new KnowledgeSync({ repository: () => (databaseUp ? tables : undefined), copy, logger });
+  const sync = new KnowledgeSync({ repository: () => (databaseUp ? tables : undefined), copy, maxAgeMs: MAX_AGE_MS, logger });
   setKnowledgeSync(sync);
   return sync;
 };
@@ -80,6 +92,16 @@ describe('KNOWLEDGE_SOURCE', () => {
     expect(envSchema.parse({ KNOWLEDGE_SOURCE: 'database' }).KNOWLEDGE_SOURCE).toBe('database');
     expect(envSchema.safeParse({ KNOWLEDGE_SOURCE: 'banco' }).success).toBe(false);
   });
+
+  it('o limite sem o banco é de 72 horas por padrão; zero, negativo ou texto é recusado', () => {
+    for (const value of [undefined, '', ' ']) {
+      expect(envSchema.parse({ KNOWLEDGE_COPY_MAX_AGE_HOURS: value }).KNOWLEDGE_COPY_MAX_AGE_HOURS).toBe(72);
+    }
+    expect(envSchema.parse({ KNOWLEDGE_COPY_MAX_AGE_HOURS: '12' }).KNOWLEDGE_COPY_MAX_AGE_HOURS).toBe(12);
+    for (const value of ['0', '-1', 'três dias']) {
+      expect(envSchema.safeParse({ KNOWLEDGE_COPY_MAX_AGE_HOURS: value }).success).toBe(false);
+    }
+  });
 });
 
 describe('subida com a base do banco', () => {
@@ -93,7 +115,7 @@ describe('subida com a base do banco', () => {
       loadedAt: NOON.toISOString(),
       lastReadFailed: false,
     });
-    expect(await copy.load()).toEqual(tables.items);
+    expect(await copy.load()).toEqual({ items: tables.items, savedAt: NOON });
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -130,13 +152,23 @@ describe('subida com a base do banco', () => {
     expect(idsInUse()).toEqual(fileIds.slice(1));
   });
 
-  it('sem banco e sem cópia, usa o base.json e registra erro; quando o banco volta, troca', async () => {
+  it.each<[string, () => void]>([
+    ['com o banco fora do ar', () => (databaseUp = false)],
+    ['com o banco vazio', () => (tables.items = [])],
+  ])('sem cópia e %s, fica sem base, nunca com a do base.json, e registra erro', async (_case, change) => {
+    change();
+    await startSync();
+    expect(currentKnowledgeBase().items).toEqual([]);
+    expect(currentKnowledgeBase().topics).toEqual(fileKnowledge.topics);
+    expect(knowledgeStatus()).toMatchObject({ source: 'none', items: 0, lastReadFailed: true });
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('no knowledge base'));
+  });
+
+  it('sem banco e sem cópia, passa a usar o banco quando ele volta', async () => {
     publishAnswer('Resposta do banco.');
     databaseUp = false;
     const sync = await startSync();
-    expect(currentKnowledgeBase().items).toEqual(fileKnowledge.items);
-    expect(knowledgeStatus()).toMatchObject({ source: 'file', lastReadFailed: true });
-    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('using base.json'));
+    expect(knowledgeStatus().source).toBe('none');
 
     databaseUp = true;
     await sync.sync();
@@ -155,7 +187,8 @@ describe('cópia local', () => {
     ['cortada no meio', (text) => text.slice(0, 500)],
     ['com um texto alterado', (text) => text.replace('va-valor-v1', 'va-valor-v9')],
     ['sem um campo', (text) => text.replace('"checksum"', '"outro"')],
-  ])('%s: é recusada, e a API sobe com o base.json', async (_case, damage) => {
+    ['sem uma data de verdade', (text) => text.replace(/"savedAt": "[^"]+"/, '"savedAt": "ontem"')],
+  ])('%s: é recusada, e a API sobe sem base', async (_case, damage) => {
     await copy.save(tables.items);
     const damaged = damage(await readFile(copy.path, 'utf8'));
     await writeFile(copy.path, damaged);
@@ -163,7 +196,7 @@ describe('cópia local', () => {
 
     databaseUp = false;
     await startSync();
-    expect(knowledgeStatus().source).toBe('file');
+    expect(knowledgeStatus()).toMatchObject({ source: 'none', items: 0 });
   });
 
   it('falha ao gravar a cópia não impede o uso da base do banco', async () => {
@@ -173,6 +206,76 @@ describe('cópia local', () => {
     await startSync();
     expect(knowledgeStatus()).toMatchObject({ source: 'database', lastReadFailed: false });
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('failed to save the local copy'));
+  });
+});
+
+describe('tempo sem confirmação do banco', () => {
+  it('a cópia vale até o limite, contado da última confirmação; depois, a API sobe sem base', async () => {
+    await copy.save(tables.items);
+    databaseUp = false;
+    vi.setSystemTime(afterNoon(MAX_AGE_MS - 1));
+    await startSync();
+    expect(knowledgeStatus()).toMatchObject({ source: 'copy', items: 16 });
+
+    // Subir de novo não recomeça a contagem
+    vi.setSystemTime(afterNoon(MAX_AGE_MS));
+    expect(knowledgeStatus()).toMatchObject({ source: 'none', items: 0 });
+    await startSync();
+    expect(knowledgeStatus()).toMatchObject({ source: 'none', items: 0 });
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('beyond the allowed age'));
+  });
+
+  it('cópia com data no futuro é recusada: a idade dela é desconhecida', async () => {
+    vi.setSystemTime(afterNoon(60 * 60_000));
+    await copy.save(tables.items);
+    vi.setSystemTime(NOON);
+    databaseUp = false;
+    await startSync();
+    expect(knowledgeStatus().source).toBe('none');
+  });
+
+  it('a base que já estava em memória também para no limite, com um erro só, e volta com o banco', async () => {
+    const sync = await startSync();
+    databaseUp = false;
+    vi.setSystemTime(afterNoon(MAX_AGE_MS - 1));
+    sync.reportAvailability();
+    expect(knowledgeStatus()).toMatchObject({ source: 'database', items: 16 });
+    expect(logger.error).not.toHaveBeenCalled();
+
+    vi.setSystemTime(afterNoon(MAX_AGE_MS));
+    expect(knowledgeStatus()).toMatchObject({ source: 'none', items: 0, lastReadFailed: true });
+    sync.reportAvailability();
+    sync.reportAvailability();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+
+    databaseUp = true;
+    await sync.sync();
+    expect(knowledgeStatus()).toMatchObject({ source: 'database', items: 16, lastReadFailed: false });
+    expect(tables.contentReads).toBe(1);
+  });
+
+  it('cada confirmação do banco recomeça a contagem, e a data da cópia é atualizada de hora em hora', async () => {
+    const sync = await startSync();
+    vi.setSystemTime(afterNoon(COPY_REFRESH_MS - 1));
+    await sync.sync();
+    expect((await copy.load()).savedAt).toEqual(NOON);
+    vi.setSystemTime(afterNoon(COPY_REFRESH_MS));
+    await sync.sync();
+    expect((await copy.load()).savedAt).toEqual(afterNoon(COPY_REFRESH_MS));
+
+    databaseUp = false;
+    vi.setSystemTime(afterNoon(MAX_AGE_MS));
+    expect(knowledgeStatus().source).toBe('database');
+  });
+
+  it('base do banco recusada não conta como confirmação', async () => {
+    const sync = await startSync();
+    tables.items = [];
+    vi.setSystemTime(afterNoon(MAX_AGE_MS - 1));
+    await sync.sync();
+    expect(knowledgeStatus()).toMatchObject({ source: 'database', items: 16, lastReadFailed: true });
+    vi.setSystemTime(afterNoon(MAX_AGE_MS));
+    expect(knowledgeStatus().source).toBe('none');
   });
 });
 
@@ -195,7 +298,7 @@ describe('conferência periódica', () => {
     change();
     await sync.sync();
     check();
-    expect(await copy.load()).toEqual(tables.items);
+    expect((await copy.load()).items).toEqual(tables.items);
   });
 
   it('item que vence com a API no ar sai na virada do dia', async () => {
@@ -329,11 +432,35 @@ describe('API', () => {
     await app.close();
   });
 
-  it('com o banco fora do ar na subida, atende com o base.json e troca quando ele volta', async () => {
+  it('sem base, diz que não tem a informação; identificação, comandos e atendente continuam', async () => {
+    clearEmployeeControl();
+    databaseUp = false;
+    const app = await start();
+    let sessaoId: string | undefined;
+    const send = async (mensagem: string) => {
+      const response = await app.inject({ method: 'POST', url: '/api/chat', payload: { perfilId: 'bruno', mensagem, sessaoId } });
+      const output = response.json() as ChatOutput;
+      ({ sessaoId } = output);
+      return output;
+    };
+    expect((await send('oi')).estadoSessao).toBe('aguardando-confirmacao');
+    expect((await send(confirmacaoCerta('bruno'))).estadoSessao).toBe('identificado');
+
+    const answer = await send('qual o valor do vale?');
+    expect(answer).toMatchObject({ camada: 8, respostas: [messages.noInformation('Bruno')], llmUsada: false });
+    expect(await send('quero falar com um atendente')).toMatchObject({ estadoSessao: 'com-atendente' });
+
+    expect((await app.inject({ method: 'GET', url: '/api/base' })).json().itens).toEqual([]);
+    const health = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(health.json().knowledgeBase).toMatchObject({ source: 'none', items: 0, lastReadFailed: true });
+    await app.close();
+  }, 15_000);
+
+  it('com o banco fora do ar na subida e sem cópia, sobe sem base e passa a usá-lo quando ele volta', async () => {
     publishAnswer('Resposta do banco.');
     databaseUp = false;
     const app = await start();
-    expect(knowledgeStatus().source).toBe('file');
+    expect(knowledgeStatus().source).toBe('none');
     databaseUp = true;
     await expect.poll(() => knowledgeStatus().source, { timeout: 5_000 }).toBe('database');
     expect(answerInUse()).toBe('Resposta do banco.');

@@ -10,7 +10,7 @@ import {
 import type { ConversationRecords } from '../database/records.js';
 import type { Employee } from '../domain/types.js';
 import { env } from '../env.js';
-import { ConversationMemory, memoryFor } from '../rag/memory.js';
+import { ConversationMemory, EXPIRED_REPLY, memoryFor } from '../rag/memory.js';
 import { cleanText, NOT_STORED_TEXT, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
 import { hasVerificationData } from '../security/verification-data.js';
 import { takeRecords } from './records.js';
@@ -53,12 +53,24 @@ function statusOf(session: Session): StoredConversation['status'] {
 }
 
 /** Troca da memória sem dados pessoais; com dados de confirmação, fica de fora */
-function toStorableTurn({ question, replies, notStorable, validUntil }: Turn, employee: Employee): Turn[] {
+function toStorableTurn({ question, replies, notStorable, validUntil, itemVersions = {} }: Turn, employee: Employee): Turn[] {
   // A pergunta da memória já vem sem os dados: quem avisa que eles estavam lá é a marca
   if (notStorable) return [];
   const storable = toStorableText(question, employee);
   if (storable === undefined || replies.some((reply) => hasVerificationData(reply, employee))) return [];
-  return [{ question: storable, replies: replies.map(cleanText), ...(validUntil && { validUntil }) }];
+  return [{ question: storable, replies: replies.map(cleanText), ...(validUntil && { validUntil }), itemVersions }];
+}
+
+/** Troca gravada antes de a versão dos itens ser guardada: a resposta pode ser de um texto que já saiu da base */
+const toResumedTurn = (turn: Turn): Turn =>
+  turn.itemVersions ? turn : { question: turn.question, replies: [EXPIRED_REPLY], itemVersions: {} };
+
+/** Memória gravada, sem as respostas e sem o resumo de versão desconhecida */
+function toMemory({ state, summary }: StoredConversation): ConversationMemory {
+  const { memory, summaryValidUntil, summaryItemVersions } = state;
+  const turns = memory.map(toResumedTurn);
+  if (summary === null || !summaryItemVersions) return new ConversationMemory(turns);
+  return new ConversationMemory(turns, summary, summaryValidUntil, summaryItemVersions);
 }
 
 async function toStoredConversation(
@@ -90,6 +102,7 @@ async function toStoredConversation(
       history: session.history.flatMap(({ stored }) => stored ?? []),
       memory: turns.flatMap((turn) => toStorableTurn(turn, employee)),
       ...(summary !== null && memory.summaryValidUntil && { summaryValidUntil: memory.summaryValidUntil }),
+      ...(summary !== null && { summaryItemVersions: memory.summaryItemVersions ?? {} }),
       ...(lastAnswer && { lastAnswer }),
     },
   };
@@ -124,8 +137,7 @@ export async function findOrResumeSession(sessionId: string, employeeId?: string
   if (inMemory) return inMemory;
   const stored = await recorder?.find(sessionId, employeeId);
   if (!stored || !findEmployee(stored.employeeId)) return undefined;
-  const memory = new ConversationMemory(stored.state.memory, stored.summary ?? undefined, stored.state.summaryValidUntil);
-  return restoreSession(toSession(stored), memory);
+  return restoreSession(toSession(stored), toMemory(stored));
 }
 
 /** Sessão para uma mensagem do colaborador: a que está em memória, a retomada do banco ou uma nova */

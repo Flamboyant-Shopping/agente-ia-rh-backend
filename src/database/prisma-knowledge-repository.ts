@@ -1,21 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
-import { contentHash, storedAudienceSchema } from '../knowledge/version-content.js';
+import { contentHash, storedAudienceSchema, type VersionContent } from '../knowledge/version-content.js';
 import {
   KnowledgeFormatError,
   LoadInProgressError,
   type ApprovedVersion,
   type KnowledgeRepository,
+  type KnowledgeSource,
   type LoadChanges,
   type NewVersion,
   type StoredKnowledgeItem,
 } from './knowledge.js';
 import { toDateColumn } from './prisma-records-repository.js';
 
-/** Espera por uma conexão e duração máxima da carga inteira */
-const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 60_000 };
+/** Espera por uma conexão e duração máxima da gravação inteira */
+export const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 60_000 };
 
-type VersionRow = Prisma.KnowledgeItemVersionGetPayload<{ include: { variations: true } }>;
+/** AAAA-MM-DD de uma coluna de data */
+export const toDay = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+
+export type VersionRow = Prisma.KnowledgeItemVersionGetPayload<{ include: { variations: true } }>;
 
 export function toApprovedVersion(row: VersionRow): ApprovedVersion {
   const audience = storedAudienceSchema.safeParse(row.audience);
@@ -42,24 +46,20 @@ export function toApprovedVersion(row: VersionRow): ApprovedVersion {
   };
 }
 
-async function readItems(client: Prisma.TransactionClient): Promise<StoredKnowledgeItem[]> {
-  const items = await client.knowledgeItem.findMany({
-    orderBy: [{ position: 'asc' }, { id: 'asc' }],
-    include: { versions: { orderBy: { version: 'desc' }, take: 1, select: { version: true, source: true } } },
-  });
-  const rows = await client.knowledgeItemVersion.findMany({
-    where: { status: 'approved' },
-    include: { variations: { orderBy: { position: 'asc' } } },
-  });
-  const approved = new Map(rows.map((row) => [row.itemId, toApprovedVersion(row)]));
-  return items.map(({ id, position, versions }) => ({ id, position, latest: versions[0], approved: approved.get(id) }));
+/** Trava das gravações da base (número fixo). Sai sozinha no fim da transação, mesmo que o comando caia */
+export async function takeKnowledgeLock(client: Prisma.TransactionClient) {
+  const [lock] = await client.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(5400540) AS locked`;
+  if (!lock?.locked) throw new LoadInProgressError('Outra gravação da base está em andamento.');
 }
 
-async function saveVersion(client: Prisma.TransactionClient, newVersion: NewVersion, approvedBy: string, now: Date) {
-  const { itemId, version, content, replacedVersionId } = newVersion;
+/** Grava o rascunho com as variações e devolve o id */
+export async function insertDraft(
+  client: Prisma.TransactionClient,
+  draft: { itemId: string; version: number; content: VersionContent; source: KnowledgeSource; validUntil?: string | null },
+  now: Date,
+): Promise<string> {
+  const { itemId, version, content, source, validUntil } = draft;
   const { variations, audience, reviewedOn, ...columns } = content;
-
-  // Nasce como rascunho: o banco só aceita variações nele. A anterior sai antes, porque só uma pode estar aprovada
   const id = randomUUID();
   await client.knowledgeItemVersion.create({
     data: {
@@ -68,10 +68,11 @@ async function saveVersion(client: Prisma.TransactionClient, newVersion: NewVers
       itemId,
       version,
       status: 'draft',
-      source: 'base_json',
+      source,
       contentHash: contentHash(content),
       audience: audience as Prisma.InputJsonObject,
       reviewedOn: toDateColumn(reviewedOn),
+      validUntil: validUntil ? toDateColumn(validUntil) : null,
       createdAt: now,
     },
   });
@@ -80,6 +81,32 @@ async function saveVersion(client: Prisma.TransactionClient, newVersion: NewVers
       data: variations.map((text, position) => ({ versionId: id, position, text })),
     });
   }
+  return id;
+}
+
+async function readItems(client: Prisma.TransactionClient): Promise<StoredKnowledgeItem[]> {
+  const items = await client.knowledgeItem.findMany({
+    orderBy: [{ position: 'asc' }, { id: 'asc' }],
+    include: { versions: { orderBy: { version: 'desc' }, select: { version: true, source: true } } },
+  });
+  const rows = await client.knowledgeItemVersion.findMany({
+    where: { status: 'approved' },
+    include: { variations: { orderBy: { position: 'asc' } } },
+  });
+  const approved = new Map(rows.map((row) => [row.itemId, toApprovedVersion(row)]));
+  return items.map(({ id, position, versions }) => ({
+    id,
+    position,
+    latest: versions[0],
+    approved: approved.get(id),
+    changedOutsideLoad: versions.some(({ source }) => source !== 'base_json'),
+  }));
+}
+
+async function saveVersion(client: Prisma.TransactionClient, newVersion: NewVersion, approvedBy: string, now: Date) {
+  const { itemId, version, content, replacedVersionId } = newVersion;
+  // Nasce como rascunho: o banco só aceita variações nele. A anterior sai antes, porque só uma pode estar aprovada
+  const id = await insertDraft(client, { itemId, version, content, source: 'base_json' }, now);
   if (replacedVersionId !== undefined) {
     const { count } = await client.knowledgeItemVersion.updateMany({
       where: { id: replacedVersionId, status: 'approved' },
@@ -106,9 +133,7 @@ export class PrismaKnowledgeRepository implements KnowledgeRepository {
 
   async saveVersions(approvedBy: string, decide: (stored: StoredKnowledgeItem[]) => LoadChanges): Promise<void> {
     await this.prisma.$transaction(async (client) => {
-      // Trava desta carga no banco (número fixo). Sai sozinha no fim da transação, mesmo que o comando caia
-      const [lock] = await client.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(5400540) AS locked`;
-      if (!lock?.locked) throw new LoadInProgressError('Outra carga da base está em andamento.');
+      await takeKnowledgeLock(client);
       const { positions, newVersions } = decide(await readItems(client));
       const now = new Date();
       for (const { id, position } of positions) {

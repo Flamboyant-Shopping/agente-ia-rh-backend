@@ -35,7 +35,7 @@ const employeeSchema = z.discriminatedUnion('cadastrado', [
   }),
 ]);
 
-const knowledgeItemSchema = z.object({
+export const knowledgeItemSchema = z.object({
   id: z.string().min(1),
   area: z.literal('DP'),
   tema: z.string().min(1),

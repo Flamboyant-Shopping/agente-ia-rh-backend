@@ -114,6 +114,26 @@ describe('carga da base', () => {
     expect(versionsOf(ITEM)).toHaveLength(2);
   });
 
+  it('item que já mudou por fora da carga continua protegido, mesmo que a versão mais nova seja da carga', async () => {
+    await load(true);
+    changeManually('Texto do RH.');
+    versionsOf(ITEM)[1].status = 'inactive';
+    repository.versions.push({ ...versionsOf(ITEM)[0], id: 'carga-3', version: 3, status: 'approved' });
+    expect(await load(true, itemsWith({ respostaAprovada: 'Texto do arquivo.' }))).toBe(1);
+    expect(output.join('\n')).toContain('já foi alterado no banco por fora da carga');
+    expect(versionsOf(ITEM)).toHaveLength(3);
+  });
+
+  it('depois de uma mudança por fora da carga, a ordem do banco fica, e o item novo do arquivo entra no fim', async () => {
+    const added = knowledgeItems.find(({ id }) => id !== ITEM)!;
+    const others = knowledgeItems.filter((item) => item !== added);
+    await load(true, others);
+    changeManually('Texto do RH.');
+    expect(await load(true, knowledgeItems.filter(({ id }) => id !== ITEM))).toBe(0);
+    const order = (await repository.findItems()).map(({ id }) => id);
+    expect(order).toEqual([...others, added].map(({ id }) => id));
+  });
+
   it('item inativado no banco não volta sozinho', async () => {
     await load(true);
     versionsOf(ITEM)[0].status = 'inactive';

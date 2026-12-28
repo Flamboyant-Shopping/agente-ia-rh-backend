@@ -42,6 +42,36 @@ describe('migration da leitura da base', () => {
   });
 });
 
+describe('migration dos rascunhos e da aprovação', () => {
+  const approval = read('prisma/migrations/20261229120000_knowledge_approval/migration.sql');
+
+  it('só acrescenta colunas e travas nas versões: nada é apagado nem perde permissão', () => {
+    expect(approval).not.toMatch(/\b(DROP|TRUNCATE|GRANT|REVOKE|SECURITY DEFINER)\b|DELETE FROM|^UPDATE /m);
+    const altered = [...approval.matchAll(/(?:ALTER|CREATE) TABLE "(\w+)"/g)].map(([, table]) => table);
+    expect(altered).toEqual(['knowledge_item_versions']);
+    const columns = [...approval.matchAll(/ADD COLUMN "(\w+)" (.*),$/gm)].map(([, name, type]) => [name, type]);
+    expect(columns).toEqual([
+      ['written_by', 'TEXT'],
+      ['limit_override_reason', 'TEXT'],
+      ['inactivated_by', 'TEXT'],
+      ['inactivation_reason', 'TEXT'],
+    ]);
+  });
+
+  it('o banco recusa a mesma pessoa nos dois papéis, a versão manual sem autor e a inativação sem motivo', () => {
+    expect(approval).toContain('lower(btrim("written_by")) <> lower(btrim("approved_by"))');
+    expect(approval).toMatch(/NEW\.status = 'approved' AND NEW\.source = 'manual' AND NEW\.written_by IS NULL THEN\s+RAISE/);
+    expect(approval).toContain('("inactivated_by" IS NULL) = ("inactivation_reason" IS NULL)');
+  });
+
+  it('a trava da versão aprovada continua: só a situação e os dados da inativação podem mudar', () => {
+    const allowed = [...approval.matchAll(/- ARRAY\[([^\]]+)\]/g)].map(([, columns]) => columns);
+    expect(new Set(allowed)).toEqual(new Set(["'status', 'inactivated_at', 'inactivated_by', 'inactivation_reason'"]));
+    expect(allowed).toHaveLength(2);
+    expect(approval).toContain('cannot be changed');
+  });
+});
+
 describe('isolamento da base no banco', () => {
   /** Arquivos de src, menos o cliente gerado do Prisma */
   const sources = readdirSync(join(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' })
@@ -57,6 +87,21 @@ describe('isolamento da base no banco', () => {
       'scripts/compare-knowledge-base.ts',
       'scripts/knowledge-command.ts',
       'scripts/load-knowledge-base.ts',
+      'scripts/manage-knowledge-base.ts',
+    ]);
+  });
+
+  it('só o comando de rascunhos e aprovação chega às versões que não foram aprovadas', () => {
+    const users = sources.filter((path) =>
+      /import[^;]*(knowledge-(manage|preview|versions)\.js|KnowledgeVersionRepository)/.test(read(`src/${path}`)),
+    );
+    expect(users.sort()).toEqual([
+      'database/prisma-client.ts',
+      'database/prisma-knowledge-version-repository.ts',
+      'knowledge/knowledge-manage.ts',
+      'knowledge/knowledge-preview.ts',
+      'scripts/knowledge-command.ts',
+      'scripts/manage-knowledge-base.ts',
     ]);
   });
 

@@ -125,6 +125,7 @@ export const layer7Generated: Layer = async (context) => {
   }
 
   const { memory, rewrittenQuestion } = context;
+  context.sentItems = candidates.map(({ item }) => item);
   const generated = await generator.generate(message, employee, candidates, await memory.turns(), {
     omitName,
     summary: memory.summary,

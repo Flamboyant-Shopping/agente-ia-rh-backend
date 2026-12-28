@@ -56,6 +56,11 @@ describe('arquivos da imagem', () => {
     expect(read('docker-compose.yml')).toContain('      KNOWLEDGE_SOURCE: ${KNOWLEDGE_SOURCE:-file}');
   });
 
+  it('o compose passa o limite de tempo da base sem o banco, com o mesmo padrão do código', () => {
+    expect(read('docker-compose.yml')).toContain('      KNOWLEDGE_COPY_MAX_AGE_HOURS: ${KNOWLEDGE_COPY_MAX_AGE_HOURS:-72}');
+    expect(read('src/env.ts')).toContain('.default(72)');
+  });
+
   it('as perguntas da comparação entram na imagem', () => {
     expect(read('Dockerfile')).toContain('COPY test/evaluation/perguntas.json ./test/evaluation/perguntas.json');
     expect(read('.dockerignore')).toContain('!test/evaluation/perguntas.json');

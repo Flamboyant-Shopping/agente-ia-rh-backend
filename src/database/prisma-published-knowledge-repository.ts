@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import type { PublishedItem, PublishedKnowledgeRepository, PublishedVersion, StoredEmbedding } from './knowledge.js';
-import { toApprovedVersion } from './prisma-knowledge-repository.js';
+import { toApprovedVersion, toDay } from './prisma-knowledge-repository.js';
 
 // Leitura da base pela API. As tabelas dos vetores usam SQL: o Prisma não conhece o tipo vector.
 
@@ -9,8 +9,6 @@ const BASE_ORDER: Prisma.KnowledgeItemVersionOrderByWithRelationInput[] = [
   { item: { position: 'asc' } },
   { itemId: 'asc' },
 ];
-
-const toDay = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
 const toVectorText = (vector: number[]) => `[${vector.join(',')}]`;
 

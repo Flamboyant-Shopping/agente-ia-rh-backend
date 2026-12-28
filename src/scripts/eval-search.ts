@@ -34,7 +34,7 @@ const {
   reportCase,
   UNRELATED_QUESTION_CASES,
 } = await import('../evaluation/cases.js');
-const { checkSearchLimits } = await import('../evaluation/search-limits.js');
+const { checkSearchLimits, toSearchMetrics } = await import('../evaluation/search-limits.js');
 const { createSearchMeasurer, usesSearch } = await import('../evaluation/search-measure.js');
 const { compareWithReference, REFERENCE_PATH, toOutcome } = await import('../evaluation/search-reference.js');
 const { assembleKnowledgeBase, fileKnowledge, setKnowledgeBase } = await import('../knowledge/knowledge-base.js');
@@ -301,15 +301,11 @@ function conferirReferencia(avaliacoes: (Avaliacao | undefined)[]): string[] {
 // Os limites valem para a busca híbrida com o conjunto inteiro; fora disso, a rodada só compara
 const confereLimites = principal.name === 'hibrido' && !categoriaFiltro;
 const limites = confereLimites
-  ? checkSearchLimits({
-      withAnswer: avaliacaoPrincipal.comResposta.length,
-      withoutAnswer: avaliacaoPrincipal.semResposta.length,
-      firstHits: avaliacaoPrincipal.hit1,
-      topThreeHits: avaliacaoPrincipal.hit3,
-      sentToClaude: avaliacaoPrincipal.enviados,
-      belowThreshold: avaliacaoPrincipal.abaixo,
-      wrongApproved: avaliacaoPrincipal.prontasErradas,
-    })
+  ? checkSearchLimits(
+      toSearchMetrics(
+        avaliacaoPrincipal.resultados.map(({ pergunta, medida, enviado }) => ({ question: pergunta, measure: medida, sent: enviado })),
+      ),
+    )
   : [];
 const mudancas = confereLimites ? conferirReferencia([avaliacaoPrincipal, avaliacaoTfidf, avaliacaoEmbeddings]) : [];
 const casosDeAssunto = confereLimites ? await avaliarCasos(principal, UNRELATED_QUESTION_CASES, checkUnrelatedQuestion) : [];

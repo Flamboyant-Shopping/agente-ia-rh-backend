@@ -8,17 +8,23 @@ import { storedAudienceSchema } from './version-content.js';
 // Última base válida lida do banco, para a API subir com ele fora do ar. Só tem o conteúdo da base, sem dados de
 // colaborador. Os vetores não entram: o modelo gera de novo.
 
+export interface LoadedCopy {
+  items: PublishedItem[];
+  /** Última vez em que o banco confirmou estes itens (com atraso de até COPY_REFRESH_MS, em knowledge-sync.ts) */
+  savedAt: Date;
+}
+
 export interface KnowledgeCopy {
   save(items: readonly PublishedItem[]): Promise<void>;
-  /** Falha se a cópia não existir ou não passar na conferência */
-  load(): Promise<PublishedItem[]>;
+  /** Falha se a cópia não existir ou não passar na conferência. Quem confere a idade é o KnowledgeSync */
+  load(): Promise<LoadedCopy>;
 }
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const copySchema = z.object({
   version: z.literal(1),
-  savedAt: z.string(),
+  savedAt: z.iso.datetime(),
   /** SHA-256 da lista de itens */
   checksum: z.string(),
   items: z.array(
@@ -64,7 +70,7 @@ export class FileKnowledgeCopy implements KnowledgeCopy {
     await rename(tempPath, this.path);
   }
 
-  async load(): Promise<PublishedItem[]> {
+  async load(): Promise<LoadedCopy> {
     let text: string;
     try {
       text = await readFile(this.path, 'utf8');
@@ -84,6 +90,6 @@ export class FileKnowledgeCopy implements KnowledgeCopy {
     if (checksumOf((data as { items: unknown }).items) !== result.data.checksum) {
       throw new Error('the copy checksum does not match');
     }
-    return result.data.items;
+    return { items: result.data.items, savedAt: new Date(result.data.savedAt) };
   }
 }

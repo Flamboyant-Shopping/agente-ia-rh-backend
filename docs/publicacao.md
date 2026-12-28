@@ -39,7 +39,8 @@ nano .env
 | `ANTHROPIC_API_KEY` | Chave da Anthropic. Vazia, o sistema usa respostas roteirizadas |
 | `LLM_ORCAMENTO_DIARIO_USD` | Gasto máximo por dia com a IA |
 | `RETENTION_*` | Exclusão por prazo (seção 9). São seis; se faltar alguma, a API sobe e não exclui nada |
-| `KNOWLEDGE_SOURCE` | De onde vêm os itens da base: `file` (padrão, também se faltar) ou `database` (seção 11) |
+| `KNOWLEDGE_SOURCE` | `database`: itens aprovados no banco, a fonte oficial (seção 11). `file` (padrão, também se faltar): `base.json` da imagem, só para emergência |
+| `KNOWLEDGE_COPY_MAX_AGE_HOURS` | Horas em que a base vale sem confirmação do banco. Se faltar, 72 |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
 Se o `.env` já existe, só acrescente a senha que faltar, sem mudar a outra. Faça isso antes de qualquer comando do compose: sem as duas, todos param com erro. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
@@ -359,6 +360,7 @@ const attempts = {
   'duas aprovadas': copy(''),
   'aprovar sem responsável': copy(", 'approved_by', NULL"),
   'aprovar sem data': copy(", 'approved_at', NULL"),
+  'mesma pessoa escreveu e aprovou': copy(", 'written_by', approved_by"),
 };
 for (const [name, sql] of Object.entries(attempts)) {
   await client.query('BEGIN');
@@ -369,7 +371,7 @@ await client.end();
 EOF
 ```
 
-Esperado: seis linhas começando com `negado`. Rode depois do passo 2: com as tabelas vazias, não há o que negar.
+Esperado: sete linhas começando com `negado`. Rode depois do passo 2: com as tabelas vazias, não há o que negar.
 
 **6. Testar duas cargas ao mesmo tempo.** O primeiro comando segura a trava por 20 segundos; rode o segundo logo em seguida:
 
@@ -378,7 +380,7 @@ docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -c 'SELECT
 sleep 3; docker compose exec -T agente-rh-api node dist/scripts/load-knowledge-base.js --write; echo "saída: $?"
 ```
 
-Esperado: `Outra carga da base está em andamento` e saída 1.
+Esperado: `Outra gravação da base está em andamento` e saída 1. A trava é a mesma dos comandos da seção 12.
 
 **7. Conferir o backup.** Rode o `scripts/backup.sh` (seção 6) e conte as tabelas da base no arquivo mais recente:
 
@@ -388,7 +390,7 @@ gunzip -c "$(ls -t /opt/agente-ia-rh/backup/agente-rh-*.sql.gz | head -n 1)" | g
 
 **Mensagens da carga:**
 
-- **`CONFLITO`:** o item foi alterado ou inativado no banco por fora da carga. Ele não é sobrescrito, os outros são gravados, e a saída é 1. Alguém precisa decidir qual texto vale.
+- **`CONFLITO`:** o item foi alterado ou inativado no banco por fora da carga, em qualquer momento. Ele não é sobrescrito, os outros são gravados, e a saída é 1. Para mudar esse item, use a seção 12.
 - **`AVISO`:** o item está aprovado no banco e saiu do `base.json`. Nada muda nele, mas a conferência aponta a diferença.
 - **`Ordem: ... mudam de lugar`:** a ordem dos itens no arquivo mudou, e a carga acompanha. Não cria versão.
 - **`O comando parou com erro`:** a carga grava tudo ou nada. Rode a conferência para ver como o banco ficou.
@@ -399,13 +401,15 @@ Com `KNOWLEDGE_SOURCE=database`, a API usa os itens aprovados e no prazo que est
 
 | Situação | O que a API usa |
 | --- | --- |
-| Banco cai com a API no ar | A base já carregada |
+| Banco cai com a API no ar | A base já carregada, por até 72 horas |
 | Item vence, com ou sem banco | A mesma base sem ele, a partir da meia-noite de Brasília |
-| API sobe com o banco fora do ar | A última cópia válida, `dados-runtime/knowledge-base.json` |
-| Sem banco e sem cópia válida | O `base.json` da imagem, com erro no log |
-| Base vazia ou inválida no banco | A que já estava em uso, com erro no log |
+| API sobe com o banco fora do ar | A última cópia válida, `dados-runtime/knowledge-base.json`, por até 72 horas |
+| Base vazia ou inválida no banco | A que já estava em uso, com erro no log, por até 72 horas |
+| Passaram as 72 horas, ou não há banco nem cópia válida | Nenhuma: responde "ainda não tenho essa informação", com erro no log |
 
-No `/api/health`, o campo `knowledgeBase` mostra `source` (`database`, `copy` ou `file`), `items`, `loadedAt` e `lastReadFailed`.
+As 72 horas (`KNOWLEDGE_COPY_MAX_AGE_HOURS`) contam da última vez em que o banco confirmou a base, e reiniciar a API não recomeça a contagem. Cobrem um fim de semana. Um limite menor tira do ar mais cedo um texto que já pode ter mudado; um maior mantém o atendimento por mais tempo. Sem base, a identificação, os comandos e o atendente continuam, as perguntas viram lacunas, e a segunda seguida chama o atendente. Quando o banco volta, a base volta em até 1 minuto. A API nunca usa o `base.json` no lugar do banco.
+
+No `/api/health`, o campo `knowledgeBase` mostra `source` (`database`, `copy`, `file` ou `none`, sem base), `items`, `loadedAt` e `lastReadFailed`.
 
 **1. Preparar.** Publique a versão (seção 4) ainda com `file` e rode a conferência do passo 4 da seção 10. Esperado: `Conferência aprovada`.
 
@@ -427,41 +431,9 @@ curl http://10.0.0.93:5080/api/health                  # source "database", item
 
 Na primeira subida, o log mostra `0 reused`. Repita com `docker compose restart agente-rh-api`. Esperado: `0 generated`.
 
-**4. Comparar de novo** com o comando do passo 2. Esperado: `Comparação APROVADA` e saída 0.
+**4. Comparar de novo** com o comando do passo 2. Esperado: `Comparação APROVADA` e saída 0. Depois da primeira aprovação da seção 12, o banco fica diferente do arquivo, e a comparação e a conferência passam a apontar isso.
 
-**5. Testar a troca sem reiniciar.** Este teste dá um prazo já vencido ao item `va-operadora`, por meio de uma versão nova, e depois o devolve:
-
-```bash
-docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction <<'EOF'
-CREATE TEMP TABLE replaced AS SELECT id FROM knowledge_item_versions WHERE item_id = 'va-operadora' AND status = 'approved';
-INSERT INTO knowledge_item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('id', '00000000-0000-4000-8000-000000000051',
-  'version', v.version + 1, 'status', 'draft', 'approved_by', NULL, 'approved_at', NULL, 'valid_until', '2026-01-01'))).*
-  FROM knowledge_item_versions v WHERE id = (SELECT id FROM replaced);
-INSERT INTO knowledge_variations SELECT (jsonb_populate_record(v, '{"version_id":"00000000-0000-4000-8000-000000000051"}'::jsonb)).*
-  FROM knowledge_variations v WHERE v.version_id = (SELECT id FROM replaced);
-UPDATE knowledge_item_versions SET status = 'inactive', inactivated_at = now() WHERE id = (SELECT id FROM replaced);
-UPDATE knowledge_item_versions SET status = 'approved', approved_by = 'teste', approved_at = now() WHERE id = '00000000-0000-4000-8000-000000000051';
-EOF
-sleep 40; curl http://10.0.0.93:5080/api/health    # items 15, loadedAt novo
-```
-
-Para devolver, inative a versão de teste e crie outra sem prazo:
-
-```bash
-docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction <<'EOF'
-INSERT INTO knowledge_item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('id', '00000000-0000-4000-8000-000000000052',
-  'version', v.version + 1, 'status', 'draft', 'approved_by', NULL, 'approved_at', NULL, 'valid_until', NULL))).*
-  FROM knowledge_item_versions v WHERE id = '00000000-0000-4000-8000-000000000051';
-INSERT INTO knowledge_variations SELECT (jsonb_populate_record(v, '{"version_id":"00000000-0000-4000-8000-000000000052"}'::jsonb)).*
-  FROM knowledge_variations v WHERE v.version_id = '00000000-0000-4000-8000-000000000051';
-UPDATE knowledge_item_versions SET status = 'inactive', inactivated_at = now() WHERE id = '00000000-0000-4000-8000-000000000051';
-UPDATE knowledge_item_versions SET status = 'approved', approved_by = 'carga inicial do base.json', approved_at = now()
-  WHERE id = '00000000-0000-4000-8000-000000000052';
-EOF
-sleep 40; curl http://10.0.0.93:5080/api/health    # items 16
-```
-
-O item fica com duas versões a mais no histórico, porque versão aprovada não pode ser apagada.
+**5. Testar a troca sem reiniciar.** Siga o roteiro da seção 12, que aprova uma versão nova e a devolve. Não mude a base direto no banco.
 
 **6. Testar o banco fora do ar:**
 
@@ -474,11 +446,98 @@ docker compose start agente-rh-db; sleep 90
 curl http://10.0.0.93:5080/api/health                  # source "database", lastReadFailed false
 ```
 
-**7. Voltar para o arquivo.** Ponha `KNOWLEDGE_SOURCE=file` no `.env`. Funciona também com o banco fora do ar, e nada é apagado no banco:
+Para ver o limite de tempo sem esperar 72 horas, suba a API com um limite de 72 segundos, só neste comando:
+
+```bash
+KNOWLEDGE_COPY_MAX_AGE_HOURS=0.02 docker compose up -d --no-deps agente-rh-api; sleep 60
+docker compose stop agente-rh-db; sleep 180
+curl http://10.0.0.93:5080/api/health                  # source "none", items 0
+docker compose logs agente-rh-api | grep 'no knowledge base'
+docker compose start agente-rh-db; sleep 90
+docker compose up -d --no-deps agente-rh-api; sleep 60 # volta ao limite normal
+curl http://10.0.0.93:5080/api/health                  # source "database", items 16
+```
+
+Antes de religar o banco, pergunte no simulador o valor do vale. Esperado: o agente responde que ainda não tem a informação; a identificação, o "sair" e o pedido de atendente funcionam.
+
+**7. Emergência: usar o arquivo.** O banco é a fonte oficial. O `base.json` da imagem pode estar atrás do que foi aprovado: antes de usá-lo, uma pessoa precisa decidir que o texto dele serve. Ponha `KNOWLEDGE_SOURCE=file` no `.env`. Funciona também com o banco fora do ar, e nada é apagado no banco:
 
 ```bash
 docker compose up -d --no-deps agente-rh-api
 curl http://10.0.0.93:5080/api/health                  # source "file", items 16
 ```
 
+Resolvido o problema, volte para `database` e rode o mesmo `up`.
+
 **`changed without changing its name` no log:** os arquivos do modelo em `cache/` mudaram, e os vetores gravados não servem mais. A API gera todos de novo. Confira os arquivos e rode a comparação do passo 2.
+
+## 12. Mudar a base: rascunho, prévia e aprovação
+
+O conteúdo só muda por estes comandos. Não há tela nem rota para isso. Um rascunho não chega ao atendimento antes da aprovação. Em cada sessão do terminal, defina os dois atalhos:
+
+```bash
+KB='docker compose exec -T agente-rh-api node dist/scripts/manage-knowledge-base.js'
+KB_MODEL='docker compose run --rm --no-deps -T agente-rh-api node dist/scripts/manage-knowledge-base.js'
+```
+
+O `KB_MODEL` é para `preview` e `approve`, que carregam outra cópia do modelo num contêiner à parte: confira antes, com `free -h`, se há 1,5 GB livre.
+
+| Comando | O que faz |
+| --- | --- |
+| `$KB list` | Itens, com a versão em vigor, o prazo e o rascunho |
+| `$KB history ITEM` | Versões do item: quem escreveu, quem aprovou, motivos e o que mudou. Com `--version N`, mostra a versão no formato do arquivo de rascunho |
+| `$KB draft --file - < ARQUIVO` | Cria o rascunho de um item novo ou de uma versão nova. Se já houver um, avisa; para trocar, `--replace-draft` |
+| `$KB_MODEL preview ITEM` | Mostra o que muda no item, as perguntas da avaliação que mudam e os limites. Não grava nada |
+| `$KB_MODEL approve ITEM --written-by "NOME" --approved-by "NOME"` | Roda a prévia de novo e aprova. Com limite descumprido, só com `--override-limits "MOTIVO"`, que fica no histórico |
+| `$KB inactivate ITEM --by "NOME" --reason "MOTIVO"` | Tira o item do atendimento. Não roda a prévia |
+| `$KB restore ITEM --version N` | Cria um rascunho com o conteúdo de uma versão inativa. Precisa de prévia e aprovação |
+
+- **Arquivo do rascunho:** um item no formato do `base.json`, com `validUntil` (AAAA-MM-DD) opcional, o último dia em que ele vale. Campo desconhecido é recusado. O tema precisa existir no `topics.json`.
+- **Nomes:** quem escreveu e quem aprovou precisam ser pessoas diferentes. O comando compara os textos, mas não confere a identidade: qualquer pessoa com acesso ao servidor pode digitar qualquer nome.
+- **`AVISO: possível dado pessoal`:** o texto parece ter CPF, telefone, e-mail ou data. O comando não mostra o valor e não impede: um telefone do RH pode estar certo.
+- **Saída:** 0 quando deu certo; 1 quando foi recusado, deu erro ou a prévia mostrou limite descumprido.
+
+**Roteiro de teste.** Faça um backup antes (seção 6). Com `KNOWLEDGE_SOURCE=database`:
+
+```bash
+# 1. Lista e versão em vigor de va-operadora
+$KB list
+V=$($KB list | sed -n 's/^va-operadora .*versão \([0-9]*\) aprovada.*/\1/p'); echo "versão $V"
+$KB history va-operadora
+
+# 2. Rascunho com um marcador
+$KB history va-operadora --version "$V" > /tmp/rascunho.json
+sed -i 's/é a Ticket\./é a Ticket. TESTE-56/' /tmp/rascunho.json; grep -c TESTE-56 /tmp/rascunho.json    # 1
+$KB draft --file - < /tmp/rascunho.json                     # Rascunho gravado
+$KB draft --file - < /tmp/rascunho.json; echo "saída: $?"   # avisa que já há rascunho, saída 1
+
+# 3. O rascunho não aparece no atendimento
+sleep 40; curl -s http://10.0.0.93:5080/api/base | grep -c TESTE-56            # 0
+docker compose exec -T agente-rh-api grep -c TESTE-56 dados-runtime/knowledge-base.json    # 0
+
+# 4. Prévia: só respostaAprovada muda, "Mudaram: 0" e nenhum limite novo descumprido
+$KB_MODEL preview va-operadora; echo "saída: $?"
+
+# 5. Aprovação: a mesma pessoa é recusada; duas pessoas, aceita
+$KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "teste a"; echo "saída: $?"    # 1
+$KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "Teste B"; echo "saída: $?"    # 0
+sleep 40; curl -s http://10.0.0.93:5080/api/base | grep -c TESTE-56            # 1, sem reiniciar
+
+# 6. Devolver o texto anterior
+$KB restore va-operadora --version "$V"
+$KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "Teste B"
+sleep 40; curl -s http://10.0.0.93:5080/api/base | grep -c TESTE-56            # 0
+
+# 7. Inativar e devolver
+V=$($KB list | sed -n 's/^va-operadora .*versão \([0-9]*\) aprovada.*/\1/p')
+$KB inactivate va-operadora --by "Teste A" --reason "Teste da seção 12"
+sleep 40; curl http://10.0.0.93:5080/api/health                                # items 15
+$KB restore va-operadora --version "$V"
+$KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "Teste B"
+sleep 40; curl http://10.0.0.93:5080/api/health                                # items 16
+$KB history va-operadora; rm /tmp/rascunho.json
+```
+
+Entre os passos 5 e 6, pergunte "qual a operadora do vale?" no simulador: a resposta tem o `TESTE-56`. Depois do passo 6, na mesma conversa, pergunte de novo: ela volta sem ele.
+
+O histórico guarda as versões do teste para sempre. A partir daí, a carga da seção 10 não mexe mais nesse item.

@@ -1,7 +1,7 @@
 import { findEmployee } from '../data/loader.js';
-import type { Employee } from '../domain/types.js';
+import type { Employee, KnowledgeItem } from '../domain/types.js';
 import { currentKnowledgeBase, type KnowledgeBase } from '../knowledge/knowledge-base.js';
-import { earliestDay, isContentTurn, memoryFor } from '../rag/memory.js';
+import { earliestDay, isContentTurn, memoryFor, type MemoryView } from '../rag/memory.js';
 import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
 import { passesGenerated, type RankedItem } from './search.js';
 import { layer1Control } from './layers/layer1-control.js';
@@ -21,7 +21,7 @@ import { countMessages, isLocked, recordMessage } from './employee-control.js';
 import { createGenerator, type LlmCall, type AnswerGenerator, type LlmInfo } from './generator.js';
 import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
-import { recordTurn, type SessionState, type Session, type Turn } from './sessions.js';
+import { recordTurn, type ItemVersions, type SessionState, type Session, type Turn } from './sessions.js';
 import { openSession, recordExchange } from './conversation-persistence.js';
 import { recordLlmUsage } from './records.js';
 import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
@@ -90,6 +90,26 @@ interface Round {
   llmCostUsd: number;
   llmCalls: LlmCall[];
   rewrittenQuestion?: string;
+  /** Itens enviados ao gerador; ausente quando ele não foi chamado */
+  sentItems?: KnowledgeItem[];
+}
+
+/**
+ * Versão de cada item de onde a resposta pode ter saído. Com o gerador, contam também os outros trechos enviados e os
+ * itens das respostas anteriores que foram junto: o Claude pode repetir qualquer um deles
+ */
+async function versionsBehind(
+  { layer, result, sentItems }: Round,
+  { versions }: KnowledgeBase,
+  memory: MemoryView,
+): Promise<ItemVersions> {
+  // Camada 8: só textos fixos
+  if (layer === 8) return {};
+  const items = [...(result.usedItems ?? []), ...(sentItems ?? [])];
+  return {
+    ...(sentItems && (await memory.itemVersions())),
+    ...Object.fromEntries(items.flatMap(({ id }) => (versions.has(id) ? [[id, versions.get(id)!]] : []))),
+  };
 }
 
 async function runLayers(
@@ -136,7 +156,7 @@ async function runLayers(
     knowledge,
     ranking: () => (ranking ??= searchWithContext()),
     thresholds,
-    memory: memoryFor(session.id).asOf(today),
+    memory: memoryFor(session.id).asOf(today, knowledge.versions),
     rankingWithContext: false,
     llmCostUsd: 0,
     llmCalls: [],
@@ -154,6 +174,8 @@ async function runLayers(
 
   // Só uma continuação usa a pergunta anterior: assunto novo fica com a busca da própria mensagem
   async function searchWithContext(): Promise<RankedItem[]> {
+    // Sem base, não há o que achar: nem a reescrita chama o Claude
+    if (knowledge.items.length === 0) return [];
     const direct = await searchItems(knowledge, message, employee);
     const directHasTopic = passesGenerated(direct[0], thresholds);
     const { memory } = context;
@@ -221,6 +243,7 @@ async function runLayers(
     llmCostUsd: context.llmCostUsd,
     llmCalls: context.llmCalls,
     rewrittenQuestion: context.rewrittenQuestion,
+    sentItems: context.sentItems,
   };
 }
 
@@ -346,8 +369,9 @@ export async function processMessage(input: {
       replies: result.replies,
       ...(toStorableText(originalQuestion, employee) === undefined && { notStorable: true as const }),
       ...(validUntil && { validUntil }),
+      itemVersions: await versionsBehind(round, knowledge, memoryFor(session.id).asOf(today, knowledge.versions)),
     };
-    const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator), today);
+    const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator), today, knowledge.versions);
     // A troca que tira as mais antigas da janela faz o Claude resumir, mesmo numa resposta da camada 6
     if (summaryCost > 0) llmCalls.push({ tipo: 'resumo', custoUsd: summaryCost });
     recordLlmUsage(session, 'summary', generator.model, summaryCost);

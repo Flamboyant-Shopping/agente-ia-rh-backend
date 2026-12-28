@@ -145,6 +145,24 @@ describe('retomada depois de um reinício', () => {
     expect(memoryFor(sessaoId).summary).toBe('Perguntou sobre o vale.');
   });
 
+  it('conversa gravada antes de guardar a versão dos itens: a pergunta volta, a resposta e o resumo não', async () => {
+    const sessaoId = await identificar('bruno', VALE);
+    memoryFor(sessaoId).summary = 'Perguntou sobre o vale.';
+    await enviar('bruno', 'ok', sessaoId);
+    await derrubar();
+    const gravada = repository.conversations.get(sessaoId)!;
+    const antigo = structuredClone(estadoGravado(sessaoId));
+    for (const troca of antigo.memory) delete troca.itemVersions;
+    delete antigo.summaryItemVersions;
+    gravada.state = antigo;
+    await subir();
+
+    await enviar('bruno', 'ok', sessaoId);
+    const [troca] = await memoryFor(sessaoId).turns();
+    expect(troca).toMatchObject({ question: VALE, replies: [EXPIRED_REPLY] });
+    expect(memoryFor(sessaoId).summary).toBeUndefined();
+  });
+
   it('a dúvida pendente é respondida depois da confirmação', async () => {
     const { sessaoId } = await enviar('bruno', VALE);
     await reiniciarApi();

@@ -92,6 +92,7 @@ services:
       DB_PASSWORD: ""
       # Itens da base: file (base.json da imagem) ou database
       KNOWLEDGE_SOURCE: ${KNOWLEDGE_SOURCE:-file}
+      KNOWLEDGE_COPY_MAX_AGE_HOURS: ${KNOWLEDGE_COPY_MAX_AGE_HOURS:-72}
       # Exclusão por prazo. Se faltar alguma no .env, chega vazia: a API sobe, registra o erro e não exclui nada
       RETENTION_MODE: ${RETENTION_MODE:-}
       RETENTION_CONVERSATIONS_DAYS: ${RETENTION_CONVERSATIONS_DAYS:-}

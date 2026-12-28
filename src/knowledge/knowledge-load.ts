@@ -3,7 +3,8 @@ import type { KnowledgeItem } from '../domain/types.js';
 import { compareContent, toVersionContent } from './version-content.js';
 
 // Carga do base.json para o banco. Só pelo comando knowledge:load, nunca na subida da API. Os itens chegam já validados
-// (parseKnowledge).
+// (parseKnowledge). Serve para um banco vazio e para itens nunca alterados por fora dela: os outros mudam só por rascunho e
+// aprovação (knowledge-versions.ts).
 
 /** Quem aprova na carga: não é uma pessoa. A aprovação de verdade, do RH, virá em outra versão */
 export const LOAD_APPROVER = 'carga inicial do base.json';
@@ -27,10 +28,9 @@ function planItem(item: KnowledgeItem, stored: StoredKnowledgeItem | undefined):
   if (!approved || !latest) return { action: 'conflict', id, reason: 'está no banco sem nenhuma versão aprovada' };
   const fields = compareContent(content, approved.content).map(({ field }) => field);
   if (fields.length === 0) return { action: 'unchanged', id };
-  // A mais recente também conta: pode ser um rascunho feito por fora, que a carga passaria para trás
-  const changedElsewhere = [approved, latest].find(({ source }) => source !== 'base_json');
-  if (changedElsewhere) {
-    const reason = `a versão ${changedElsewhere.version} veio de outra origem e é diferente do arquivo em: ${fields.join(', ')}`;
+  // O histórico inteiro conta, inclusive rascunho: o banco é a fonte oficial, e o item passa a mudar só pela aprovação
+  if (stored.changedOutsideLoad) {
+    const reason = `já foi alterado no banco por fora da carga e é diferente do arquivo em: ${fields.join(', ')}`;
     return { action: 'conflict', id, reason };
   }
   const newVersion = { itemId: id, version: latest.version + 1, content, replacedVersionId: approved.id };
@@ -49,10 +49,17 @@ export function planLoad(items: readonly KnowledgeItem[], stored: StoredKnowledg
   ];
 }
 
-/** Itens novos ou fora de lugar. A ordem é a do arquivo; os que só estão no banco vão para o fim, na ordem em que estavam */
+/**
+ * Itens novos ou fora de lugar. A ordem é a do arquivo; os que só estão no banco vão para o fim, na ordem em que estavam.
+ * Se algum item já foi alterado por fora da carga, a ordem do banco fica, e os novos entram no fim.
+ */
 export function planPositions(items: readonly KnowledgeItem[], stored: StoredKnowledgeItem[]): ItemPosition[] {
   const idsInFile = new Set(items.map(({ id }) => id));
   const currentPosition = new Map(stored.map(({ id, position }) => [id, position]));
+  if (stored.some(({ changedOutsideLoad }) => changedOutsideLoad)) {
+    const next = Math.max(...currentPosition.values()) + 1;
+    return items.filter(({ id }) => !currentPosition.has(id)).map(({ id }, index) => ({ id, position: next + index }));
+  }
   return [...items, ...stored.filter(({ id }) => !idsInFile.has(id))]
     .map(({ id }, position) => ({ id, position }))
     .filter(({ id, position }) => currentPosition.get(id) !== position);

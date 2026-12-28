@@ -5,6 +5,9 @@ import { clearMemories, deleteMemory, restoreMemory, type ConversationMemory } f
 
 export type SessionState = 'aguardando-confirmacao' | 'identificado' | 'bloqueado' | 'com-atendente';
 
+/** Marca do conteúdo (KnowledgeBase.versions) de cada item que entrou num texto, por id do item */
+export type ItemVersions = Readonly<Record<string, string>>;
+
 export interface Turn {
   question: string;
   replies: string[];
@@ -14,6 +17,8 @@ export interface Turn {
   notStorable?: true;
   /** Último dia em que a resposta vale: o menor prazo entre os itens usados; ausente se nenhum tem prazo */
   validUntil?: string;
+  /** Itens de onde a resposta pode ter saído, com a versão de cada um; ausente se não saiu de nenhum */
+  itemVersions?: ItemVersions;
 }
 
 /** Mensagem do atendente humano (simulado na demonstração) */

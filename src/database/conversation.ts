@@ -7,6 +7,8 @@ import type { ConversationRecords } from './records.js';
 export const CONVERSATION_STATE_VERSION = 1;
 
 const turnSchema = z.object({ question: z.string(), replies: z.array(z.string()) });
+/** Marca do conteúdo de cada item usado, por id (KnowledgeBase.versions) */
+const itemVersionsSchema = z.record(z.string(), z.string());
 
 export const conversationStateSchema = z.object({
   version: z.literal(CONVERSATION_STATE_VERSION),
@@ -25,10 +27,14 @@ export const conversationStateSchema = z.object({
     turnSchema.extend({
       /** Último dia em que a resposta vale (AAAA-MM-DD). Opcional: as conversas gravadas antes dele continuam válidas */
       validUntil: z.string().optional(),
+      /** Sempre gravado, mesmo vazio. Ausente nas conversas antigas: não se sabe de que versão a resposta saiu */
+      itemVersions: itemVersionsSchema.optional(),
     }),
   ),
   /** Último dia em que o resumo da memória vale; opcional pelo mesmo motivo */
   summaryValidUntil: z.string().optional(),
+  /** Como itemVersions, para o resumo */
+  summaryItemVersions: itemVersionsSchema.optional(),
   /** Só os ids dos itens: o conteúdo vem sempre da base atual */
   lastAnswer: z.object({ topic: z.string(), usedItemIds: z.array(z.string()), confidence: z.number() }).optional(),
 });
