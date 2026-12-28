@@ -6,7 +6,7 @@ import type { KnowledgeItem, Employee } from '../domain/types.js';
 import { env } from '../env.js';
 import { TfidfIndex, withinMargin } from '../pipeline/search.js';
 import { createEmbeddings } from './embeddings.js';
-import { createSearchIndex, type ItemMetadata } from './search-index.js';
+import { createSearchIndex, type DocumentEmbedder, type ItemMetadata } from './search-index.js';
 
 export type RetrieverName = 'tfidf' | 'embeddings' | 'hibrido';
 
@@ -165,6 +165,31 @@ export class HybridRetriever implements Retriever {
   }
 }
 
+/**
+ * A mesma busca, sem devolver alguns itens (os vencidos, ver knowledge-base.ts). O filtro vem depois da busca de
+ * propósito: os pesos, a pontuação e a ordem dos outros ficam exatamente como eram.
+ */
+export class ExcludingRetriever implements Retriever {
+  readonly name: RetrieverName;
+  readonly thresholds: Thresholds;
+
+  constructor(
+    private readonly retriever: Retriever,
+    private readonly excludedIds: ReadonlySet<string>,
+  ) {
+    this.name = retriever.name;
+    this.thresholds = retriever.thresholds;
+  }
+
+  async search(question: string, employee: Employee, k: number): Promise<SearchResult[]> {
+    const all = await this.retriever.search(question, employee, Number.MAX_SAFE_INTEGER);
+    const remaining = all.filter(({ item }) => !this.excludedIds.has(item.id));
+    // Se o mais parecido saiu, a pergunta era dele: o seguinte não vira resposta pronta no lugar
+    const lostFirst = all.length > 0 && this.excludedIds.has(all[0].item.id);
+    return (lostFirst ? remaining.map((result) => ({ ...result, approved: false })) : remaining).slice(0, k);
+  }
+}
+
 export interface RetrieverLogger {
   info(message: string): void;
 }
@@ -175,23 +200,28 @@ let sharedEmbeddings: Embeddings | undefined;
 async function createEmbeddingsRetriever(
   logger: RetrieverLogger,
   items: readonly KnowledgeItem[],
+  embedder?: DocumentEmbedder,
 ): Promise<EmbeddingsRetriever> {
   const embeddings = (sharedEmbeddings ??= createEmbeddings());
-  const index = await createSearchIndex(items, embeddings);
+  const index = await createSearchIndex(items, embeddings, embedder);
   logger.info(
     `[busca] Índice de embeddings (${env.EMBEDDINGS_MODELO}): ${index.documents} documentos de ${items.length} itens em ${index.durationMs} ms`,
   );
   return new EmbeddingsRetriever(index.store, embeddings, items);
 }
 
-/** Cria a busca pedida para os itens de uma base; com embeddings (ou híbrido), indexa os itens e registra o tempo */
+/**
+ * Cria a busca pedida para os itens de uma base; com embeddings (ou híbrido), indexa os itens e registra o tempo.
+ * Sem embedder, o modelo gera todos os vetores.
+ */
 export async function createRetriever(
   name: RetrieverName,
   logger: RetrieverLogger,
   items: readonly KnowledgeItem[],
+  embedder?: DocumentEmbedder,
 ): Promise<Retriever> {
   if (name === 'tfidf') return new TfidfRetriever(items);
-  const embeddings = await createEmbeddingsRetriever(logger, items);
+  const embeddings = await createEmbeddingsRetriever(logger, items, embedder);
   return name === 'embeddings' ? embeddings : new HybridRetriever(new TfidfRetriever(items), embeddings);
 }
 
@@ -215,9 +245,10 @@ export async function createRetrieverWithFallback(
   name: RetrieverName,
   logger: FallbackLogger,
   items: readonly KnowledgeItem[],
+  embedder?: DocumentEmbedder,
 ): Promise<Retriever> {
   try {
-    return await createRetriever(name, logger, items);
+    return await createRetriever(name, logger, items, embedder);
   } catch (error) {
     if (name !== 'hibrido') throw error;
     logger.error(

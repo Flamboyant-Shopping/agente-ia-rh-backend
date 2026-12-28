@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-189) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-200) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -357,6 +357,19 @@ Convenções:
 | TC-161 | Migration e isolamento | Texto da migration e uso das tabelas | CT-188, CT-189 | Alta | 1. Ler a migration. Esperado: as travas existem, e nenhuma tabela antiga ou permissão muda.<br>2. Ler o código. Esperado: só os comandos usam a carga e a conferência; a exclusão não cita as tabelas; o backup não escolhe tabelas. | Automatizado | `knowledge-migration.test.ts` |
 | TC-162 | Base no banco do servidor | Comandos, travas e backup de verdade | CT-185 a CT-189 | Alta | Seguir a seção 10 de `docs/publicacao.md`: simular, gravar, repetir, conferir, travas, duas cargas e backup. Esperado: o descrito em cada passo, e o atendimento igual ao de antes. | Manual | `docs/publicacao.md`, seção 10 |
 
+### 1.37 Leitura da base do banco e publicação
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-163 | Leitura da base do banco | Subida, troca, queda, cópia e base recusada | CT-190, CT-192, CT-193, CT-194, CT-196 | Alta | 1. Subir com o banco. Esperado: a mesma base do arquivo, sem os itens vencidos, e a cópia gravada.<br>2. Mudar uma versão, tirar um item, inverter a ordem e virar o dia. Esperado: base trocada sem reiniciar.<br>3. Subir sem o banco, com cópia, sem cópia e com cópia estragada. Esperado: a cópia ou o `base.json`, e a base do banco quando ele volta.<br>4. Esvaziar a base, usar tema que não existe e hash errado. Esperado: a atual e a cópia continuam. | Automatizado | `knowledge-sync.test.ts`, `routes/health.test.ts` |
+| TC-164 | Vetores no banco | Gerar, reaproveitar e perceber a troca do modelo | CT-195 | Alta | 1. Carregar duas vezes. Esperado: na segunda, só a frase fixa é gerada.<br>2. Trocar uma versão. Esperado: só os vetores dela.<br>3. Trocar o modelo sem mudar o nome e voltar. Esperado: aviso e todos gerados; na volta, os antigos servem.<br>4. Falhar ao ler e ao gravar. Esperado: a busca funciona com os vetores gerados. | Automatizado | `stored-embeddings.test.ts` › "vetores no banco", `knowledge-repository.test.ts` › "pela API" |
+| TC-165 | Comparação com o arquivo | Conteúdo, ordem, pesos, vetores e perguntas | CT-197 | Alta | 1. Bases iguais, com e sem vetores gravados. Esperado: aprovada e incompleta, sem gravar.<br>2. Mudar resposta, ordem dos itens, ordem das variações, um vetor em 0,0002, o modelo e a quantidade de perguntas. Esperado: reprovada. | Automatizado | `stored-embeddings.test.ts` › "comparação com o base.json" |
+| TC-166 | Ordem da base | Migration, carga e conferência | CT-191 | Alta | 1. Ler a migration. Esperado: cada item no lugar que tem no `base.json`.<br>2. Mudar a ordem no arquivo. Esperado: a conferência aponta; a carga acompanha sem criar versão. | Automatizado | `knowledge-migration.test.ts`, `knowledge-load.test.ts` |
+| TC-167 | Texto do script de publicação | Servidor, ordem e o que ele nunca faz | CT-198 | Alta | 1. Ler o script. Esperado: confere o servidor antes de tudo, segue a ordem, não para os contêineres, não mostra o `.env` e tem fim de linha LF. | Automatizado | `deploy-script.test.ts` |
+| TC-168 | Leitura do banco no servidor | Comparar, ligar, trocar, derrubar o banco e voltar | CT-190 a CT-197 | Alta | Seguir a seção 11 de `docs/publicacao.md`. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 11 |
+| TC-169 | Publicação no servidor | Script de verdade | CT-198 | Alta | 1. Rodar em outra máquina. Esperado: para e mostra o nome dela.<br>2. Rodar com um pacote cortado. Esperado: para sem alterar nada.<br>3. Publicar de dentro da pasta da API. Esperado: API saudável e resumo com o commit.<br>4. Voltar com o comando da seção 4. Esperado: a versão anterior no ar. | Manual | `docs/publicacao.md`, seção 4 |
+| TC-170 | Validade em cada mensagem | Virada do dia, com e sem banco | CT-199, CT-200 | Alta | 1. Item com prazo até 28/12, base do banco e da cópia, banco fora do ar. Esperado: em uso às 23:59 de Brasília, fora às 00:00, sem troca da base.<br>2. Nos dois horários, perguntar o valor do vale, a admissão, a lista de benefícios e uma continuação, e abrir `/api/base`. Esperado: depois da virada, nada usa o item.<br>3. Virar o dia durante a busca. Esperado: a mensagem termina com o item; a seguinte não o usa.<br>4. Comparar a busca com e sem o item, por palavras e no híbrido. Esperado: os outros iguais; se ele era o 1º, nenhuma resposta pronta.<br>5. Continuar a conversa com o Claude falso, com resumo e depois de um reinício. Esperado: a resposta vencida não vai.<br>6. Vencer todos os itens. Esperado: camada 8 e `/api/base` sem itens. | Automatizado | `knowledge-validity.test.ts`; `knowledge-sync.test.ts` › "conferência periódica"; `conversation-resume.test.ts` |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -408,7 +421,9 @@ Convenções:
 | CT-177 | TC-150, TC-149 | CT-178 | TC-151, TC-149 | CT-179 | TC-152, TC-149 | CT-180 | TC-153 |
 | CT-181 | TC-154 | CT-182 | TC-155 | CT-183 | TC-156, TC-149 | CT-184 | TC-157 |
 | CT-185 | TC-158, TC-162 | CT-186 | TC-158, TC-159, TC-162 | CT-187 | TC-160, TC-162 | CT-188 | TC-161, TC-162 |
-| CT-189 | TC-161, TC-162 | | | | | | |
+| CT-189 | TC-161, TC-162 | CT-190 | TC-163, TC-168 | CT-191 | TC-166, TC-168 | CT-192 | TC-163, TC-168 |
+| CT-193 | TC-163, TC-168 | CT-194 | TC-163, TC-168 | CT-195 | TC-164, TC-168 | CT-196 | TC-163, TC-168 |
+| CT-197 | TC-165, TC-168 | CT-198 | TC-167, TC-169 | CT-199 | TC-170 | CT-200 | TC-170 |
 
 ## 3. Condições sem caso de teste
 
@@ -418,9 +433,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 189 |
-| Casos de teste | 162 |
-| Automatizados | 134 |
-| Manuais | 28 |
-| Prioridade Alta | 115 |
+| Condições de teste | 200 |
+| Casos de teste | 170 |
+| Automatizados | 140 |
+| Manuais | 30 |
+| Prioridade Alta | 123 |
 | Condições sem caso | 0 |

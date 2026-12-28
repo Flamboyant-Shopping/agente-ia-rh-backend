@@ -30,6 +30,12 @@ describe('GET /api/health', () => {
     expect(corpo.llm).toBe('roteirizado');
     expect(corpo.modelo).toBeNull();
   });
+
+  it('com a base do arquivo, mostra a origem, a quantidade e quando entrou em uso', async () => {
+    const { knowledgeBase } = (await teste.requisitar({ method: 'GET', url: '/api/health' })).json();
+    expect(knowledgeBase).toEqual({ source: 'file', items: 16, loadedAt: expect.any(String), lastReadFailed: false });
+    expect(Number.isNaN(Date.parse(knowledgeBase.loadedAt))).toBe(false);
+  });
 });
 
 describe('log do /api/health', () => {

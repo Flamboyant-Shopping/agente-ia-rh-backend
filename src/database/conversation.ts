@@ -21,7 +21,14 @@ export const conversationStateSchema = z.object({
   /** Últimas trocas da sessão */
   history: z.array(turnSchema),
   /** Trocas de conteúdo que vão para o Claude */
-  memory: z.array(turnSchema),
+  memory: z.array(
+    turnSchema.extend({
+      /** Último dia em que a resposta vale (AAAA-MM-DD). Opcional: as conversas gravadas antes dele continuam válidas */
+      validUntil: z.string().optional(),
+    }),
+  ),
+  /** Último dia em que o resumo da memória vale; opcional pelo mesmo motivo */
+  summaryValidUntil: z.string().optional(),
   /** Só os ids dos itens: o conteúdo vem sempre da base atual */
   lastAnswer: z.object({ topic: z.string(), usedItemIds: z.array(z.string()), confidence: z.number() }).optional(),
 });

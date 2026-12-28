@@ -56,6 +56,11 @@ export const envSchema = z.object({
     (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
     z.string().optional(),
   ),
+  // De onde vêm os itens da base: file (base.json) ou database (src/knowledge/knowledge-sync.ts). Vazia vale file
+  KNOWLEDGE_SOURCE: z.preprocess(
+    (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+    z.enum(['file', 'database']).default('file'),
+  ),
   // Conversa retomada do banco: com a última mensagem mais antiga que isto, o colaborador confirma os dados de novo
   VERIFICATION_TTL_MINUTES: z.coerce.number().positive().default(30),
   // Exclusão por prazo. Conferidas em src/retention/policy.ts, e não aqui: um valor ausente ou errado para a exclusão,

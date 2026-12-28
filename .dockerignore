@@ -18,7 +18,8 @@ coverage
 .cache
 dados-runtime
 
-# Fora da execução
+# Fora da execução, menos as perguntas que o comando compare-knowledge-base usa
 test
+!test/evaluation/perguntas.json
 docs
 scripts

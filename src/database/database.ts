@@ -1,4 +1,5 @@
 import type { ConversationRepository } from './conversation.js';
+import type { PublishedKnowledgeRepository } from './knowledge.js';
 import { createPrismaClient } from './prisma-client.js';
 import type { RecordsRepository } from './records.js';
 import type { RetentionRepository } from './retention.js';
@@ -19,6 +20,7 @@ export interface DatabaseClient {
   conversations: ConversationRepository;
   records: RecordsRepository;
   retention: RetentionRepository;
+  knowledge: PublishedKnowledgeRepository;
 }
 
 export type DatabaseClientFactory = (databaseUrl: string) => Promise<DatabaseClient>;

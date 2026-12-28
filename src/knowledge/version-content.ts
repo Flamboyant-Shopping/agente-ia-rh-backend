@@ -72,8 +72,21 @@ export function toVersionContent(item: KnowledgeItem): VersionContent {
   };
 }
 
+/** O caminho de volta: item no formato do base.json, ainda por conferir (parseKnowledge) */
+export function toItemData(id: string, content: VersionContent): Record<string, unknown> {
+  // Campo desconhecido no público é erro, para nunca liberar um item por engano
+  const audience = storedAudienceSchema.parse(content.audience);
+  const publico = Object.fromEntries(
+    Object.entries(AUDIENCE_FIELDS).flatMap(([field, stored]) => (audience[stored] ? [[field, audience[stored]]] : [])),
+  );
+  const fields = Object.entries(CONTENT_FIELDS).flatMap(([name, field]) =>
+    content[field] === null ? [] : [[name, content[field]]],
+  );
+  return { id, ...Object.fromEntries(fields), publico };
+}
+
 /** JSON com as chaves em ordem: o JSONB do PostgreSQL não guarda a ordem em que elas foram gravadas */
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, field: unknown) =>
     typeof field === 'object' && field !== null && !Array.isArray(field)
       ? Object.fromEntries(Object.entries(field).sort(([a], [b]) => (a < b ? -1 : 1)))

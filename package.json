@@ -23,7 +23,8 @@
     "test:rag": "vitest run --config vitest.rag.config.ts --reporter=verbose",
     "avaliar:ponta-a-ponta": "tsx src/scripts/eval-e2e.ts",
     "knowledge:load": "tsx src/scripts/load-knowledge-base.ts",
-    "knowledge:check": "tsx src/scripts/check-knowledge-base.ts"
+    "knowledge:check": "tsx src/scripts/check-knowledge-base.ts",
+    "knowledge:compare": "tsx src/scripts/compare-knowledge-base.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

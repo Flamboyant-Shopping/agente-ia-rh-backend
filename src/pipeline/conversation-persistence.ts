@@ -53,12 +53,12 @@ function statusOf(session: Session): StoredConversation['status'] {
 }
 
 /** Troca da memória sem dados pessoais; com dados de confirmação, fica de fora */
-function toStorableTurn({ question, replies, notStorable }: Turn, employee: Employee): Turn[] {
+function toStorableTurn({ question, replies, notStorable, validUntil }: Turn, employee: Employee): Turn[] {
   // A pergunta da memória já vem sem os dados: quem avisa que eles estavam lá é a marca
   if (notStorable) return [];
   const storable = toStorableText(question, employee);
   if (storable === undefined || replies.some((reply) => hasVerificationData(reply, employee))) return [];
-  return [{ question: storable, replies: replies.map(cleanText) }];
+  return [{ question: storable, replies: replies.map(cleanText), ...(validUntil && { validUntil }) }];
 }
 
 async function toStoredConversation(
@@ -89,6 +89,7 @@ async function toStoredConversation(
       // Troca sem a versão gravável não existe hoje; se aparecer, fica de fora em vez de ir sem máscara
       history: session.history.flatMap(({ stored }) => stored ?? []),
       memory: turns.flatMap((turn) => toStorableTurn(turn, employee)),
+      ...(summary !== null && memory.summaryValidUntil && { summaryValidUntil: memory.summaryValidUntil }),
       ...(lastAnswer && { lastAnswer }),
     },
   };
@@ -123,7 +124,7 @@ export async function findOrResumeSession(sessionId: string, employeeId?: string
   if (inMemory) return inMemory;
   const stored = await recorder?.find(sessionId, employeeId);
   if (!stored || !findEmployee(stored.employeeId)) return undefined;
-  const memory = new ConversationMemory(stored.state.memory, stored.summary ?? undefined);
+  const memory = new ConversationMemory(stored.state.memory, stored.summary ?? undefined, stored.state.summaryValidUntil);
   return restoreSession(toSession(stored), memory);
 }
 

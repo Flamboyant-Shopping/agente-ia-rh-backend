@@ -1,10 +1,12 @@
 import { describeError } from '../database/database.js';
-import type { KnowledgeRepository } from '../database/knowledge.js';
+import type { KnowledgeRepository, PublishedKnowledgeRepository } from '../database/knowledge.js';
 import { connectKnowledge, type KnowledgeConnection } from '../database/prisma-client.js';
 import { env } from '../env.js';
 
 /** Abre a conexão de DATABASE_URL, roda o comando e fecha. O código de saída é o que run devolve, ou 1 com erro */
-export async function runKnowledgeCommand(run: (repository: KnowledgeRepository) => Promise<number>) {
+export async function runKnowledgeCommand(
+  run: (repository: KnowledgeRepository, published: PublishedKnowledgeRepository) => Promise<number>,
+) {
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
     console.error('DATABASE_URL não está definida: este comando precisa do banco.');
@@ -14,7 +16,7 @@ export async function runKnowledgeCommand(run: (repository: KnowledgeRepository)
   let connection: KnowledgeConnection | undefined;
   try {
     connection = await connectKnowledge(databaseUrl);
-    process.exitCode = await run(connection.repository);
+    process.exitCode = await run(connection.repository, connection.published);
   } catch (error) {
     // Sem a URL e sem a senha
     console.error(`O comando parou com erro, sem gravação parcial. Motivo: ${describeError(error, databaseUrl)}`);

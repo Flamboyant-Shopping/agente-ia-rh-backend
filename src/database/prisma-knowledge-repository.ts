@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { contentHash, storedAudienceSchema } from '../knowledge/version-content.js';
 import {
+  KnowledgeFormatError,
   LoadInProgressError,
   type ApprovedVersion,
   type KnowledgeRepository,
+  type LoadChanges,
   type NewVersion,
   type StoredKnowledgeItem,
 } from './knowledge.js';
@@ -15,9 +17,9 @@ const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 60_000 };
 
 type VersionRow = Prisma.KnowledgeItemVersionGetPayload<{ include: { variations: true } }>;
 
-function toApprovedVersion(row: VersionRow): ApprovedVersion {
+export function toApprovedVersion(row: VersionRow): ApprovedVersion {
   const audience = storedAudienceSchema.safeParse(row.audience);
-  if (!audience.success) throw new Error(`O público do item ${row.itemId} no banco está fora do formato.`);
+  if (!audience.success) throw new KnowledgeFormatError(`O público do item ${row.itemId} no banco está fora do formato.`);
   return {
     id: row.id,
     version: row.version,
@@ -42,7 +44,7 @@ function toApprovedVersion(row: VersionRow): ApprovedVersion {
 
 async function readItems(client: Prisma.TransactionClient): Promise<StoredKnowledgeItem[]> {
   const items = await client.knowledgeItem.findMany({
-    orderBy: { id: 'asc' },
+    orderBy: [{ position: 'asc' }, { id: 'asc' }],
     include: { versions: { orderBy: { version: 'desc' }, take: 1, select: { version: true, source: true } } },
   });
   const rows = await client.knowledgeItemVersion.findMany({
@@ -50,13 +52,12 @@ async function readItems(client: Prisma.TransactionClient): Promise<StoredKnowle
     include: { variations: { orderBy: { position: 'asc' } } },
   });
   const approved = new Map(rows.map((row) => [row.itemId, toApprovedVersion(row)]));
-  return items.map(({ id, versions }) => ({ id, latest: versions[0], approved: approved.get(id) }));
+  return items.map(({ id, position, versions }) => ({ id, position, latest: versions[0], approved: approved.get(id) }));
 }
 
 async function saveVersion(client: Prisma.TransactionClient, newVersion: NewVersion, approvedBy: string, now: Date) {
   const { itemId, version, content, replacedVersionId } = newVersion;
   const { variations, audience, reviewedOn, ...columns } = content;
-  if (version === 1) await client.knowledgeItem.create({ data: { id: itemId, createdAt: now } });
 
   // Nasce como rascunho: o banco só aceita variações nele. A anterior sai antes, porque só uma pode estar aprovada
   const id = randomUUID();
@@ -103,13 +104,20 @@ export class PrismaKnowledgeRepository implements KnowledgeRepository {
     });
   }
 
-  async saveVersions(approvedBy: string, decide: (stored: StoredKnowledgeItem[]) => NewVersion[]): Promise<void> {
+  async saveVersions(approvedBy: string, decide: (stored: StoredKnowledgeItem[]) => LoadChanges): Promise<void> {
     await this.prisma.$transaction(async (client) => {
       // Trava desta carga no banco (número fixo). Sai sozinha no fim da transação, mesmo que o comando caia
       const [lock] = await client.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(5400540) AS locked`;
       if (!lock?.locked) throw new LoadInProgressError('Outra carga da base está em andamento.');
-      const newVersions = decide(await readItems(client));
+      const { positions, newVersions } = decide(await readItems(client));
       const now = new Date();
+      for (const { id, position } of positions) {
+        await client.knowledgeItem.upsert({
+          where: { id },
+          create: { id, position, createdAt: now },
+          update: { position },
+        });
+      }
       for (const newVersion of newVersions) await saveVersion(client, newVersion, approvedBy, now);
     }, TRANSACTION_LIMITS);
   }

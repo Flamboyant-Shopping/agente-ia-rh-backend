@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { DatabaseConnection, setDatabase, type DatabaseClientFactory } from './database/database.js';
@@ -13,6 +14,8 @@ import { findLegacyEnvVars } from './legacy-env.js';
 import { buildLoggerOptions } from './logger-options.js';
 import { dailyBudget, llmMonitor, type AnswerGenerator } from './pipeline/generator.js';
 import { buildKnowledgeBase, fileKnowledge, setKnowledgeBase, type KnowledgeBase } from './knowledge/knowledge-base.js';
+import { FileKnowledgeCopy, type KnowledgeCopy } from './knowledge/knowledge-copy.js';
+import { KnowledgeSync, setKnowledgeSync } from './knowledge/knowledge-sync.js';
 import { setGenerator } from './pipeline/pipeline.js';
 import { isConversationExpired, parseRetentionPolicy, type RetentionEnv } from './retention/policy.js';
 import { RetentionJob, setRetentionJob } from './retention/retention-job.js';
@@ -25,8 +28,10 @@ interface OpcoesApp {
   logger?: boolean;
   /** Gerador da camada 7; sem ele, o padrão pela configuração do .env */
   gerador?: AnswerGenerator;
-  /** Base já montada; sem ela, a dos arquivos com a busca de RETRIEVER (com embeddings, indexa os itens ao subir) */
+  /** Base já montada; sem ela, a de KNOWLEDGE_SOURCE com a busca de RETRIEVER (com embeddings, indexa os itens ao subir) */
   knowledgeBase?: KnowledgeBase;
+  /** Base lida do banco, com a cópia em outro lugar, para os testes; sem ela, vale KNOWLEDGE_SOURCE */
+  databaseKnowledge?: { copy: KnowledgeCopy };
   /** Onde fica o gasto do dia e os bloqueios; sem ele, o arquivo de ESTADO_ARQUIVO (os testes usam a memória) */
   armazenamento?: StateStorage;
   /** Banco com cliente falso, para os testes; sem ele, o de DATABASE_URL (vazia: sem banco) */
@@ -66,14 +71,19 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     info: (fields, message) => app.log.info(fields, message),
   });
   setGenerator(opcoes.gerador);
-  // No híbrido, sem o modelo de embeddings a API sobe só com a busca por palavras, com erro no log
-  setKnowledgeBase(
-    opcoes.knowledgeBase ??
-      (await buildKnowledgeBase(fileKnowledge, {
-        info: (mensagem) => app.log.info(mensagem),
-        error: (mensagem) => app.log.error(mensagem),
-      })),
-  );
+  const readsDatabaseKnowledge =
+    !opcoes.knowledgeBase && (opcoes.databaseKnowledge !== undefined || env.KNOWLEDGE_SOURCE === 'database');
+  // No híbrido, sem o modelo de embeddings a API sobe só com a busca por palavras, com erro no log.
+  // A base do banco é montada mais abaixo, depois da conexão
+  if (!readsDatabaseKnowledge) {
+    setKnowledgeBase(
+      opcoes.knowledgeBase ??
+        (await buildKnowledgeBase(fileKnowledge, {
+          info: (mensagem) => app.log.info(mensagem),
+          error: (mensagem) => app.log.error(mensagem),
+        })),
+    );
+  }
 
   // Banco opcional: a subida espera pouco por ele, e a conexão tenta de novo sozinha em segundo plano. Os onClose rodam
   // do último para o primeiro, então o primeiro (registrado antes do hook do estado) fecha o banco depois da última gravação
@@ -87,6 +97,15 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     ? new DatabaseConnection(databaseUrl, databaseLogger, opcoes.database?.createClient)
     : undefined;
   setDatabase(database);
+  const knowledgeSync = readsDatabaseKnowledge
+    ? new KnowledgeSync({
+        repository: () => database?.availableClient()?.knowledge,
+        // Na mesma pasta do estado, a única com escrita no contêiner
+        copy: opcoes.databaseKnowledge?.copy ?? new FileKnowledgeCopy(join(dirname(env.ESTADO_ARQUIVO), 'knowledge-base.json')),
+        logger: databaseLogger,
+      })
+    : undefined;
+  setKnowledgeSync(knowledgeSync);
   const retentionPolicy = parseRetentionPolicy(opcoes.retention ?? env);
   // Conversas no banco: gravadas depois de cada resposta e retomadas quando a sessão não está em memória
   const recorder =
@@ -115,12 +134,14 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     database.onCheckOk = () => {
       void reconciliation.sync().then(() => retention.tick());
       recorder.flush();
+      void knowledgeSync?.sync();
     };
     app.addHook('onClose', () => database.stop());
     // Rodam antes do hook acima: esperam as gravações pendentes com a conexão ainda aberta
     app.addHook('onClose', () => recorder.waitForWrites());
     app.addHook('onClose', () => reconciliation.waitForWrites());
     app.addHook('onClose', () => retention.stop());
+    app.addHook('onClose', async () => knowledgeSync?.stop());
   }
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log
@@ -136,6 +157,8 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
       );
     }
   }
+  // Depois da espera acima: com o banco fora do ar, a base vem da última cópia ou do base.json
+  await knowledgeSync?.start();
   // Ao fechar (Ctrl+C, SIGTERM), espera a última gravação terminar
   app.addHook('onClose', async () => {
     estado.shutdown();

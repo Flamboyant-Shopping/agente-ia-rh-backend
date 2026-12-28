@@ -1,4 +1,4 @@
-import type { KnowledgeRepository, NewVersion, StoredKnowledgeItem } from '../database/knowledge.js';
+import type { ItemPosition, KnowledgeRepository, NewVersion, StoredKnowledgeItem } from '../database/knowledge.js';
 import type { KnowledgeItem } from '../domain/types.js';
 import { compareContent, toVersionContent } from './version-content.js';
 
@@ -49,6 +49,15 @@ export function planLoad(items: readonly KnowledgeItem[], stored: StoredKnowledg
   ];
 }
 
+/** Itens novos ou fora de lugar. A ordem é a do arquivo; os que só estão no banco vão para o fim, na ordem em que estavam */
+export function planPositions(items: readonly KnowledgeItem[], stored: StoredKnowledgeItem[]): ItemPosition[] {
+  const idsInFile = new Set(items.map(({ id }) => id));
+  const currentPosition = new Map(stored.map(({ id, position }) => [id, position]));
+  return [...items, ...stored.filter(({ id }) => !idsInFile.has(id))]
+    .map(({ id }, position) => ({ id, position }))
+    .filter(({ id, position }) => currentPosition.get(id) !== position);
+}
+
 function describePlan(plan: ItemPlan): string | undefined {
   switch (plan.action) {
     case 'create':
@@ -75,14 +84,14 @@ export async function runLoad(
   print: (line: string) => void,
 ): Promise<number> {
   let plan: ItemPlan[] = [];
-  if (write) {
-    await repository.saveVersions(LOAD_APPROVER, (stored) => {
-      plan = planLoad(items, stored);
-      return plan.flatMap((item) => ('newVersion' in item ? item.newVersion : []));
-    });
-  } else {
-    plan = planLoad(items, await repository.findItems());
-  }
+  let positions: ItemPosition[] = [];
+  const decide = (stored: StoredKnowledgeItem[]) => {
+    plan = planLoad(items, stored);
+    positions = planPositions(items, stored);
+    return { positions, newVersions: plan.flatMap((item) => ('newVersion' in item ? item.newVersion : [])) };
+  };
+  if (write) await repository.saveVersions(LOAD_APPROVER, decide);
+  else decide(await repository.findItems());
 
   const count = (action: ItemPlan['action']) => plan.filter((item) => item.action === action).length;
   print(write ? 'Carga da base: gravação concluída.' : 'Carga da base: SIMULAÇÃO, nada foi gravado.');
@@ -94,6 +103,8 @@ export async function runLoad(
     `Itens no arquivo: ${items.length}. Novos: ${count('create')}. Com versão nova: ${count('update')}. ` +
       `Iguais: ${count('unchanged')}. Conflitos: ${count('conflict')}. Fora do arquivo: ${count('missing')}.`,
   );
-  if (!write && count('create') + count('update') > 0) print('Para gravar, repita o comando com --write.');
+  const moved = positions.length - count('create');
+  if (moved > 0) print(`Ordem: ${moved} item(ns) mudam de lugar, para ficar como no arquivo.`);
+  if (!write && count('update') + positions.length > 0) print('Para gravar, repita o comando com --write.');
   return count('conflict') > 0 ? 1 : 0;
 }

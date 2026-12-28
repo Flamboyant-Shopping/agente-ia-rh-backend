@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { knowledgeItems } from '../src/data/loader.js';
+import { EMBEDDING_DIMENSIONS } from '../src/knowledge/stored-embeddings.js';
 
 // Confere só o texto da migration e do código: o efeito das travas precisa de um PostgreSQL e é testado no servidor
 // (docs/publicacao.md, seção 10).
@@ -23,6 +25,23 @@ describe('migration da base de conhecimento', () => {
   });
 });
 
+describe('migration da leitura da base', () => {
+  const reading = read('prisma/migrations/20261228120000_knowledge_reading/migration.sql');
+
+  it('dá a cada item já gravado o lugar que ele tem no base.json', () => {
+    const positions = [...reading.matchAll(/\('([\w-]+)', (\d+)\)/g)].map(([, id, position]) => [id, Number(position)]);
+    expect(positions).toEqual(knowledgeItems.map(({ id }, index) => [id, index]));
+  });
+
+  it('usa vetores de 384 dimensões e só acrescenta: nada é apagado nem perde permissão', () => {
+    expect(reading.match(/ vector\(384\) NOT NULL/g)).toHaveLength(2);
+    expect(EMBEDDING_DIMENSIONS).toBe(384);
+    expect(reading).not.toMatch(/\b(DROP|TRUNCATE|GRANT|REVOKE|SECURITY DEFINER)\b|DELETE FROM/);
+    const altered = [...reading.matchAll(/(?:ALTER|CREATE) TABLE "(\w+)"/g)].map(([, table]) => table);
+    expect(new Set(altered)).toEqual(new Set(['knowledge_items', 'embedding_models', 'knowledge_embeddings']));
+  });
+});
+
 describe('isolamento da base no banco', () => {
   /** Arquivos de src, menos o cliente gerado do Prisma */
   const sources = readdirSync(join(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' })
@@ -35,6 +54,7 @@ describe('isolamento da base no banco', () => {
     );
     expect(users.sort()).toEqual([
       'scripts/check-knowledge-base.ts',
+      'scripts/compare-knowledge-base.ts',
       'scripts/knowledge-command.ts',
       'scripts/load-knowledge-base.ts',
     ]);

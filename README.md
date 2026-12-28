@@ -56,6 +56,7 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `MARGEM_TRECHOS` | `0.05` | Camada 7: além dos 3 primeiros relevantes, vão ao Claude os seguintes com score a até esta distância do 1º |
 | `MAX_TRECHOS` | `5` | Máximo de trechos enviados ao Claude na camada 7 (mínimo 3) |
 | `DATABASE_URL` | vazia | Endereço do PostgreSQL. Vazia, a API roda sem banco. No servidor, o `docker-compose.yml` a monta com a `DB_APP_PASSWORD` |
+| `KNOWLEDGE_SOURCE` | `file` | De onde vêm os itens da base: `file` (`base.json`) ou `database` (itens aprovados no banco, conferidos a cada 30 segundos) |
 | `VERIFICATION_TTL_MINUTES` | `30` | Conversa retomada do banco: se a última mensagem tiver esta idade ou mais, o histórico volta, mas o colaborador confirma os dados de novo |
 | `RETENTION_MODE` | sem padrão | Exclusão por prazo: `off`, `simulate` (só conta) ou `delete`. Com banco, ausente ou inválida, nada é excluído e o log mostra o erro |
 | `RETENTION_CONVERSATIONS_DAYS`, `RETENTION_GAPS_DAYS`, `RETENTION_ALERTS_DAYS`, `RETENTION_ATTEMPTS_DAYS`, `RETENTION_LLM_USAGE_DAYS` | sem padrão | Prazos em dias. No `.env.example`, os provisórios: 90, 180, 180, 30 e 365. Mínimo de 30 (7 nas tentativas). Com qualquer um ausente ou inválido, nada é excluído em nenhuma tabela |
@@ -88,7 +89,7 @@ O `Dockerfile` compila a API e gera uma imagem só com as dependências de produ
 | Pasta no contêiner | Conteúdo | Acesso |
 | --- | --- | --- |
 | `/app/.cache` | Modelo: `Xenova/multilingual-e5-small/` com `config.json`, `tokenizer.json`, `tokenizer_config.json` e `onnx/model.onnx` | Leitura pelo uid 1000 |
-| `/app/dados-runtime` | Gasto do dia e bloqueios (`ESTADO_ARQUIVO`) | Escrita pelo uid 1000 |
+| `/app/dados-runtime` | Gasto do dia e bloqueios (`ESTADO_ARQUIVO`) e, na mesma pasta, a última cópia da base do banco (`knowledge-base.json`) | Escrita pelo uid 1000 |
 
 ```bash
 docker build -t agente-ia-rh-backend .
@@ -116,16 +117,19 @@ PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, as
 | `alerts` | Alertas: colaborador, tipo (`verification`, `misconduct` ou `bypass`), conversa, mensagem e horário. Sem texto: o trecho vem de `messages` |
 | `identification_attempts` | Uma linha por colaborador: tentativas erradas, bloqueado até e última mudança |
 | `llm_usage` | Uma linha por chamada ao Claude: tipo (`rewrite`, `summary` ou `answer`), modelo, custo, dia em Brasília e horário |
-| `knowledge_items` | Itens da base de conhecimento, com o mesmo id do `base.json`. Ainda sem uso no atendimento |
+| `knowledge_items` | Itens da base de conhecimento, com o mesmo id do `base.json` e a posição na base, que desempata a busca. O atendimento só usa a base do banco com `KNOWLEDGE_SOURCE=database` |
 | `knowledge_item_versions` | Versões de cada item: situação (`draft`, `approved` ou `inactive`), origem, conteúdo, hash, responsável e data da aprovação e validade opcional |
 | `knowledge_variations` | Variações da pergunta de cada versão, em ordem |
+| `embedding_models` | Modelos que geraram vetores, com o vetor de uma frase fixa, que mostra se os arquivos do modelo mudaram |
+| `knowledge_embeddings` | Vetor (384 dimensões) de cada pergunta e variação, por modelo e versão |
 
 - **Gravação:** a sessão em memória continua valendo. Depois de cada resposta, uma cópia vai para o banco em segundo plano, em ordem e sem atrasar a resposta. O que não foi gravado fica em memória e vai quando o banco voltar. Ao encerrar, a API espera as gravações pendentes.
 - **Retomada:** quando o `sessaoId` não está em memória, a API busca a conversa no banco por até 3 segundos. Ela só volta se estiver aberta e for do mesmo colaborador; senão, começa uma sessão nova. Com a última mensagem há 30 minutos ou mais (`VERIFICATION_TTL_MINUTES`), os dados são confirmados de novo.
 - **Encerramento:** "sair" e `/chat/reiniciar` marcam a conversa como `closed`, sem apagar.
 - **Dados pessoais:** o texto do colaborador e o do atendente são gravados mascarados. Mensagens da identificação, e qualquer texto com a data de nascimento ou os dígitos do CPF da pessoa, nunca são gravados (`src/security/storable-text.ts`). Depois da identificação, a mensagem do colaborador com esses dados vira um registro com `[MENSAGEM NÃO GRAVADA]`, o autor e o horário; antes dela, não há registro. Os prazos de guarda são provisórios, até a decisão do RH e do jurídico. Até lá, só dados fictícios.
 - **Exclusão por prazo** (`src/retention/`): uma vez por dia, a partir das 3h de Brasília, em lotes de 500. Se a API ou o banco estiverem fora do ar, roda quando os dois voltarem; depois de uma falha, tenta de novo em 30 minutos. Conversas em uso ficam para o dia seguinte. A conversa antiga que continua aberta perde as mensagens vencidas e o contexto. Bloqueio ativo nunca sai. O log tem só as quantidades, e o campo `retention` do `/api/health` mostra o modo, a última execução concluída desde a subida (`lastCompletedAt`), a falha (`lastRunFailed`) e a configuração inválida (`configInvalid`). Teste no servidor: [docs/publicacao.md](docs/publicacao.md), seção 9.
-- **Base de conhecimento no banco:** a API continua lendo só o `base.json`. `npm run knowledge:load` mostra o que a carga faria, e com `-- --write` grava. Item igual não muda; diferente ganha outra versão e a anterior fica inativa; alterado por outra origem é conflito e não é sobrescrito; o que saiu do arquivo só gera aviso. `npm run knowledge:check` compara o banco com o arquivo, campo a campo. Os dois usam a `DATABASE_URL` e saem com código 1 com erro, conflito ou diferença. O banco recusa duas versões aprovadas do mesmo item, aprovação sem responsável e data e mudança em versão aprovada. No servidor: [docs/publicacao.md](docs/publicacao.md), seção 10.
+- **Leitura da base no banco** (`KNOWLEDGE_SOURCE=database`, `src/knowledge/knowledge-sync.ts`): a API monta a base com os itens aprovados e no prazo e a troca inteira quando algo muda. Base vazia ou inválida nunca substitui a atual. A validade é conferida em cada mensagem, no horário de Brasília: o item vale até o fim do último dia e sai na virada, mesmo com o banco fora do ar. Com o banco fora do ar, a API segue com a base carregada; ao subir, usa a última cópia válida e, sem ela, o `base.json`, com erro no log. O campo `knowledgeBase` do `/api/health` mostra a origem em uso (`source`), a quantidade de itens (`items`), quando entrou em uso (`loadedAt`) e se a última leitura falhou (`lastReadFailed`). `npm run knowledge:compare` compara a base do banco com a do arquivo, inclusive nas 94 perguntas da avaliação, e só lê. No servidor: [docs/publicacao.md](docs/publicacao.md), seção 11.
+- **Carga da base no banco:** `npm run knowledge:load` mostra o que a carga faria, e com `-- --write` grava. Item igual não muda; diferente ganha outra versão e a anterior fica inativa; alterado por outra origem é conflito e não é sobrescrito; o que saiu do arquivo só gera aviso. `npm run knowledge:check` compara o banco com o arquivo, campo a campo. Os dois usam a `DATABASE_URL` e saem com código 1 com erro, conflito ou diferença. O banco recusa duas versões aprovadas do mesmo item, aprovação sem responsável e data e mudança em versão aprovada. No servidor: [docs/publicacao.md](docs/publicacao.md), seção 10.
 - **Backup:** `scripts/backup.sh`, às 2h, pelo cron do servidor (seção 6 do mesmo guia).
 - **Bloqueios e gasto do dia:** a memória decide, e o `estado.json` continua sendo gravado. No primeiro contato com o banco, vale a mudança mais recente de cada bloqueio e o maior total do gasto entre o arquivo e o banco. Se o arquivo tiver um total maior, a diferença conta no limite do dia, mas não vira linha em `llm_usage`.
 - **Claude suspenso:** se a API subir com o banco fora do ar e o `estado.json` perdido ou ilegível, o gasto do dia é desconhecido. O atendimento segue com as respostas aprovadas e roteirizadas, e o Claude volta quando o banco responder ou o dia virar.
@@ -165,7 +169,7 @@ npm run avaliar:ponta-a-ponta -- --confirm  # avaliação das respostas com o Cl
 
 Cada mensagem passa pelas camadas em ordem. A primeira que resolver responde e as seguintes são puladas. A orquestração fica em `src/pipeline/pipeline.ts`. Antes da esteira, o perfil bloqueado (ver camada 2) recebe só a mensagem de bloqueio, sem passar por nenhuma outra camada.
 
-**Regra central:** o `src/data/base.json` é a única fonte de respostas do agente. A camada 6 devolve o texto aprovado; a camada 7 só gera com trechos da base liberados para o perfil e descarta respostas que não citam esses trechos. Fora da base, o bot usa só os textos fixos de `messages.ts`.
+**Regra central:** a base de conhecimento em uso é a única fonte de respostas do agente: o `src/data/base.json` ou, com `KNOWLEDGE_SOURCE=database`, os itens aprovados no banco. A camada 6 devolve o texto aprovado; a camada 7 só gera com trechos da base liberados para o perfil e descarta respostas que não citam esses trechos. Fora da base, o bot usa só os textos fixos de `messages.ts`.
 
 | Camada | O que faz | Arquivo |
 | --- | --- | --- |
@@ -272,7 +276,7 @@ A chamada usa o LangChain.js: `ChatAnthropic` com `withStructuredOutput` (schema
 
 ### Memória da conversa e reescrita da pergunta
 
-- **Memória** (`src/rag/memory.ts`): um `InMemoryChatMessageHistory` por sessão, só com trocas de conteúdo das camadas 6 a 8. Mensagens de identificação (data e dígitos do CPF), comandos, alertas, mensagens do atendente, condução, fora de escopo e dado pessoal nunca entram; a dúvida enviada antes da identificação entra no lugar da mensagem de confirmação. A janela guarda as últimas 6 trocas; as mais antigas viram um resumo curto feito pelo Claude (com chave) ou são descartadas (sem chave).
+- **Memória** (`src/rag/memory.ts`): um `InMemoryChatMessageHistory` por sessão, só com trocas de conteúdo das camadas 6 a 8. Mensagens de identificação (data e dígitos do CPF), comandos, alertas, mensagens do atendente, condução, fora de escopo e dado pessoal nunca entram; a dúvida enviada antes da identificação entra no lugar da mensagem de confirmação. A janela guarda as últimas 6 trocas; as mais antigas viram um resumo curto feito pelo Claude (com chave) ou são descartadas (sem chave). Resposta que usou um item já vencido não vai para o Claude, e o resumo feito com ela também não.
 - **Reescrita** (`src/rag/rewrite.ts`): quando a mensagem é continuação ("como falei", "nesse caso", "e quanto", "isso"…), ou começa com "e" ou tem pronome sem tema próprio, o Claude transforma memória + mensagem numa pergunta completa (depois de "perdi meu cartão do vale", "e quanto custa isso?" vira "Quanto custa a segunda via do cartão do vale alimentação?"), com `max_tokens` 80. A busca usa a pergunta reescrita, e a camada 7 a recebe junto com a original. Reescrita que não alcança o limiar de geração é descartada. Sem chave, a esteira usa a concatenação (pergunta anterior + atual), também só em continuações. Assunto novo ("como funciona a PLR?") nunca é reescrito nem concatenado, e quem disse o dia da admissão recebe a resposta já escrita, sem a reescrita.
 - O `claude-haiku-5-5` não aceita `temperature` ("temperature is deprecated for this model"), por isso a reescrita não usa temperatura 0. Avaliação em `docs/avaliacao/reescrita-continuacoes.md`; hoje, as perguntas reescritas aparecem no relatório de `avaliar:ponta-a-ponta`.
 

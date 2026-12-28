@@ -2,15 +2,17 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { conversationStateSchema } from '../src/database/conversation.js';
+import { assembleKnowledgeBase, currentKnowledgeBase, setKnowledgeBase } from '../src/knowledge/knowledge-base.js';
 import { clearEmployeeControl } from '../src/pipeline/employee-control.js';
 import type { ChatOutput } from '../src/pipeline/pipeline.js';
 import { clearRecords } from '../src/pipeline/records.js';
 import { clearSessions } from '../src/pipeline/sessions.js';
-import { memoryFor } from '../src/rag/memory.js';
+import { EXPIRED_REPLY, memoryFor } from '../src/rag/memory.js';
 import { NOT_STORED_TEXT } from '../src/security/storable-text.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { confirmacaoCerta } from './helpers/app.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
+import { MemoryPublishedKnowledge } from './helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
 import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
@@ -42,6 +44,7 @@ async function subir() {
         conversations: repository,
         records: new MemoryRecordsRepository(repository),
         retention: new MemoryRetentionRepository(new MemoryRecordsRepository(repository)),
+        knowledge: new MemoryPublishedKnowledge(),
       }),
     },
   });
@@ -112,6 +115,25 @@ describe('retomada depois de um reinício', () => {
     await fechar();
     expect(estadoGravado(sessaoId).history).toHaveLength(3);
     expect(estadoGravado(sessaoId).lastAnswer?.usedItemIds.length).toBeGreaterThan(0);
+  });
+
+  it('o prazo das respostas e o do resumo voltam: vencidos, não vão para o Claude', async () => {
+    const base = currentKnowledgeBase();
+    setKnowledgeBase(assembleKnowledgeBase(base, base.retriever, new Map([['va-valor', '2999-12-30']])));
+    const sessaoId = await identificar('bruno', VALE);
+    const memoria = memoryFor(sessaoId);
+    memoria.summary = 'Perguntou sobre o vale.';
+    memoria.summaryValidUntil = '2999-12-30';
+    await enviar('bruno', 'ok', sessaoId);
+    await reiniciarApi();
+    await enviar('bruno', 'ok', sessaoId);
+
+    const retomada = memoryFor(sessaoId);
+    expect(retomada).not.toBe(memoria);
+    expect((await retomada.turns())[0].validUntil).toBe('2999-12-30');
+    expect(retomada.asOf('2999-12-30').summary).toBe('Perguntou sobre o vale.');
+    expect(retomada.asOf('2999-12-31').summary).toBeUndefined();
+    expect((await retomada.asOf('2999-12-31').turns())[0].replies).toEqual([EXPIRED_REPLY]);
   });
 
   it('o resumo da memória volta', async () => {
