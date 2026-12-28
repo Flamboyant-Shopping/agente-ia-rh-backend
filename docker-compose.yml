@@ -90,6 +90,8 @@ services:
       DATABASE_URL: *app-database-url
       # O env_file traria a senha do administrador para dentro da API
       DB_PASSWORD: ""
+      # Itens da base: file (base.json da imagem) ou database
+      KNOWLEDGE_SOURCE: ${KNOWLEDGE_SOURCE:-file}
       # Exclusão por prazo. Se faltar alguma no .env, chega vazia: a API sobe, registra o erro e não exclui nada
       RETENTION_MODE: ${RETENTION_MODE:-}
       RETENTION_CONVERSATIONS_DAYS: ${RETENTION_CONVERSATIONS_DAYS:-}
@@ -101,7 +103,7 @@ services:
       agente-rh-migrate:
         condition: service_completed_successfully
     volumes:
-      # Gasto do dia e bloqueios. O volume novo herda da imagem o dono da pasta (uid 1000)
+      # Gasto do dia, bloqueios e a última cópia da base. O volume novo herda da imagem o dono da pasta (uid 1000)
       - runtime-data:/app/dados-runtime
       # Modelo de busca. Sem a pasta no servidor, o compose avisa em vez de criar uma vazia
       - type: bind

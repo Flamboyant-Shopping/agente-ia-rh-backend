@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   KnowledgeRepository,
   KnowledgeSource,
-  NewVersion,
+  LoadChanges,
   StoredKnowledgeItem,
 } from '../../src/database/knowledge.js';
 import { contentHash, type VersionContent } from '../../src/knowledge/version-content.js';
@@ -22,19 +22,24 @@ export interface MemoryVersion {
 /** Tabelas da base em memória, com as mesmas regras de transação e de uma só versão aprovada */
 export class MemoryKnowledgeRepository implements KnowledgeRepository {
   versions: MemoryVersion[] = [];
+  /** Lugar de cada item, por id */
+  positions = new Map<string, number>();
   /** Falha ao gravar a versão deste item, no meio da carga */
   failOnItem?: string;
 
   async findItems(): Promise<StoredKnowledgeItem[]> {
     const ids = [...new Set(this.versions.map(({ itemId }) => itemId))].sort();
-    return ids.map((id) => {
-      const versions = this.versions.filter(({ itemId }) => itemId === id).sort((a, b) => b.version - a.version);
-      return { id, latest: versions[0], approved: versions.find(({ status }) => status === 'approved') };
-    });
+    return ids
+      .map((id) => {
+        const versions = this.versions.filter(({ itemId }) => itemId === id).sort((a, b) => b.version - a.version);
+        const approved = versions.find(({ status }) => status === 'approved');
+        return { id, position: this.positions.get(id)!, latest: versions[0], approved };
+      })
+      .sort((a, b) => a.position - b.position);
   }
 
-  async saveVersions(approvedBy: string, decide: (stored: StoredKnowledgeItem[]) => NewVersion[]) {
-    const newVersions = decide(await this.findItems());
+  async saveVersions(approvedBy: string, decide: (stored: StoredKnowledgeItem[]) => LoadChanges) {
+    const { positions, newVersions } = decide(await this.findItems());
     // Só vale no fim: com falha no meio, this.versions fica como estava
     const next = this.versions.map((version) => ({ ...version }));
     for (const { itemId, version, content, replacedVersionId } of newVersions) {
@@ -57,5 +62,6 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
       });
     }
     this.versions = next;
+    for (const { id, position } of positions) this.positions.set(id, position);
   }
 }

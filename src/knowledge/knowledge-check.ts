@@ -17,7 +17,7 @@ export function findDifferences(items: readonly KnowledgeItem[], stored: StoredK
       ({ field, inFile: fileValue, inDatabase }) =>
         `${item.id}, campo ${field}: base.json ${JSON.stringify(fileValue)} | banco ${JSON.stringify(inDatabase)}`,
     );
-    // O hash vai identificar os vetores de cada versão: um errado passaria por conteúdo igual
+    // Com o hash errado, a API recusa a base inteira
     if (contentHash(approved.content) !== approved.contentHash) {
       differences.push(`${item.id}: o hash gravado não corresponde ao conteúdo da versão ${approved.version}`);
     }
@@ -26,7 +26,18 @@ export function findDifferences(items: readonly KnowledgeItem[], stored: StoredK
   const onlyInDatabase = stored
     .filter(({ id, approved }) => approved && !idsInFile.has(id))
     .map(({ id }) => `${id}: está aprovado no banco e não está no base.json`);
-  return [...inFile, ...onlyInDatabase];
+  return [...inFile, ...onlyInDatabase, ...findOrderDifference(items, stored)];
+}
+
+/** Só entre os itens que estão nos dois lados: a falta de um deles já foi apontada */
+function findOrderDifference(items: readonly KnowledgeItem[], stored: StoredKnowledgeItem[]): string[] {
+  const idsInDatabase = new Set(stored.map(({ id }) => id));
+  const fileOrder = items.map(({ id }) => id).filter((id) => idsInDatabase.has(id));
+  const idsInBoth = new Set(fileOrder);
+  const databaseOrder = stored.map(({ id }) => id).filter((id) => idsInBoth.has(id));
+  const position = fileOrder.findIndex((id, index) => id !== databaseOrder[index]);
+  if (position === -1) return [];
+  return [`ordem dos itens: a partir da posição ${position}, base.json ${fileOrder[position]} | banco ${databaseOrder[position]}`];
 }
 
 /** Devolve o código de saída: 1 se houver diferença */

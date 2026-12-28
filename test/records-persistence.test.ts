@@ -19,6 +19,7 @@ import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { confirmacaoCerta } from './helpers/app.js';
 import { CUSTO_USO, montarGeradorFalso } from './helpers/fake-chat.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
+import { MemoryPublishedKnowledge } from './helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
 import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
@@ -63,6 +64,7 @@ async function start() {
         conversations: tables,
         records,
         retention: new MemoryRetentionRepository(records),
+        knowledge: new MemoryPublishedKnowledge(),
       }),
     },
   });

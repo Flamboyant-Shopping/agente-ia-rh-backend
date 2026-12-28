@@ -1,8 +1,9 @@
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { DatabaseClient } from './database.js';
-import type { KnowledgeRepository } from './knowledge.js';
+import type { KnowledgeRepository, PublishedKnowledgeRepository } from './knowledge.js';
 import { PrismaConversationRepository } from './prisma-conversation-repository.js';
 import { PrismaKnowledgeRepository } from './prisma-knowledge-repository.js';
+import { PrismaPublishedKnowledgeRepository } from './prisma-published-knowledge-repository.js';
 import { PrismaRecordsRepository } from './prisma-records-repository.js';
 import { PrismaRetentionRepository } from './prisma-retention-repository.js';
 
@@ -40,16 +41,23 @@ export async function createPrismaClient(databaseUrl: string): Promise<DatabaseC
     conversations: new PrismaConversationRepository(prisma),
     records: new PrismaRecordsRepository(prisma),
     retention: new PrismaRetentionRepository(prisma),
+    knowledge: new PrismaPublishedKnowledgeRepository(prisma),
   };
 }
 
 export interface KnowledgeConnection {
   repository: KnowledgeRepository;
+  /** A base como a API a lê */
+  published: PublishedKnowledgeRepository;
   disconnect(): Promise<void>;
 }
 
 /** Conexão dos comandos da base, separada da API e com uma conexão só */
 export async function connectKnowledge(databaseUrl: string): Promise<KnowledgeConnection> {
   const prisma = await connect(databaseUrl, 1);
-  return { repository: new PrismaKnowledgeRepository(prisma), disconnect: () => prisma.$disconnect() };
+  return {
+    repository: new PrismaKnowledgeRepository(prisma),
+    published: new PrismaPublishedKnowledgeRepository(prisma),
+    disconnect: () => prisma.$disconnect(),
+  };
 }

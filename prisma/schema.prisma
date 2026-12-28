@@ -174,9 +174,11 @@ enum KnowledgeSource {
   @@map("knowledge_source")
 }
 
-/// Base de conhecimento, ainda sem uso no atendimento: a API lê só o base.json. O id é o do arquivo (va-valor)
+/// Base de conhecimento, usada pela API com KNOWLEDGE_SOURCE=database. O id é o do arquivo (va-valor)
 model KnowledgeItem {
   id        String                 @id
+  /// Ordem dos itens, a partir de 0. A busca desempata por ela
+  position  Int
   createdAt DateTime               @map("created_at") @db.Timestamptz(3)
   versions  KnowledgeItemVersion[]
 
@@ -213,6 +215,7 @@ model KnowledgeItemVersion {
   createdAt      DateTime               @map("created_at") @db.Timestamptz(3)
   item           KnowledgeItem          @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   variations     KnowledgeVariation[]
+  embeddings     KnowledgeEmbedding[]
 
   @@unique([itemId, version])
   @@map("knowledge_item_versions")
@@ -227,4 +230,32 @@ model KnowledgeVariation {
 
   @@id([versionId, position])
   @@map("knowledge_variations")
+}
+
+/// Modelo que gerou os vetores. Mesmo nome com outro vetor da frase fixa: os arquivos mudaram, e entra outra linha.
+/// O Prisma não conhece o tipo vector: estas duas tabelas são lidas e gravadas com SQL
+model EmbeddingModel {
+  id          String                     @id @db.Uuid
+  name        String
+  probeText   String                     @map("probe_text")
+  probeVector Unsupported("vector(384)") @map("probe_vector")
+  createdAt   DateTime                   @map("created_at") @db.Timestamptz(3)
+  embeddings  KnowledgeEmbedding[]
+
+  @@map("embedding_models")
+}
+
+/// Vetor de cada frase de uma versão
+model KnowledgeEmbedding {
+  modelId   String                     @map("model_id") @db.Uuid
+  versionId String                     @map("version_id") @db.Uuid
+  /// 0: pergunta principal; as seguintes: variações, em ordem
+  position  Int
+  embedding Unsupported("vector(384)")
+  createdAt DateTime                   @map("created_at") @db.Timestamptz(3)
+  model     EmbeddingModel             @relation(fields: [modelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  version   KnowledgeItemVersion       @relation(fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([modelId, versionId, position])
+  @@map("knowledge_embeddings")
 }

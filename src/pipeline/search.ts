@@ -92,6 +92,15 @@ export class TfidfIndex {
       .sort((a, b) => b.similarity - a.similarity);
   }
 
+  /** Pesos em texto, na ordem em que entram nas somas: dois índices com o mesmo texto dão as mesmas notas */
+  describeWeights(): string {
+    return JSON.stringify({
+      totalDocuments: this.totalDocuments,
+      documentFrequency: [...this.documentFrequency],
+      vectors: [...this.vectorsByItem].map(([id, vectors]) => [id, vectors.map((vector) => [...vector])]),
+    });
+  }
+
   // Termo fora do vocabulário recebe o IDF máximo: conta na norma da pergunta e reduz a similaridade
   private idf(token: string): number {
     const df = this.documentFrequency.get(token) ?? 0;

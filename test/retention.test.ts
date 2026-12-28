@@ -31,6 +31,7 @@ import { NOT_STORED_TEXT } from '../src/security/storable-text.js';
 import { FileStateStorage } from '../src/storage/file-storage.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
+import { MemoryPublishedKnowledge } from './helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
 import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
@@ -440,6 +441,7 @@ describe('API', () => {
           conversations: tables,
           records,
           retention,
+          knowledge: new MemoryPublishedKnowledge(),
         }),
       },
     });

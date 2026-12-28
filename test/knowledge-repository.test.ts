@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { knowledgeItems } from '../src/data/loader.js';
 import { LoadInProgressError, type NewVersion } from '../src/database/knowledge.js';
 import { PrismaKnowledgeRepository } from '../src/database/prisma-knowledge-repository.js';
+import { PrismaPublishedKnowledgeRepository } from '../src/database/prisma-published-knowledge-repository.js';
 import { contentHash, toVersionContent } from '../src/knowledge/version-content.js';
 
 // Ordem dos comandos enviados ao banco pela carga, com um cliente falso. Desfazer tudo numa falha é papel do PostgreSQL:
@@ -21,7 +22,7 @@ function fakePrisma({ locked = true, replacedCount = 1, rows = [] as object[], i
       calls.push({ name: query.join('?'), args: {} });
       return [{ locked }];
     },
-    knowledgeItem: { findMany: async () => items, create: record('item.create', {}) },
+    knowledgeItem: { findMany: async () => items, upsert: record('item.upsert', {}) },
     knowledgeItemVersion: {
       findMany: async () => rows,
       create: record('version.create', {}),
@@ -48,10 +49,15 @@ const firstVersion: NewVersion = { itemId: item.id, version: 1, content };
 describe('gravação da carga no banco', () => {
   it('pega a trava, grava o rascunho com as variações e só depois aprova, com responsável e data', async () => {
     const { repository, calls, transactions } = fakePrisma();
-    await repository.saveVersions('carga', () => [firstVersion]);
+    await repository.saveVersions('carga', () => ({ positions: [{ id: item.id, position: 12 }], newVersions: [firstVersion] }));
     expect(transactions()).toBe(1);
     expect(calls[0].name).toContain('pg_try_advisory_xact_lock');
-    expect(names(calls.slice(1))).toEqual(['item.create', 'version.create', 'variation.createMany', 'version.update']);
+    expect(names(calls.slice(1))).toEqual(['item.upsert', 'version.create', 'variation.createMany', 'version.update']);
+    expect(calls[1].args).toEqual({
+      where: { id: item.id },
+      create: { id: item.id, position: 12, createdAt: expect.any(Date) },
+      update: { position: 12 },
+    });
     expect(calls[2].args.data).toMatchObject({
       status: 'draft',
       source: 'base_json',
@@ -66,7 +72,8 @@ describe('gravação da carga no banco', () => {
 
   it('na versão seguinte, inativa a anterior antes de aprovar a nova, na mesma transação', async () => {
     const { repository, calls, transactions } = fakePrisma();
-    await repository.saveVersions('carga', () => [{ ...firstVersion, version: 2, replacedVersionId: 'anterior' }]);
+    const replacement = { ...firstVersion, version: 2, replacedVersionId: 'anterior' };
+    await repository.saveVersions('carga', () => ({ positions: [], newVersions: [replacement] }));
     expect(transactions()).toBe(1);
     expect(names(calls.slice(1))).toEqual([
       'version.create',
@@ -92,7 +99,8 @@ describe('gravação da carga no banco', () => {
   it('se a versão anterior já não era a aprovada, a transação falha antes de aprovar a nova', async () => {
     const { repository, calls } = fakePrisma({ replacedCount: 0 });
     const replacement = { ...firstVersion, version: 2, replacedVersionId: 'anterior' };
-    await expect(repository.saveVersions('carga', () => [replacement])).rejects.toThrow('mudou durante a carga');
+    const save = repository.saveVersions('carga', () => ({ positions: [], newVersions: [replacement] }));
+    await expect(save).rejects.toThrow('mudou durante a carga');
     expect(names(calls)).not.toContain('version.update');
   });
 });
@@ -111,10 +119,11 @@ describe('leitura da base no banco', () => {
     approvedAt: new Date(),
     variations: variations.map((text, position) => ({ position, text })),
   };
-  const items = [{ id: item.id, versions: [{ version: 1, source: 'base_json' }] }];
+  const items = [{ id: item.id, position: 12, versions: [{ version: 1, source: 'base_json' }] }];
 
   it('devolve o mesmo conteúdo que foi gravado', async () => {
     const [stored] = await fakePrisma({ rows: [row], items }).repository.findItems();
+    expect(stored.position).toBe(12);
     expect(stored.latest).toEqual({ version: 1, source: 'base_json' });
     expect(stored.approved?.content).toEqual(content);
   });
@@ -122,5 +131,56 @@ describe('leitura da base no banco', () => {
   it('público fora do formato é erro, com o id do item, e não "vale para todos"', async () => {
     const { repository } = fakePrisma({ rows: [{ ...row, audience: { contratos: ['CLT'] } }], items });
     await expect(repository.findItems()).rejects.toThrow(item.id);
+  });
+
+  describe('pela API', () => {
+    const published = { ...row, validUntil: new Date('2027-01-31T00:00:00.000Z') };
+
+    function fakePublished(queryResult: object[] = []) {
+      const findMany = vi.fn<(args: object) => Promise<object[]>>(async () => [published]);
+      const queries: { sql: string; values: unknown[] }[] = [];
+      const raw = async (query: TemplateStringsArray, ...values: unknown[]) => {
+        queries.push({ sql: query.join('?'), values });
+        return queryResult;
+      };
+      const client = { knowledgeItemVersion: { findMany }, $queryRaw: raw, $executeRaw: raw };
+      const prisma = { ...client, $transaction: async (run: (tx: typeof client) => Promise<unknown>) => run(client) };
+      return { repository: new PrismaPublishedKnowledgeRepository(prisma as never), findMany, queries };
+    }
+
+    it('lê só as aprovadas, na ordem da base, com a validade', async () => {
+      const { repository, findMany } = fakePublished();
+      const version = { id: item.id, versionId: 'v1', validUntil: '2027-01-31' };
+      expect(await repository.findPublishedVersions()).toEqual([version]);
+      expect(await repository.findPublishedItems()).toEqual([{ ...version, contentHash: contentHash(content), content }]);
+      for (const [args] of findMany.mock.calls) {
+        expect(args).toMatchObject({
+          where: { status: 'approved' },
+          orderBy: [{ item: { position: 'asc' } }, { itemId: 'asc' }],
+        });
+      }
+    });
+
+    it('o vetor lido volta a ser o número de 32 bits que o modelo gerou', async () => {
+      const vector = [0.1, -0.012345679, 1e-7].map(Math.fround);
+      // O pgvector escreve o decimal mais curto
+      const { repository } = fakePublished([{ id: 'm1', vector: '[0.1,-0.012345679,1e-07]' }]);
+      expect(await repository.findEmbeddingModels('modelo', 'frase')).toEqual([{ id: 'm1', vector }]);
+    });
+
+    it('grava todos os vetores num comando só, sem trocar os que já existem', async () => {
+      const { repository, queries } = fakePublished();
+      await repository.saveEmbeddings('m1', [
+        { versionId: 'v1', position: 0, vector: [1, 0] },
+        { versionId: 'v1', position: 1, vector: [0, 1] },
+      ]);
+      expect(queries).toHaveLength(1);
+      expect(queries[0].sql).toContain('ON CONFLICT DO NOTHING');
+      expect(queries[0].values[0]).toBe('m1');
+      expect(JSON.parse(queries[0].values[1] as string)).toEqual([
+        { version_id: 'v1', position: 0, embedding: '[1,0]' },
+        { version_id: 'v1', position: 1, embedding: '[0,1]' },
+      ]);
+    });
   });
 });

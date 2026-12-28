@@ -68,6 +68,8 @@ ENV PORT=3333
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# Perguntas fictícias da avaliação, para o comando que compara a base do banco com a do arquivo
+COPY test/evaluation/perguntas.json ./test/evaluation/perguntas.json
 
 # .cache recebe o modelo por volume (somente leitura); dados-runtime é a única pasta da API com escrita
 RUN mkdir .cache dados-runtime && chown node:node dados-runtime

@@ -205,6 +205,19 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | inativado em | `inactivatedAt` | |
 | carga da base / plano da carga | `runLoad` / `planLoad` | comando `knowledge:load` |
 | conferência da base | `runCheck` | comando `knowledge:check` |
+| comparação da base do banco com a do arquivo | `runCompare` | comando `knowledge:compare` |
+| lugar do item na base | `position` | `ItemPosition`, `planPositions`; desempata a busca |
+| base publicada (aprovada, no banco) | `PublishedVersion` / `PublishedItem` | `PublishedKnowledgeRepository`; nos testes, `MemoryPublishedKnowledge` |
+| itens no prazo / identificação da base lida | `activeOn` / `fingerprintOf` | em `published-knowledge.ts` |
+| validade por item / base no dia | `ValidityById` / `knowledgeOn` | em `knowledge-base.ts`; `currentKnowledgeBase` já devolve a base sem os vencidos |
+| busca sem os vencidos | `ExcludingRetriever` | retira depois da busca, sem recalcular nada |
+| memória no dia / resposta vencida | `asOf`, `MemoryView` / `EXPIRED_REPLY` | em `memory.ts`; prazos em `validUntil` e `summaryValidUntil`, o menor por `earliestDay` |
+| leitura da base do banco / situação | `KnowledgeSync` / `KnowledgeStatus` | campo `knowledgeBase` do `GET /api/health`: `source`, `items`, `loadedAt`, `lastReadFailed` |
+| origem da base em uso | `KnowledgeOrigin` | `database`, `copy`, `file`; a escolha é a variável `KNOWLEDGE_SOURCE` |
+| cópia local da base | `KnowledgeCopy` | `FileKnowledgeCopy`, em `dados-runtime/knowledge-base.json` |
+| gerador dos vetores dos documentos | `DocumentEmbedder` | `embedDocuments` (o modelo gera todos), `createStoredEmbedder` (reaproveita os do banco) |
+| vetores no banco / modelo que os gerou | `StoredEmbedding` / `EmbeddingModel` | tabelas `knowledge_embeddings` e `embedding_models` |
+| frase fixa do modelo | `PROBE_TEXT` / `probe` | mostra se os arquivos do modelo mudaram com o mesmo nome |
 | perfil enviado ao Claude | `ClaudeProfile` | só o primeiro nome |
 | menciona tema / temas mencionados | `mentionsTopic` / `mentionedTopics` | |
 | normalizar / tokenizar | `normalizeText` / `tokenize` | |
@@ -333,7 +346,7 @@ O `message` é o texto em português de hoje.
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|
@@ -362,7 +375,7 @@ O valor `hibrido` de `RETRIEVER` passa a ser `hybrid`. Na etapa das variáveis, 
 | `avaliar:busca` | `eval:search` |
 | `avaliar:ponta-a-ponta` | `eval:e2e` |
 
-Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`, `knowledge:load`, `knowledge:check`.
+Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`, `knowledge:load`, `knowledge:check`, `knowledge:compare`.
 
 ## Pastas e arquivos
 

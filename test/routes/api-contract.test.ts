@@ -94,6 +94,11 @@ const HEALTH_KEYS = [
   'retention.lastCompletedAt',
   'retention.lastRunFailed',
   'retention.configInvalid',
+  'knowledgeBase',
+  'knowledgeBase.source',
+  'knowledgeBase.items',
+  'knowledgeBase.loadedAt',
+  'knowledgeBase.lastReadFailed',
   'horario',
 ];
 

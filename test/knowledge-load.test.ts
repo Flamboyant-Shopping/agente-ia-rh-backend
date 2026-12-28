@@ -3,7 +3,7 @@ import { knowledgeItems } from '../src/data/loader.js';
 import type { KnowledgeItem } from '../src/domain/types.js';
 import { runCheck } from '../src/knowledge/knowledge-check.js';
 import { LOAD_APPROVER, runLoad } from '../src/knowledge/knowledge-load.js';
-import { contentHash, toVersionContent } from '../src/knowledge/version-content.js';
+import { contentHash, toItemData, toVersionContent } from '../src/knowledge/version-content.js';
 import { MemoryKnowledgeRepository } from './helpers/memory-knowledge.js';
 
 // Carga do base.json e conferência, com as tabelas em memória. As travas do banco só valem no servidor
@@ -129,6 +129,22 @@ describe('carga da base', () => {
     expect(repository.versions).toEqual(before);
   });
 
+  it('guarda a ordem do arquivo e a acompanha, sem criar versão; quem saiu do arquivo vai para o fim', async () => {
+    await load(true);
+    const order = async () => (await repository.findItems()).map(({ id }) => id);
+    expect(await order()).toEqual(knowledgeItems.map(({ id }) => id));
+
+    const [first, ...others] = knowledgeItems;
+    const reordered = [...others.slice(1), others[0]];
+    expect(await check(reordered)).toBe(1);
+    expect(output.join('\n')).toContain('ordem dos itens');
+    expect(await load(false, reordered)).toBe(0);
+    expect(output.join('\n')).toContain('mudam de lugar');
+    expect(await load(true, reordered)).toBe(0);
+    expect(await order()).toEqual([...reordered, first].map(({ id }) => id));
+    expect(repository.versions).toHaveLength(16);
+  });
+
   it('falha no meio: nada fica gravado e nada é anunciado', async () => {
     repository.failOnItem = knowledgeItems[8].id;
     await expect(load(true)).rejects.toThrow('falha no banco');
@@ -199,6 +215,15 @@ describe('conferência com o base.json', () => {
 });
 
 describe('conteúdo da versão', () => {
+  it('do item para a versão e de volta, nada muda', () => {
+    for (const item of knowledgeItems) expect(toItemData(item.id, toVersionContent(item))).toEqual(item);
+  });
+
+  it('público com campo desconhecido é erro na volta, e não "vale para todos"', () => {
+    const content = toVersionContent(knowledgeItems[0]);
+    expect(() => toItemData('x', { ...content, audience: { contratos: ['CLT'] } as never })).toThrow();
+  });
+
   it('o hash não depende da ordem das chaves do público, que o banco não preserva', () => {
     const content = toVersionContent(knowledgeItems.find(({ id }) => id === 'ps-cen1')!);
     const { contractTypes, levels } = content.audience;

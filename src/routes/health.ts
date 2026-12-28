@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { env } from '../env.js';
+import { knowledgeStatus } from '../knowledge/knowledge-sync.js';
 import { dailyBudget, llmMonitor } from '../pipeline/generator.js';
 import { retentionStatus } from '../retention/retention-job.js';
 
@@ -19,6 +20,8 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     lastLlmCallFailed: llmMonitor.lastCallFailed,
     // Exclusão por prazo: modo, última execução concluída, falha e configuração inválida
     retention: retentionStatus(),
+    // Base em uso: origem, quantidade de itens, quando entrou em uso e se a última leitura do banco falhou
+    knowledgeBase: knowledgeStatus(),
     horario: new Date().toISOString(),
   }));
 };

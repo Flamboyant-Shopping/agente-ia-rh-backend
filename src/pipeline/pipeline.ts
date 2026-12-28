@@ -1,7 +1,7 @@
 import { findEmployee } from '../data/loader.js';
 import type { Employee } from '../domain/types.js';
 import { currentKnowledgeBase, type KnowledgeBase } from '../knowledge/knowledge-base.js';
-import { isContentTurn, memoryFor } from '../rag/memory.js';
+import { earliestDay, isContentTurn, memoryFor } from '../rag/memory.js';
 import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
 import { passesGenerated, type RankedItem } from './search.js';
 import { layer1Control } from './layers/layer1-control.js';
@@ -13,6 +13,7 @@ import { layer6Approved } from './layers/layer6-approved.js';
 import { layer7Generated } from './layers/layer7-generated.js';
 import { layer8Uncertain } from './layers/layer8-uncertain.js';
 import { asksAboutAnotherSubject, findAdmission } from './admission-rule.js';
+import { dayInSaoPaulo } from './budget.js';
 import type { Layer, Context, LayerResult } from './context.js';
 import { hasFollowUpSignal, isFollowUp, mentionsTopic } from './conversation.js';
 import { env } from '../env.js';
@@ -93,6 +94,7 @@ interface Round {
 
 async function runLayers(
   knowledge: KnowledgeBase,
+  today: string,
   employee: Employee,
   session: Session,
   originalMessage: string,
@@ -134,7 +136,7 @@ async function runLayers(
     knowledge,
     ranking: () => (ranking ??= searchWithContext()),
     thresholds,
-    memory: memoryFor(session.id),
+    memory: memoryFor(session.id).asOf(today),
     rankingWithContext: false,
     llmCostUsd: 0,
     llmCalls: [],
@@ -265,8 +267,10 @@ export async function processMessage(input: {
   mensagem: string;
   sessaoId?: string;
 }): Promise<ChatOutput> {
-  // Lida uma vez só, antes de qualquer espera: uma troca da base no meio desta mensagem só vale para a próxima
-  const knowledge = currentKnowledgeBase();
+  // Lidos uma vez só, antes de qualquer espera: uma troca da base ou a virada do dia no meio desta mensagem só vale para
+  // a próxima
+  const today = dayInSaoPaulo(new Date());
+  const knowledge = currentKnowledgeBase(today);
   const employee = findEmployee(input.perfilId);
   if (!employee) throw new EmployeeNotFoundError(`Perfil "${input.perfilId}" não encontrado.`);
 
@@ -281,7 +285,7 @@ export async function processMessage(input: {
   const messagesInLastMinute = withHumanAgent ? countMessages(employee.id) : recordMessage(employee.id);
   const rateLimitExceeded = withHumanAgent && messagesInLastMinute > env.LIMITE_POR_MINUTO;
 
-  let round = await runLayers(knowledge, employee, session, input.mensagem, messagesInLastMinute);
+  let round = await runLayers(knowledge, today, employee, session, input.mensagem, messagesInLastMinute);
   const wasVerification = round.layer === 2;
   const { otherPendingQuestions = [] } = round.result;
   let replies = round.result.replies;
@@ -292,7 +296,7 @@ export async function processMessage(input: {
   // Dúvida guardada antes da identificação: responde logo depois da confirmação
   const pendingQuestion = round.result.reprocess;
   if (pendingQuestion) {
-    round = await runLayers(knowledge, employee, session, pendingQuestion, messagesInLastMinute, true);
+    round = await runLayers(knowledge, today, employee, session, pendingQuestion, messagesInLastMinute, true);
     // A confirmação vai no mesmo balão da resposta: cada balão é uma mensagem cobrada no WhatsApp
     // (sem resposta quando a dúvida é encaminhada ao atendente: fica só a confirmação)
     const [first, ...rest] = round.result.replies;
@@ -336,12 +340,14 @@ export async function processMessage(input: {
   const originalQuestion = pendingQuestion ?? input.mensagem;
   const contentQuestion = withoutVerificationData(originalQuestion, employee).text;
   if (isContentTurn(round.layer, result, contentQuestion)) {
+    const validUntil = earliestDay((result.usedItems ?? []).map(({ id }) => knowledge.validUntil.get(id)));
     const turn: Turn = {
       question: contentQuestion,
       replies: result.replies,
       ...(toStorableText(originalQuestion, employee) === undefined && { notStorable: true as const }),
+      ...(validUntil && { validUntil }),
     };
-    const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator));
+    const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator), today);
     // A troca que tira as mais antigas da janela faz o Claude resumir, mesmo numa resposta da camada 6
     if (summaryCost > 0) llmCalls.push({ tipo: 'resumo', custoUsd: summaryCost });
     recordLlmUsage(session, 'summary', generator.model, summaryCost);

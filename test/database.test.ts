@@ -15,6 +15,7 @@ import { clearEmployeeControl, recordFailedAttempt } from '../src/pipeline/emplo
 import type { StateStorage } from '../src/storage/storage.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { MemoryConversationRepository } from './helpers/memory-conversations.js';
+import { MemoryPublishedKnowledge } from './helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from './helpers/memory-records.js';
 import { MemoryRetentionRepository } from './helpers/memory-retention.js';
 
@@ -36,6 +37,7 @@ function fakeClient() {
     conversations: new MemoryConversationRepository(),
     records,
     retention: new MemoryRetentionRepository(records),
+    knowledge: new MemoryPublishedKnowledge(),
   };
 }
 

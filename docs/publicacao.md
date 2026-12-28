@@ -39,6 +39,7 @@ nano .env
 | `ANTHROPIC_API_KEY` | Chave da Anthropic. Vazia, o sistema usa respostas roteirizadas |
 | `LLM_ORCAMENTO_DIARIO_USD` | Gasto máximo por dia com a IA |
 | `RETENTION_*` | Exclusão por prazo (seção 9). São seis; se faltar alguma, a API sobe e não exclui nada |
+| `KNOWLEDGE_SOURCE` | De onde vêm os itens da base: `file` (padrão, também se faltar) ou `database` (seção 11) |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
 Se o `.env` já existe, só acrescente a senha que faltar, sem mudar a outra. Faça isso antes de qualquer comando do compose: sem as duas, todos param com erro. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
@@ -67,24 +68,49 @@ Se a API subir com o banco fora do ar e sem o `estado.json`, o log mostra `Claud
 
 ## 4. Atualizar e voltar
 
-Antes de atualizar, faça um backup do banco (seção 6) e guarde a versão em uso:
+### API: scripts/deploy.sh
+
+**1. Gerar o pacote** na sua máquina, no PowerShell, dentro da pasta do back-end e com tudo commitado. Só o que está no commit entra; o `.env` fica de fora:
+
+```powershell
+git -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o ..\back.tar.gz HEAD
+scp ..\back.tar.gz SEU_USUARIO@10.0.0.93:/opt/agente-ia-rh/back.tar.gz
+```
+
+**2. Publicar**, no servidor, com o usuário que roda os comandos do Docker. O script sai do próprio pacote:
 
 ```bash
-docker tag agente-rh-api:latest agente-rh-api:anterior
+tar -xzOf /opt/agente-ia-rh/back.tar.gz scripts/deploy.sh > /opt/agente-ia-rh/deploy.sh && bash /opt/agente-ia-rh/deploy.sh
+```
+
+O script só roda no `gfl-shf-vm093`; em outro servidor, para antes de tudo e mostra o nome. Ele confere o pacote e mostra o commit, faz o backup do banco, marca a imagem que está no ar, troca a pasta mantendo o `.env`, valida o compose, compila, sobe e espera até 5 minutos pela API. Ele não altera o front.
+
+- **Falha antes da subida:** a pasta e as imagens anteriores são devolvidas, e a versão atual continua no ar.
+- **API não ficou saudável:** ele mostra os últimos logs e o comando para voltar. Nada é desfeito sozinho.
+- **Pasta anterior:** fica em `agente-ia-rh-backend.anterior`. Se a versão substituída não estava saudável, fica em `agente-ia-rh-backend.com-falha`, e a `.anterior` continua sendo a última boa.
+- **`uma publicação foi interrompida no meio`:** a máquina caiu durante a troca. A pasta anterior está no caminho mostrado; devolva-a antes de repetir.
+
+**Voltar à versão anterior**, sem compilar de novo:
+
+```bash
+cd /opt/agente-ia-rh && rm -rf agente-ia-rh-backend.com-falha \
+  && mv agente-ia-rh-backend agente-ia-rh-backend.com-falha && mv agente-ia-rh-backend.anterior agente-ia-rh-backend \
+  && docker tag agente-rh-api:anterior agente-rh-api:latest \
+  && cd agente-ia-rh-backend && docker compose up -d --no-build --no-deps agente-rh-api
+```
+
+Isso não desfaz mudanças no banco. O `.env` que volta é o da pasta anterior: refaça nele o que tiver mudado depois da publicação.
+
+### Front
+
+Guarde a imagem em uso, atualize a pasta do front, compile e suba:
+
+```bash
 docker tag agente-rh:latest agente-rh:anterior
+docker compose build agente-rh && docker compose up -d
 ```
 
-Atualize o código das duas pastas, sem apagar o `.env`, e rode `docker compose build` e `docker compose up -d`. Se o build falhar, a versão atual continua no ar.
-
-Para voltar à anterior, sem compilar de novo:
-
-```bash
-docker tag agente-rh-api:anterior agente-rh-api:latest
-docker tag agente-rh:anterior agente-rh:latest
-docker compose up -d --no-build
-```
-
-Isso não desfaz mudanças no banco. Depois, volte também o código das duas pastas, para o próximo build não trazer a versão com problema.
+Para voltar: `docker tag agente-rh:anterior agente-rh:latest && docker compose up -d --no-build`. Volte também o código da pasta.
 
 ## 5. Confirmar o modelo de busca
 
@@ -287,7 +313,7 @@ docker compose restart agente-rh-api
 
 ## 10. Base de conhecimento no banco
 
-As tabelas `knowledge_*` guardam os itens do `base.json` com versões. O atendimento ainda não as usa: a API lê só o arquivo, e a carga nunca roda sozinha. Os dois comandos usam a conexão da API (`agente_rh_app`) e o `base.json` que está dentro da imagem.
+As tabelas `knowledge_*` guardam os itens do `base.json` com versões. O atendimento só as usa com `KNOWLEDGE_SOURCE=database` (seção 11), e a carga nunca roda sozinha. Os dois comandos usam a conexão da API (`agente_rh_app`) e o `base.json` que está dentro da imagem.
 
 Antes de publicar esta versão, faça um backup (seção 6). Depois de publicar, faça outro: um backup anterior a estas tabelas, restaurado sobre um banco que já as tem, faz a migration falhar na subida seguinte.
 
@@ -357,11 +383,102 @@ Esperado: `Outra carga da base está em andamento` e saída 1.
 **7. Conferir o backup.** Rode o `scripts/backup.sh` (seção 6) e conte as tabelas da base no arquivo mais recente:
 
 ```bash
-gunzip -c "$(ls -t /opt/agente-ia-rh/backup/agente-rh-*.sql.gz | head -n 1)" | grep -c '^COPY public.knowledge_'    # esperado: 3
+gunzip -c "$(ls -t /opt/agente-ia-rh/backup/agente-rh-*.sql.gz | head -n 1)" | grep -c '^COPY public.knowledge_'    # esperado: 4
 ```
 
 **Mensagens da carga:**
 
 - **`CONFLITO`:** o item foi alterado ou inativado no banco por fora da carga. Ele não é sobrescrito, os outros são gravados, e a saída é 1. Alguém precisa decidir qual texto vale.
 - **`AVISO`:** o item está aprovado no banco e saiu do `base.json`. Nada muda nele, mas a conferência aponta a diferença.
+- **`Ordem: ... mudam de lugar`:** a ordem dos itens no arquivo mudou, e a carga acompanha. Não cria versão.
 - **`O comando parou com erro`:** a carga grava tudo ou nada. Rode a conferência para ver como o banco ficou.
+
+## 11. Ler a base do banco
+
+Com `KNOWLEDGE_SOURCE=database`, a API usa os itens aprovados e no prazo que estão no banco. A cada 30 segundos, confere se algo mudou e troca a base inteira, sem reiniciar. Os temas e os termos continuam no `topics.json` da imagem. Os vetores ficam no banco: a API gera só os que faltam.
+
+| Situação | O que a API usa |
+| --- | --- |
+| Banco cai com a API no ar | A base já carregada |
+| Item vence, com ou sem banco | A mesma base sem ele, a partir da meia-noite de Brasília |
+| API sobe com o banco fora do ar | A última cópia válida, `dados-runtime/knowledge-base.json` |
+| Sem banco e sem cópia válida | O `base.json` da imagem, com erro no log |
+| Base vazia ou inválida no banco | A que já estava em uso, com erro no log |
+
+No `/api/health`, o campo `knowledgeBase` mostra `source` (`database`, `copy` ou `file`), `items`, `loadedAt` e `lastReadFailed`.
+
+**1. Preparar.** Publique a versão (seção 4) ainda com `file` e rode a conferência do passo 4 da seção 10. Esperado: `Conferência aprovada`.
+
+**2. Comparar antes de ligar.** O comando compara documentos, ordem, pesos, vetores e o resultado das 94 perguntas. Só lê e não usa a IA. Roda num contêiner à parte porque carrega outra cópia do modelo; confira antes, com `free -h`, se há 1,5 GB livre:
+
+```bash
+docker compose run --rm --no-deps -T agente-rh-api node dist/scripts/compare-knowledge-base.js; echo "saída: $?"
+```
+
+Esperado na primeira vez: `Comparação INCOMPLETA` e saída 2, só porque os vetores ainda não estão no banco. Com `REPROVADA`, não ligue.
+
+**3. Ligar.** Ponha `KNOWLEDGE_SOURCE=database` no `.env`:
+
+```bash
+docker compose up -d --no-deps agente-rh-api
+docker compose logs agente-rh-api | grep knowledge     # "using the knowledge base from the database"
+curl http://10.0.0.93:5080/api/health                  # source "database", items 16, lastReadFailed false
+```
+
+Na primeira subida, o log mostra `0 reused`. Repita com `docker compose restart agente-rh-api`. Esperado: `0 generated`.
+
+**4. Comparar de novo** com o comando do passo 2. Esperado: `Comparação APROVADA` e saída 0.
+
+**5. Testar a troca sem reiniciar.** Este teste dá um prazo já vencido ao item `va-operadora`, por meio de uma versão nova, e depois o devolve:
+
+```bash
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction <<'EOF'
+CREATE TEMP TABLE replaced AS SELECT id FROM knowledge_item_versions WHERE item_id = 'va-operadora' AND status = 'approved';
+INSERT INTO knowledge_item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('id', '00000000-0000-4000-8000-000000000051',
+  'version', v.version + 1, 'status', 'draft', 'approved_by', NULL, 'approved_at', NULL, 'valid_until', '2026-01-01'))).*
+  FROM knowledge_item_versions v WHERE id = (SELECT id FROM replaced);
+INSERT INTO knowledge_variations SELECT (jsonb_populate_record(v, '{"version_id":"00000000-0000-4000-8000-000000000051"}'::jsonb)).*
+  FROM knowledge_variations v WHERE v.version_id = (SELECT id FROM replaced);
+UPDATE knowledge_item_versions SET status = 'inactive', inactivated_at = now() WHERE id = (SELECT id FROM replaced);
+UPDATE knowledge_item_versions SET status = 'approved', approved_by = 'teste', approved_at = now() WHERE id = '00000000-0000-4000-8000-000000000051';
+EOF
+sleep 40; curl http://10.0.0.93:5080/api/health    # items 15, loadedAt novo
+```
+
+Para devolver, inative a versão de teste e crie outra sem prazo:
+
+```bash
+docker compose exec -T agente-rh-db psql -X -U agente_rh -d agente_rh -v ON_ERROR_STOP=1 --single-transaction <<'EOF'
+INSERT INTO knowledge_item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('id', '00000000-0000-4000-8000-000000000052',
+  'version', v.version + 1, 'status', 'draft', 'approved_by', NULL, 'approved_at', NULL, 'valid_until', NULL))).*
+  FROM knowledge_item_versions v WHERE id = '00000000-0000-4000-8000-000000000051';
+INSERT INTO knowledge_variations SELECT (jsonb_populate_record(v, '{"version_id":"00000000-0000-4000-8000-000000000052"}'::jsonb)).*
+  FROM knowledge_variations v WHERE v.version_id = '00000000-0000-4000-8000-000000000051';
+UPDATE knowledge_item_versions SET status = 'inactive', inactivated_at = now() WHERE id = '00000000-0000-4000-8000-000000000051';
+UPDATE knowledge_item_versions SET status = 'approved', approved_by = 'carga inicial do base.json', approved_at = now()
+  WHERE id = '00000000-0000-4000-8000-000000000052';
+EOF
+sleep 40; curl http://10.0.0.93:5080/api/health    # items 16
+```
+
+O item fica com duas versões a mais no histórico, porque versão aprovada não pode ser apagada.
+
+**6. Testar o banco fora do ar:**
+
+```bash
+docker compose stop agente-rh-db; sleep 40
+curl http://10.0.0.93:5080/api/health                  # source "database", items 16, lastReadFailed true
+docker compose restart agente-rh-api; sleep 60
+curl http://10.0.0.93:5080/api/health                  # source "copy", items 16
+docker compose start agente-rh-db; sleep 90
+curl http://10.0.0.93:5080/api/health                  # source "database", lastReadFailed false
+```
+
+**7. Voltar para o arquivo.** Ponha `KNOWLEDGE_SOURCE=file` no `.env`. Funciona também com o banco fora do ar, e nada é apagado no banco:
+
+```bash
+docker compose up -d --no-deps agente-rh-api
+curl http://10.0.0.93:5080/api/health                  # source "file", items 16
+```
+
+**`changed without changing its name` no log:** os arquivos do modelo em `cache/` mudaram, e os vetores gravados não servem mais. A API gera todos de novo. Confira os arquivos e rode a comparação do passo 2.

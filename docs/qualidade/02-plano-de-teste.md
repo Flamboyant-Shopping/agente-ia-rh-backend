@@ -328,7 +328,18 @@ Gerais
 - **CT-186** A carga é uma transação só e uma por vez: com falha no meio ou outra carga em andamento, nada é gravado.
 - **CT-187** A conferência compara o banco com o `base.json` em todos os campos, aponta item ausente, a mais, sem versão aprovada ou com hash errado, e sai com código 1 em qualquer diferença.
 - **CT-188** O banco recusa duas versões aprovadas do mesmo item, aprovação sem responsável ou data e qualquer mudança em versão aprovada ou nas variações dela.
-- **CT-189** A API não usa as tabelas da base, a exclusão por prazo não mexe nelas e o backup as inclui.
+- **CT-189** A API nunca usa a carga nem a conferência, a exclusão por prazo não mexe nas tabelas da base e o backup as inclui.
+- **CT-190** Os itens vêm do arquivo por padrão. Com `KNOWLEDGE_SOURCE=database`, vêm dos itens aprovados e no prazo do banco; o último dia do prazo ainda vale.
+- **CT-191** A ordem dos itens e das variações no banco é a do `base.json`, inclusive nos itens gravados antes da coluna de posição. A carga acompanha uma mudança de ordem sem criar versão, e a conferência a aponta.
+- **CT-192** Versão nova, item que sai ou vence e ordem diferente trocam a base inteira, sem reiniciar. Sem mudança, o conteúdo não é lido de novo.
+- **CT-193** Com o banco fora do ar, a base em uso continua. Na subida, vale a última cópia válida; sem ela, o `base.json`, com erro no log. Cópia cortada, alterada ou fora do formato é recusada.
+- **CT-194** Base vazia, inválida ou com hash errado no banco nunca substitui a atual nem a cópia, e não é montada de novo a cada conferência.
+- **CT-195** Os vetores do banco são reaproveitados, e só os que faltam são gerados. Modelo trocado com o mesmo nome é percebido pela frase fixa: aviso no log e todos gerados de novo. Falha do banco não impede a busca.
+- **CT-196** O `/api/health` mostra a origem, a quantidade de itens, quando a base entrou em uso e se a última leitura falhou, sem mudar os outros campos.
+- **CT-197** A comparação reprova qualquer diferença de conteúdo, ordem, pesos, vetor acima de 0,0001 ou resultado das 94 perguntas, avisa quando faltam vetores e não grava nada.
+- **CT-198** O script de publicação só roda no servidor certo, segue a ordem definida, devolve a pasta se falhar antes da subida, não volta sozinho depois dela e não mostra senhas.
+- **CT-199** A validade é conferida em cada mensagem, no dia de Brasília, com ou sem banco e também na base da cópia. O item vale até o fim do último dia; vencido, não aparece na busca, na resposta aprovada, no que vai para o Claude (trechos, histórico e resumo), na regra da admissão, na lista de benefícios, na continuação nem em `/api/base`. A virada no meio de uma mensagem só vale para a próxima.
+- **CT-200** Retirar um item vencido não muda a pontuação, a ordem nem as marcações dos outros, e o seguinte não vira resposta pronta no lugar dele. Sem nenhum vencido, a base e a busca são as mesmas.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -361,7 +372,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 
 | Risco | Condições que o mitigam | Prioridade |
 | --- | --- | --- |
-| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183 | Alta |
+| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199, CT-200 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
 | R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |

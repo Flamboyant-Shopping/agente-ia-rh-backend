@@ -33,9 +33,22 @@ export interface SearchIndex {
   durationMs: number;
 }
 
-export async function createSearchIndex(items: readonly KnowledgeItem[], embeddings: Embeddings): Promise<SearchIndex> {
+/** De onde vêm os vetores dos documentos: devolve um por documento, na mesma ordem */
+export type DocumentEmbedder = (documents: Document<ItemMetadata>[], embeddings: Embeddings) => Promise<number[][]>;
+
+/** O modelo gera todos */
+export const embedDocuments: DocumentEmbedder = (documents, embeddings) =>
+  embeddings.embedDocuments(documents.map(({ pageContent }) => pageContent));
+
+export async function createSearchIndex(
+  items: readonly KnowledgeItem[],
+  embeddings: Embeddings,
+  embedder: DocumentEmbedder = embedDocuments,
+): Promise<SearchIndex> {
   const start = performance.now();
   const documents = items.flatMap(documentsFor);
-  const store = await MemoryVectorStore.fromDocuments(documents, embeddings);
+  // O mesmo que o MemoryVectorStore.fromDocuments faz, com os vetores do embedder
+  const store = new MemoryVectorStore(embeddings);
+  await store.addVectors(await embedder(documents, embeddings), documents);
   return { store, documents: documents.length, durationMs: Math.round(performance.now() - start) };
 }

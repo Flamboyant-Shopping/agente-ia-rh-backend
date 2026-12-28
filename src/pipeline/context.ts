@@ -1,7 +1,7 @@
 import type { KnowledgeItem, Employee } from '../domain/types.js';
 import type { KnowledgeBase } from '../knowledge/knowledge-base.js';
 import type { Thresholds } from '../rag/retriever.js';
-import type { ConversationMemory } from '../rag/memory.js';
+import type { MemoryView } from '../rag/memory.js';
 import type { RankedItem } from './search.js';
 import type { LlmCall, AnswerGenerator, LlmInfo } from './generator.js';
 import type { Session } from './sessions.js';
@@ -27,7 +27,7 @@ export interface Context {
   /** Mensagens do perfil no último minuto, contando esta (em qualquer sessão) */
   messagesInLastMinute: number;
   generator: AnswerGenerator;
-  /** Base com que a mensagem começou: as camadas usam só esta, mesmo que ela seja trocada no meio */
+  /** Base com que a mensagem começou, já sem os itens vencidos: as camadas usam só esta, mesmo que ela seja trocada no meio */
   knowledge: KnowledgeBase;
   /** Itens ordenados por similaridade com a mensagem (calculado uma vez, quando pedido) */
   ranking: () => Promise<RankedItem[]>;
@@ -39,8 +39,8 @@ export interface Context {
   admission?: 'early' | 'late';
   /** Item achado pela camada 6 numa pergunta sobre o caso da pessoa, para a camada 7 aplicar */
   mainItem?: KnowledgeItem;
-  /** Memória da conversa (só trocas de conteúdo), usada na reescrita e na camada 7 */
-  memory: ConversationMemory;
+  /** Memória da conversa (só trocas de conteúdo, sem respostas de itens vencidos), usada na reescrita e na camada 7 */
+  memory: MemoryView;
   /** Pergunta usada na busca quando a mensagem é continuação (reescrita pelo Claude ou concatenada) */
   rewrittenQuestion?: string;
   /** Preenchido pela camada 7 quando o gerador é chamado */

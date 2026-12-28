@@ -12,6 +12,8 @@ export interface Turn {
   stored?: { question: string; replies: string[] };
   /** A mensagem veio com dados de confirmação: a troca fica só na memória do processo, já sem eles */
   notStorable?: true;
+  /** Último dia em que a resposta vale: o menor prazo entre os itens usados; ausente se nenhum tem prazo */
+  validUntil?: string;
 }
 
 /** Mensagem do atendente humano (simulado na demonstração) */
