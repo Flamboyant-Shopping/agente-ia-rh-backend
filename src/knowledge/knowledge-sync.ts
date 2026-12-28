@@ -2,25 +2,33 @@ import { errorLabel } from '../database/error-label.js';
 import { KnowledgeFormatError, type PublishedItem, type PublishedKnowledgeRepository } from '../database/knowledge.js';
 import { dayInSaoPaulo } from '../pipeline/budget.js';
 import {
-  buildKnowledgeBase,
   currentKnowledgeBase,
-  fileKnowledge,
+  isKnowledgeAvailable,
   knowledgeLoadedAt,
   replaceKnowledgeBase,
   setKnowledgeBase,
+  setKnowledgeDeadline,
+  unavailableKnowledge,
 } from './knowledge-base.js';
 import type { KnowledgeCopy } from './knowledge-copy.js';
 import { activeOn, fingerprintOf, toKnowledgeData } from './published-knowledge.js';
 import { createStoredEmbedder } from './stored-embeddings.js';
 
-// Base lida do banco (KNOWLEDGE_SOURCE=database). Não tem agendador próprio: a verificação do banco, a cada 30 segundos,
-// chama sync(), que só relê e troca a base se algo mudou. Falha aqui nunca chega ao atendimento: a base em uso continua.
+// Base lida do banco (KNOWLEDGE_SOURCE=database), a fonte oficial. A verificação do banco, a cada 30 segundos, chama sync(),
+// que só relê e troca a base se algo mudou. Falha aqui nunca chega ao atendimento: a base em uso continua, até o limite de
+// tempo sem confirmação do banco. O base.json nunca entra no lugar dela.
 
 /** Base recusada só é tentada de novo depois disto, ou quando mudar: montar de novo gera vetores e repete o erro no log */
 export const REJECTED_RETRY_MS = 10 * 60_000;
+/** Intervalo para gravar a cópia de novo sem mudança na base, só para atualizar a data da última confirmação */
+export const COPY_REFRESH_MS = 60 * 60_000;
+/** Diferença aceita entre o relógio e a data da cópia. Mais no futuro que isto, a idade dela é desconhecida */
+const CLOCK_TOLERANCE_MS = 5 * 60_000;
+/** Intervalo para registrar no log que o tempo da base acabou. O atendimento confere o tempo em cada mensagem */
+const AVAILABILITY_CHECK_MS = 60_000;
 
-/** database: banco; copy: última cópia válida; file: base.json */
-export type KnowledgeOrigin = 'database' | 'copy' | 'file';
+/** database: banco; copy: última cópia válida; file: base.json; none: nenhuma base confiável */
+export type KnowledgeOrigin = 'database' | 'copy' | 'file' | 'none';
 
 /** Situação para o /api/health */
 export interface KnowledgeStatus {
@@ -41,6 +49,8 @@ export interface KnowledgeSyncOptions {
   /** undefined com o banco fora do ar */
   repository: () => PublishedKnowledgeRepository | undefined;
   copy: KnowledgeCopy;
+  /** Quanto tempo a base vale sem confirmação do banco, na memória e na cópia (KNOWLEDGE_COPY_MAX_AGE_HOURS) */
+  maxAgeMs: number;
   logger: KnowledgeLogger;
 }
 
@@ -48,34 +58,45 @@ export interface KnowledgeSyncOptions {
 const reasonOf = (error: unknown) => (error instanceof KnowledgeFormatError ? error.message : errorLabel(error));
 
 export class KnowledgeSync {
-  private origin: KnowledgeOrigin = 'file';
-  /** Versões da base em uso; ausente com a do base.json */
-  private loadedFingerprint: string | undefined;
+  /** De onde veio a última base posta em uso. Se ela ainda vale, quem diz é currentOrigin */
+  private origin: Exclude<KnowledgeOrigin, 'file'> = 'none';
+  /** Base em uso, como veio do banco ou da cópia; ausente sem nenhuma */
+  private loaded: { fingerprint: string; items: readonly PublishedItem[] } | undefined;
   private rejected: { fingerprint: string; retryAt: number } | undefined;
   private failed = false;
+  /** Data da cópia gravada; ausente quando ela não é a da base em uso */
+  private copySavedAt: number | undefined;
+  private copyFailed = false;
+  private unavailableReported = false;
   private started = false;
   private stopped = false;
   private running: Promise<void> = Promise.resolve();
   private isRunning = false;
+  private timer: NodeJS.Timeout | undefined;
 
   constructor(private readonly options: KnowledgeSyncOptions) {}
 
   currentOrigin(): KnowledgeOrigin {
-    return this.origin;
+    return isKnowledgeAvailable() ? this.origin : 'none';
   }
 
   lastReadFailed(): boolean {
     return this.failed || !this.options.repository();
   }
 
-  /** Na subida, antes de atender: banco, última cópia ou base.json, nessa ordem */
+  /** Na subida, antes de atender: banco ou última cópia, nessa ordem. Sem nenhum dos dois, fica sem base */
   async start() {
     await this.track(async () => {
+      setKnowledgeBase(unavailableKnowledge);
       await this.read();
-      if (this.loadedFingerprint === undefined && !(await this.useCopy())) await this.useFile();
+      if (!this.loaded) await this.useCopy();
+      this.reportAvailability();
       // Só agora as verificações podem trocar a base: antes, uma delas poderia ser desfeita pela cópia
       this.started = true;
     });
+    // Com o banco fora do ar, ninguém chama sync(). O temporizador sozinho não mantém o processo vivo
+    this.timer = setInterval(() => this.reportAvailability(), AVAILABILITY_CHECK_MS);
+    this.timer.unref();
   }
 
   /** Confere se algo mudou no banco e, se mudou, troca a base. Uma por vez. Nunca rejeita */
@@ -87,7 +108,18 @@ export class KnowledgeSync {
   /** Espera a leitura em andamento e não começa outra (encerramento) */
   async stop() {
     this.stopped = true;
+    clearInterval(this.timer);
     await this.running.catch(() => {});
+  }
+
+  /** Registra uma vez no log que não há base confiável */
+  reportAvailability() {
+    if (isKnowledgeAvailable() || this.unavailableReported) return;
+    this.unavailableReported = true;
+    this.options.logger.error(
+      '[knowledge] no knowledge base: the database cannot be used and there is no copy within the allowed age. ' +
+        'Questions about the knowledge base get the "no information" reply until the database can be read',
+    );
   }
 
   private async track(work: () => Promise<void>) {
@@ -107,8 +139,9 @@ export class KnowledgeSync {
     let data: ReturnType<typeof toKnowledgeData>;
     try {
       const current = fingerprintOf(activeOn(await repository.findPublishedVersions(), today));
-      if (current === this.loadedFingerprint) {
+      if (current === this.loaded?.fingerprint) {
         this.markUpToDate();
+        await this.refreshCopy();
         return;
       }
       if (this.rejected?.fingerprint === current && Date.now() < this.rejected.retryAt) return;
@@ -129,43 +162,63 @@ export class KnowledgeSync {
       this.failed = true;
       return;
     }
-    this.loadedFingerprint = fingerprint;
+    this.loaded = { fingerprint, items };
+    this.copySavedAt = undefined;
     this.markUpToDate();
-    try {
-      await this.options.copy.save(items);
-    } catch (error) {
-      logger.error(`[knowledge] failed to save the local copy of the knowledge base. Reason: ${errorLabel(error)}`);
-    }
+    await this.refreshCopy();
   }
 
-  /** A base em uso é a do banco, mesmo que tenha vindo da cópia */
+  /** O banco acabou de confirmar a base em uso, mesmo que ela tenha vindo da cópia: o tempo dela recomeça */
   private markUpToDate() {
-    if (this.origin !== 'database') this.options.logger.info('[knowledge] using the knowledge base from the database');
-    else if (this.failed) this.options.logger.info('[knowledge] the database can be read again');
+    if (this.origin !== 'database' || this.unavailableReported) {
+      this.options.logger.info('[knowledge] using the knowledge base from the database');
+    } else if (this.failed) {
+      this.options.logger.info('[knowledge] the database can be read again');
+    }
     this.origin = 'database';
     this.rejected = undefined;
     this.failed = false;
+    this.unavailableReported = false;
+    setKnowledgeDeadline(Date.now() + this.options.maxAgeMs);
   }
 
-  private async useCopy(): Promise<boolean> {
-    const { copy, logger } = this.options;
+  /** Grava a cópia quando a base muda e, sem mudança, de hora em hora. Com falha, tenta de novo na próxima verificação */
+  private async refreshCopy() {
+    if (!this.loaded) return;
+    if (this.copySavedAt !== undefined && Date.now() - this.copySavedAt < COPY_REFRESH_MS) return;
     try {
-      const items = activeOn(await copy.load(), dayInSaoPaulo(new Date()));
-      if (!(await replaceKnowledgeBase(toKnowledgeData(items), logger))) return false;
-      this.origin = 'copy';
-      this.loadedFingerprint = fingerprintOf(items);
-      logger.warn('[knowledge] no valid knowledge base in the database: using the last valid local copy');
-      return true;
+      await this.options.copy.save(this.loaded.items);
+      this.copySavedAt = Date.now();
+      this.copyFailed = false;
     } catch (error) {
-      logger.warn(`[knowledge] the local copy of the knowledge base cannot be used. Reason: ${String(error)}`);
-      return false;
+      if (!this.copyFailed) {
+        this.options.logger.error(`[knowledge] failed to save the local copy of the knowledge base. Reason: ${errorLabel(error)}`);
+      }
+      this.copyFailed = true;
     }
   }
 
-  private async useFile() {
-    this.options.logger.error('[knowledge] no valid knowledge base in the database and no valid local copy: using base.json');
-    setKnowledgeBase(await buildKnowledgeBase(fileKnowledge, this.options.logger));
-    this.origin = 'file';
+  private async useCopy() {
+    const { copy, logger, maxAgeMs } = this.options;
+    try {
+      const { items: savedItems, savedAt } = await copy.load();
+      const lastConfirmation = `the database last confirmed it at ${savedAt.toISOString()}`;
+      if (savedAt.getTime() > Date.now() + CLOCK_TOLERANCE_MS) throw new Error(`${lastConfirmation}, which is in the future`);
+      const deadline = savedAt.getTime() + maxAgeMs;
+      if (Date.now() >= deadline) throw new Error(`${lastConfirmation}, beyond the allowed age`);
+
+      const items = activeOn(savedItems, dayInSaoPaulo(new Date()));
+      if (!(await replaceKnowledgeBase(toKnowledgeData(items), logger))) return;
+      setKnowledgeDeadline(deadline);
+      this.origin = 'copy';
+      this.loaded = { fingerprint: fingerprintOf(items), items };
+      this.copySavedAt = savedAt.getTime();
+      logger.warn(
+        `[knowledge] no valid knowledge base in the database: using the last valid local copy until ${new Date(deadline).toISOString()}`,
+      );
+    } catch (error) {
+      logger.warn(`[knowledge] the local copy of the knowledge base cannot be used. Reason: ${String(error)}`);
+    }
   }
 }
 

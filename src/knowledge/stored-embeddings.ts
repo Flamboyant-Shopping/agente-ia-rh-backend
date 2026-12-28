@@ -60,6 +60,21 @@ export async function readStoredVectors(
   return { modelId: model.id, modelChanged: false, vectors: places.map((place) => stored.get(keyOf(place))) };
 }
 
+/** Como createStoredEmbedder, mas só lê: os vetores que faltam são gerados e não são gravados. Falha do banco é erro */
+export function createReadOnlyEmbedder(
+  repository: PublishedKnowledgeRepository,
+  versions: readonly PublishedVersion[],
+): DocumentEmbedder {
+  return async (documents, embeddings) => {
+    const [probe] = await embeddings.embedDocuments([PROBE_TEXT]);
+    const { vectors } = await readStoredVectors(repository, placesOf(documents, versions), probe);
+    const missing = documents.filter((_document, index) => !vectors[index]);
+    const created = missing.length > 0 ? await embedDocuments(missing, embeddings) : [];
+    let next = 0;
+    return vectors.map((vector) => vector ?? created[next++]);
+  };
+}
+
 /**
  * Vetores do banco para as versões de uma base, com os que faltam gerados e gravados.
  * Falha do banco só vai para o log. Falha do modelo é erro: sem ele, também não há vetor para a pergunta.

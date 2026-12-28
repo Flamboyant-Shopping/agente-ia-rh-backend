@@ -16,7 +16,13 @@ import {
 } from '../src/evaluation/cases.js';
 import { CostGuard, maxCallsFor, maxCallUsd, parseClaudeRunOptions, typicalCallUsd } from '../src/evaluation/claude-run.js';
 import { assertNoDatabase, isolateEnvironment } from '../src/evaluation/isolation.js';
-import { checkSearchLimits, type SearchMetrics } from '../src/evaluation/search-limits.js';
+import {
+  checkSearchLimits,
+  toSearchMetrics,
+  type MeasuredQuestion,
+  type SearchMetrics,
+} from '../src/evaluation/search-limits.js';
+import type { SearchDecision } from '../src/evaluation/search-measure.js';
 import { messages } from '../src/pipeline/messages.js';
 
 // Regras das avaliações, sem rodar nenhuma: sem Claude, sem banco e sem o modelo de embeddings
@@ -35,6 +41,32 @@ describe('limites da busca', () => {
   };
   const failures = (change: Partial<SearchMetrics>) =>
     checkSearchLimits({ ...baseline, ...change }).filter(({ passed }) => !passed).length;
+
+  it('a conta dos limites separa as perguntas com e sem resposta na base', () => {
+    const measured = (esperado: string | null, ids: string[], decision: SearchDecision, sent = false) =>
+      ({
+        question: { esperado },
+        measure: { top: ids.map((id) => ({ item: { id } })), decision, belowThreshold: decision === 'uncertain' },
+        sent,
+      }) as MeasuredQuestion;
+    const metrics = toSearchMetrics([
+      measured('a', ['a', 'b'], 'approved', true),
+      measured('a', ['b', 'a'], 'generated', true),
+      measured('a', ['b'], 'approved'),
+      measured(null, ['b'], 'uncertain'),
+      measured(null, ['b'], 'approved'),
+      measured(null, [], 'uncertain'),
+    ]);
+    expect(metrics).toEqual({
+      withAnswer: 3,
+      withoutAnswer: 3,
+      firstHits: 1,
+      topThreeHits: 2,
+      sentToClaude: 2,
+      belowThreshold: 2,
+      wrongApproved: 2,
+    });
+  });
 
   it('a linha de base e um resultado melhor passam', () => {
     expect(failures({})).toBe(0);
@@ -208,9 +240,15 @@ describe('avaliação com o Claude', () => {
 
 describe('isolamento das avaliações', () => {
   it('tira o banco e usa a busca híbrida, mas respeita o RETRIEVER do terminal', () => {
-    const target: NodeJS.ProcessEnv = { DATABASE_URL: 'postgresql://exemplo' };
+    const target: NodeJS.ProcessEnv = { DATABASE_URL: 'postgresql://exemplo', KNOWLEDGE_SOURCE: 'database' };
     isolateEnvironment(target, { ANTHROPIC_API_KEY: '' });
-    expect(target).toMatchObject({ DATABASE_URL: '', ANTHROPIC_API_KEY: '', RETENTION_MODE: 'off', RETRIEVER: 'hibrido' });
+    expect(target).toMatchObject({
+      DATABASE_URL: '',
+      KNOWLEDGE_SOURCE: 'file',
+      ANTHROPIC_API_KEY: '',
+      RETENTION_MODE: 'off',
+      RETRIEVER: 'hibrido',
+    });
 
     const compared: NodeJS.ProcessEnv = { RETRIEVER: 'tfidf' };
     isolateEnvironment(compared);

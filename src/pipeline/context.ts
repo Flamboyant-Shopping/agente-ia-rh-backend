@@ -39,12 +39,14 @@ export interface Context {
   admission?: 'early' | 'late';
   /** Item achado pela camada 6 numa pergunta sobre o caso da pessoa, para a camada 7 aplicar */
   mainItem?: KnowledgeItem;
-  /** Memória da conversa (só trocas de conteúdo, sem respostas de itens vencidos), usada na reescrita e na camada 7 */
+  /** Memória da conversa (só trocas de conteúdo, sem respostas que não valem mais), usada na reescrita e na camada 7 */
   memory: MemoryView;
   /** Pergunta usada na busca quando a mensagem é continuação (reescrita pelo Claude ou concatenada) */
   rewrittenQuestion?: string;
   /** Preenchido pela camada 7 quando o gerador é chamado */
   llm?: LlmInfo;
+  /** Itens enviados ao gerador pela camada 7: a resposta pode ter saído de qualquer um, mesmo que ele não o declare */
+  sentItems?: KnowledgeItem[];
   llmCostUsd: number;
   /** Chamadas ao Claude feitas nesta rodada (reescrita e resposta) */
   llmCalls: LlmCall[];

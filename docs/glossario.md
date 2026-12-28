@@ -213,7 +213,19 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | busca sem os vencidos | `ExcludingRetriever` | retira depois da busca, sem recalcular nada |
 | memória no dia / resposta vencida | `asOf`, `MemoryView` / `EXPIRED_REPLY` | em `memory.ts`; prazos em `validUntil` e `summaryValidUntil`, o menor por `earliestDay` |
 | leitura da base do banco / situação | `KnowledgeSync` / `KnowledgeStatus` | campo `knowledgeBase` do `GET /api/health`: `source`, `items`, `loadedAt`, `lastReadFailed` |
-| origem da base em uso | `KnowledgeOrigin` | `database`, `copy`, `file`; a escolha é a variável `KNOWLEDGE_SOURCE` |
+| origem da base em uso | `KnowledgeOrigin` | `database`, `copy`, `file`, `none` (nenhuma base confiável); a escolha é a variável `KNOWLEDGE_SOURCE` |
+| base sem nenhum item / base disponível | `unavailableKnowledge` / `isKnowledgeAvailable` | em `knowledge-base.ts`; o limite é a variável `KNOWLEDGE_COPY_MAX_AGE_HOURS` |
+| marca da versão / versões da base | `versionMark` / `VersionsById` | começo do `contentHash`, guardado em cada troca da memória |
+| itens de onde um texto saiu / itens enviados ao Claude | `itemVersions`, `summaryItemVersions` / `sentItems` | memória da conversa e contexto da esteira |
+| versão com histórico / item com as versões | `StoredVersion` / `VersionedItem` | `KnowledgeVersionRepository`; nos testes, `MemoryVersionRepository` |
+| rascunho / substituir o rascunho | `Draft` / `replaceDraft` | comando `draft`, opção `--replace-draft` |
+| prévia do rascunho | `runPreview` | comando `preview` |
+| aprovar / inativar / devolver versão antiga | `planApproval` / `planInactivation` / `planRestore` | comandos `approve`, `inactivate` e `restore` |
+| comandos da base | `ManageCommand` / `runManage` | comando `knowledge:manage` |
+| pedido recusado | `CommandRefusal` | a mensagem é mostrada a quem rodou o comando |
+| escrito por / inativado por / motivo da inativação | `writtenBy` / `inactivatedBy` / `inactivationReason` | |
+| motivo de aprovar com limite descumprido | `limitOverrideReason` | opção `--override-limits` |
+| aviso de dado pessoal | `findPersonalData` | em `personal-data-check.ts` |
 | cópia local da base | `KnowledgeCopy` | `FileKnowledgeCopy`, em `dados-runtime/knowledge-base.json` |
 | gerador dos vetores dos documentos | `DocumentEmbedder` | `embedDocuments` (o modelo gera todos), `createStoredEmbedder` (reaproveita os do banco) |
 | vetores no banco / modelo que os gerou | `StoredEmbedding` / `EmbeddingModel` | tabelas `knowledge_embeddings` e `embedding_models` |
@@ -346,7 +358,7 @@ O `message` é o texto em português de hoje.
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `KNOWLEDGE_COPY_MAX_AGE_HOURS`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|

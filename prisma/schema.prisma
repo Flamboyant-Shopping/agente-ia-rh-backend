@@ -185,8 +185,8 @@ model KnowledgeItem {
   @@map("knowledge_items")
 }
 
-/// O Prisma não representa as travas da migration knowledge_base: uma só versão aprovada por item, responsável e data
-/// na aprovação, e versão aprovada ou inativa que não muda
+/// O Prisma não representa as travas das migrations knowledge_base e knowledge_approval: uma só versão aprovada por item,
+/// responsável e data na aprovação, autor diferente de quem aprovou, e versão aprovada ou inativa que não muda
 model KnowledgeItemVersion {
   id             String                 @id @db.Uuid
   itemId         String                 @map("item_id")
@@ -213,6 +213,13 @@ model KnowledgeItemVersion {
   validUntil     DateTime?              @map("valid_until") @db.Date
   inactivatedAt  DateTime?              @map("inactivated_at") @db.Timestamptz(3)
   createdAt      DateTime               @map("created_at") @db.Timestamptz(3)
+  /// Informado na aprovação, sempre diferente de approvedBy; vazio nas versões da carga
+  writtenBy      String?                @map("written_by")
+  /// Motivo de aprovar com um limite da busca descumprido
+  limitOverrideReason String?           @map("limit_override_reason")
+  /// Quem inativou o item e por quê; vazios na versão só substituída por outra
+  inactivatedBy  String?                @map("inactivated_by")
+  inactivationReason String?            @map("inactivation_reason")
   item           KnowledgeItem          @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   variations     KnowledgeVariation[]
   embeddings     KnowledgeEmbedding[]

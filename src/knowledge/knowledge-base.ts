@@ -10,6 +10,7 @@ import {
 } from '../rag/retriever.js';
 import type { DocumentEmbedder } from '../rag/search-index.js';
 import { buildTopicKeywords, type TopicKeywords } from './topic-keywords.js';
+import { versionMark } from './version-content.js';
 
 // Base de conhecimento em uso. Tudo o que depende do conteúdo fica num objeto só, montado por inteiro antes de valer:
 // a troca é uma única atribuição, e cada mensagem guarda a base com que começou (pipeline.ts).
@@ -17,8 +18,15 @@ import { buildTopicKeywords, type TopicKeywords } from './topic-keywords.js';
 /** Último dia (AAAA-MM-DD, em Brasília) em que cada item vale; só os que têm prazo */
 export type ValidityById = ReadonlyMap<string, string>;
 
+/**
+ * Marca do conteúdo de cada item (versionMark). A memória da conversa guarda a das respostas e só as usa enquanto a marca
+ * for a mesma, em qualquer origem da base
+ */
+export type VersionsById = ReadonlyMap<string, string>;
+
 export interface KnowledgeBase extends KnowledgeContent {
   readonly validUntil: ValidityById;
+  readonly versions: VersionsById;
   readonly topicKeywords: TopicKeywords;
   /** Busca desta base: guarda os pesos do TF-IDF e os vetores dos itens dela */
   readonly retriever: Retriever;
@@ -36,6 +44,7 @@ export function assembleKnowledgeBase(
     topicKeywords: buildTopicKeywords(content.topics),
     retriever,
     validUntil,
+    versions: new Map(content.items.map((item) => [item.id, versionMark(item)])),
   });
 }
 
@@ -46,6 +55,7 @@ export function knowledgeOn(base: KnowledgeBase, day: string): KnowledgeBase {
   return Object.freeze({
     ...base,
     items: Object.freeze(base.items.filter(({ id }) => !expiredIds.has(id))),
+    versions: new Map([...base.versions].filter(([id]) => !expiredIds.has(id))),
     retriever: new ExcludingRetriever(base.retriever, expiredIds),
   });
 }
@@ -65,22 +75,41 @@ export async function buildKnowledgeBase(
   return assembleKnowledgeBase(content, retriever, validUntil);
 }
 
+/**
+ * Base sem nenhum item, para quando não há base confiável (KNOWLEDGE_SOURCE=database, sem banco e sem cópia válida).
+ * O que depende da base cai na camada 8; comandos, identificação e atendente não dependem dela. Os temas continuam: com os
+ * termos deles, a camada 8 reconhece a dúvida e a camada 4, o dado pessoal
+ */
+export const unavailableKnowledge = assembleKnowledgeBase({ items: Object.freeze([]), topics }, new TfidfRetriever([]));
+
 // Até o app subir, a base dos arquivos com a busca por palavras, que não carrega modelo
 let current = assembleKnowledgeBase(fileKnowledge, new TfidfRetriever(fileKnowledge.items));
 let loadedAt = new Date();
+/** Instante em que a base em uso deixa de valer sem uma nova confirmação do banco; Infinity: sem limite */
+let deadline = Infinity;
 
-/**
- * Base em uso agora, sem os itens vencidos em today: o prazo não depende do banco nem da próxima troca.
- * Quem trata uma mensagem ou um pedido chama uma vez, no começo, e usa a mesma até o fim.
- */
-export function currentKnowledgeBase(today = dayInSaoPaulo(new Date())): KnowledgeBase {
-  return knowledgeOn(current, today);
+/** false quando não há base confiável ou o tempo dela sem confirmação do banco acabou */
+export function isKnowledgeAvailable(): boolean {
+  return current !== unavailableKnowledge && Date.now() < deadline;
 }
 
-/** Põe em uso uma base já montada */
+/**
+ * Base em uso agora, sem os itens vencidos em today: nem o prazo dos itens nem o limite sem o banco dependem da próxima
+ * troca. Quem trata uma mensagem ou um pedido chama uma vez, no começo, e usa a mesma até o fim.
+ */
+export function currentKnowledgeBase(today = dayInSaoPaulo(new Date())): KnowledgeBase {
+  return isKnowledgeAvailable() ? knowledgeOn(current, today) : unavailableKnowledge;
+}
+
+/** Põe em uso uma base já montada, sem limite de tempo: com a base do banco, o KnowledgeSync o define em seguida */
 export function setKnowledgeBase(next: KnowledgeBase) {
   current = next;
   loadedAt = new Date();
+  deadline = Infinity;
+}
+
+export function setKnowledgeDeadline(next: number) {
+  deadline = next;
 }
 
 /** Quando a base em uso entrou em uso */

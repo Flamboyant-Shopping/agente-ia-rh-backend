@@ -61,6 +61,11 @@ export const envSchema = z.object({
     (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
     z.enum(['file', 'database']).default('file'),
   ),
+  // Com database: horas em que a base continua valendo sem confirmação do banco. Depois, "sem informação" até ele voltar
+  KNOWLEDGE_COPY_MAX_AGE_HOURS: z.preprocess(
+    (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+    z.coerce.number().positive().default(72),
+  ),
   // Conversa retomada do banco: com a última mensagem mais antiga que isto, o colaborador confirma os dados de novo
   VERIFICATION_TTL_MINUTES: z.coerce.number().positive().default(30),
   // Exclusão por prazo. Conferidas em src/retention/policy.ts, e não aqui: um valor ausente ou errado para a exclusão,

@@ -33,7 +33,8 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
       .map((id) => {
         const versions = this.versions.filter(({ itemId }) => itemId === id).sort((a, b) => b.version - a.version);
         const approved = versions.find(({ status }) => status === 'approved');
-        return { id, position: this.positions.get(id)!, latest: versions[0], approved };
+        const changedOutsideLoad = versions.some(({ source }) => source !== 'base_json');
+        return { id, position: this.positions.get(id)!, latest: versions[0], approved, changedOutsideLoad };
       })
       .sort((a, b) => a.position - b.position);
   }

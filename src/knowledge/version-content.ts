@@ -100,6 +100,12 @@ export function contentHash(content: VersionContent): string {
   return createHash('sha256').update(canonicalJson(Object.fromEntries(fields))).digest('hex');
 }
 
+/** 48 bits bastam para diferenciar as versões de um item, e a marca é gravada em cada troca da memória */
+const VERSION_MARK_LENGTH = 12;
+
+/** Marca curta do conteúdo do item: muda com qualquer campo e é a mesma no banco, na cópia e no arquivo */
+export const versionMark = (item: KnowledgeItem) => contentHash(toVersionContent(item)).slice(0, VERSION_MARK_LENGTH);
+
 export interface FieldDifference {
   /** Nome no base.json */
   field: string;

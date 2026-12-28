@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-200) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-210) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -361,7 +361,7 @@ Convenções:
 
 | ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TC-163 | Leitura da base do banco | Subida, troca, queda, cópia e base recusada | CT-190, CT-192, CT-193, CT-194, CT-196 | Alta | 1. Subir com o banco. Esperado: a mesma base do arquivo, sem os itens vencidos, e a cópia gravada.<br>2. Mudar uma versão, tirar um item, inverter a ordem e virar o dia. Esperado: base trocada sem reiniciar.<br>3. Subir sem o banco, com cópia, sem cópia e com cópia estragada. Esperado: a cópia ou o `base.json`, e a base do banco quando ele volta.<br>4. Esvaziar a base, usar tema que não existe e hash errado. Esperado: a atual e a cópia continuam. | Automatizado | `knowledge-sync.test.ts`, `routes/health.test.ts` |
+| TC-163 | Leitura da base do banco | Subida, troca, queda, cópia e base recusada | CT-190, CT-192, CT-193, CT-194, CT-196 | Alta | 1. Subir com o banco. Esperado: a mesma base do arquivo, sem os itens vencidos, e a cópia gravada.<br>2. Mudar uma versão, tirar um item, inverter a ordem e virar o dia. Esperado: base trocada sem reiniciar.<br>3. Subir sem o banco, com cópia, sem cópia e com cópia estragada. Esperado: a cópia ou nenhuma base, nunca o `base.json`, e a base do banco quando ele volta.<br>4. Esvaziar a base, usar tema que não existe e hash errado. Esperado: a atual e a cópia continuam. | Automatizado | `knowledge-sync.test.ts`, `routes/health.test.ts` |
 | TC-164 | Vetores no banco | Gerar, reaproveitar e perceber a troca do modelo | CT-195 | Alta | 1. Carregar duas vezes. Esperado: na segunda, só a frase fixa é gerada.<br>2. Trocar uma versão. Esperado: só os vetores dela.<br>3. Trocar o modelo sem mudar o nome e voltar. Esperado: aviso e todos gerados; na volta, os antigos servem.<br>4. Falhar ao ler e ao gravar. Esperado: a busca funciona com os vetores gerados. | Automatizado | `stored-embeddings.test.ts` › "vetores no banco", `knowledge-repository.test.ts` › "pela API" |
 | TC-165 | Comparação com o arquivo | Conteúdo, ordem, pesos, vetores e perguntas | CT-197 | Alta | 1. Bases iguais, com e sem vetores gravados. Esperado: aprovada e incompleta, sem gravar.<br>2. Mudar resposta, ordem dos itens, ordem das variações, um vetor em 0,0002, o modelo e a quantidade de perguntas. Esperado: reprovada. | Automatizado | `stored-embeddings.test.ts` › "comparação com o base.json" |
 | TC-166 | Ordem da base | Migration, carga e conferência | CT-191 | Alta | 1. Ler a migration. Esperado: cada item no lugar que tem no `base.json`.<br>2. Mudar a ordem no arquivo. Esperado: a conferência aponta; a carga acompanha sem criar versão. | Automatizado | `knowledge-migration.test.ts`, `knowledge-load.test.ts` |
@@ -369,6 +369,19 @@ Convenções:
 | TC-168 | Leitura do banco no servidor | Comparar, ligar, trocar, derrubar o banco e voltar | CT-190 a CT-197 | Alta | Seguir a seção 11 de `docs/publicacao.md`. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 11 |
 | TC-169 | Publicação no servidor | Script de verdade | CT-198 | Alta | 1. Rodar em outra máquina. Esperado: para e mostra o nome dela.<br>2. Rodar com um pacote cortado. Esperado: para sem alterar nada.<br>3. Publicar de dentro da pasta da API. Esperado: API saudável e resumo com o commit.<br>4. Voltar com o comando da seção 4. Esperado: a versão anterior no ar. | Manual | `docs/publicacao.md`, seção 4 |
 | TC-170 | Validade em cada mensagem | Virada do dia, com e sem banco | CT-199, CT-200 | Alta | 1. Item com prazo até 28/12, base do banco e da cópia, banco fora do ar. Esperado: em uso às 23:59 de Brasília, fora às 00:00, sem troca da base.<br>2. Nos dois horários, perguntar o valor do vale, a admissão, a lista de benefícios e uma continuação, e abrir `/api/base`. Esperado: depois da virada, nada usa o item.<br>3. Virar o dia durante a busca. Esperado: a mensagem termina com o item; a seguinte não o usa.<br>4. Comparar a busca com e sem o item, por palavras e no híbrido. Esperado: os outros iguais; se ele era o 1º, nenhuma resposta pronta.<br>5. Continuar a conversa com o Claude falso, com resumo e depois de um reinício. Esperado: a resposta vencida não vai.<br>6. Vencer todos os itens. Esperado: camada 8 e `/api/base` sem itens. | Automatizado | `knowledge-validity.test.ts`; `knowledge-sync.test.ts` › "conferência periódica"; `conversation-resume.test.ts` |
+
+### 1.38 Rascunhos, aprovação e banco como fonte oficial
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-171 | Tempo sem o banco | Limite na memória e na cópia, e atendimento sem base | CT-201, CT-202 | Alta | 1. Subir com cópia antes e depois do limite e com data no futuro. Esperado: usada só a primeira.<br>2. Passar do limite com a API no ar. Esperado: `none`, um erro no log e "sem informação"; identificação, comandos e atendente funcionam.<br>3. Voltar o banco. Esperado: a base volta. | Automatizado | `knowledge-sync.test.ts` › "tempo sem confirmação do banco", "API" |
+| TC-172 | Versão antiga fora do Claude | Histórico, resumo e retomada | CT-203 | Alta | 1. Conversar, trocar um item e continuar. Esperado: a resposta antiga não vai no histórico nem no resumo.<br>2. Trocar outro item. Esperado: a resposta continua.<br>3. Retomar conversa gravada, inclusive sem as versões. Esperado: a resposta antiga não vai. | Automatizado | `knowledge-memory.test.ts`, `conversation-resume.test.ts` |
+| TC-173 | Rascunho e prévia | Criar, recusar, substituir e comparar | CT-204, CT-205 | Alta | 1. Criar de item novo e de versão nova. Esperado: a aprovada não muda.<br>2. Repetir sem e com `--replace-draft`. Esperado: recusa e troca.<br>3. Arquivo fora do formato. Esperado: recusa.<br>4. Prévia com e sem limite descumprido. Esperado: mudanças, saída 0 ou 1 e nada gravado. | Automatizado | `knowledge-manage.test.ts` › "rascunho", "prévia"; `evaluation-rules.test.ts` |
+| TC-174 | Aprovação, inativação e devolução | Pessoas, limites, mudança no meio e histórico | CT-206, CT-207 | Alta | 1. Mesma pessoa, com acento e maiúsculas diferentes. Esperado: recusa.<br>2. Limite descumprido sem e com o motivo. Esperado: recusa; aprova e registra.<br>3. Mudar a base ou o rascunho durante a prévia. Esperado: nada aprovado.<br>4. Inativar, devolver e ver o histórico. Esperado: nomes, motivos e rascunho novo.<br>5. Ler a migration. Esperado: as travas no banco. | Automatizado | `knowledge-manage.test.ts` › "argumentos", "aprovação", "inativar, devolver e consultar"; `knowledge-repository.test.ts`; `knowledge-migration.test.ts` |
+| TC-175 | Aviso de dado pessoal | Tipos e comandos | CT-208 | Alta | 1. Textos com CPF, telefone, e-mail e data. Esperado: aviso em todos os comandos, sem o valor.<br>2. Valores e dias soltos. Esperado: nenhum aviso. | Automatizado | `knowledge-manage.test.ts` › "aviso de dado pessoal" |
+| TC-176 | Marcador no rascunho | Tudo o que sai da API | CT-209 | Alta | 1. Pôr um marcador em rascunhos e conversar pelas camadas 6 e 7. Esperado: ausente do chat, de `/api/base`, do prompt, do log e da cópia.<br>2. Aprovar. Esperado: aparece no atendimento, e não no log. | Automatizado | `knowledge-manage.test.ts` › "um rascunho nunca chega ao atendimento" |
+| TC-177 | Avaliações sem o banco | Isolamento do ambiente | CT-210 | Média | 1. Isolar com `KNOWLEDGE_SOURCE=database` e `DATABASE_URL`. Esperado: `file` e sem banco. | Automatizado | `evaluation-rules.test.ts` |
+| TC-178 | Aprovação no servidor | Comandos, limite de tempo e emergência de verdade | CT-201 a CT-209 | Alta | Seguir a seção 12 e os passos 6 e 7 da seção 11 de `docs/publicacao.md`. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seções 11 e 12 |
 
 ## 2. Matriz de rastreabilidade CT × TC
 
@@ -424,6 +437,9 @@ Convenções:
 | CT-189 | TC-161, TC-162 | CT-190 | TC-163, TC-168 | CT-191 | TC-166, TC-168 | CT-192 | TC-163, TC-168 |
 | CT-193 | TC-163, TC-168 | CT-194 | TC-163, TC-168 | CT-195 | TC-164, TC-168 | CT-196 | TC-163, TC-168 |
 | CT-197 | TC-165, TC-168 | CT-198 | TC-167, TC-169 | CT-199 | TC-170 | CT-200 | TC-170 |
+| CT-201 | TC-171, TC-178 | CT-202 | TC-171, TC-178 | CT-203 | TC-172, TC-178 | CT-204 | TC-173, TC-178 |
+| CT-205 | TC-173, TC-178 | CT-206 | TC-174, TC-178 | CT-207 | TC-174, TC-178 | CT-208 | TC-175, TC-178 |
+| CT-209 | TC-176, TC-178 | CT-210 | TC-177 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -433,9 +449,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 200 |
-| Casos de teste | 170 |
-| Automatizados | 140 |
-| Manuais | 30 |
-| Prioridade Alta | 123 |
+| Condições de teste | 210 |
+| Casos de teste | 178 |
+| Automatizados | 147 |
+| Manuais | 31 |
+| Prioridade Alta | 130 |
 | Condições sem caso | 0 |

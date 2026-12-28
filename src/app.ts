@@ -102,6 +102,7 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
         repository: () => database?.availableClient()?.knowledge,
         // Na mesma pasta do estado, a única com escrita no contêiner
         copy: opcoes.databaseKnowledge?.copy ?? new FileKnowledgeCopy(join(dirname(env.ESTADO_ARQUIVO), 'knowledge-base.json')),
+        maxAgeMs: env.KNOWLEDGE_COPY_MAX_AGE_HOURS * 60 * 60_000,
         logger: databaseLogger,
       })
     : undefined;
@@ -141,8 +142,9 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     app.addHook('onClose', () => recorder.waitForWrites());
     app.addHook('onClose', () => reconciliation.waitForWrites());
     app.addHook('onClose', () => retention.stop());
-    app.addHook('onClose', async () => knowledgeSync?.stop());
   }
+  // Mesmo sem banco: há um temporizador para parar
+  app.addHook('onClose', async () => knowledgeSync?.stop());
 
   // Gasto do dia e bloqueios voltam do armazenamento; arquivo ausente ou ilegível sobe vazio, com aviso no log
   const estado = new RuntimeState(storage, dailyBudget, registro, reconciliation);
@@ -157,7 +159,7 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
       );
     }
   }
-  // Depois da espera acima: com o banco fora do ar, a base vem da última cópia ou do base.json
+  // Depois da espera acima: com o banco fora do ar, a base vem da última cópia; sem ela, a API atende sem base
   await knowledgeSync?.start();
   // Ao fechar (Ctrl+C, SIGTERM), espera a última gravação terminar
   app.addHook('onClose', async () => {

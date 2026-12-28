@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { knowledgeItems } from '../src/data/loader.js';
-import { LoadInProgressError, type NewVersion } from '../src/database/knowledge.js';
+import { LoadInProgressError, type NewVersion, type VersionChange } from '../src/database/knowledge.js';
 import { PrismaKnowledgeRepository } from '../src/database/prisma-knowledge-repository.js';
+import { PrismaKnowledgeVersionRepository } from '../src/database/prisma-knowledge-version-repository.js';
 import { PrismaPublishedKnowledgeRepository } from '../src/database/prisma-published-knowledge-repository.js';
 import { contentHash, toVersionContent } from '../src/knowledge/version-content.js';
 
@@ -102,6 +103,102 @@ describe('gravação da carga no banco', () => {
     const save = repository.saveVersions('carga', () => ({ positions: [], newVersions: [replacement] }));
     await expect(save).rejects.toThrow('mudou durante a carga');
     expect(names(calls)).not.toContain('version.update');
+  });
+});
+
+describe('gravação dos rascunhos e da aprovação', () => {
+  function fakeVersions({ locked = true, count = 1 } = {}) {
+    const calls: { name: string; args: { data?: unknown; where?: unknown } }[] = [];
+    const record = (name: string, result: unknown) => async (args: object) => {
+      calls.push({ name, args });
+      return result;
+    };
+    const client = {
+      $queryRaw: async () => [{ locked }],
+      knowledgeItem: { findMany: async () => [], create: record('item.create', {}) },
+      knowledgeItemVersion: {
+        create: record('version.create', {}),
+        updateMany: record('version.updateMany', { count }),
+        deleteMany: record('version.deleteMany', { count }),
+      },
+      knowledgeVariation: { createMany: record('variation.createMany', {}) },
+    };
+    const prisma = { $transaction: async (run: (tx: typeof client) => Promise<unknown>) => run(client) };
+    return { repository: new PrismaKnowledgeVersionRepository(prisma as never), calls };
+  }
+  const draft: VersionChange = { action: 'save-draft', itemId: item.id, version: 1, content, validUntil: '2027-01-31' };
+  const approval: VersionChange = {
+    action: 'approve',
+    itemId: item.id,
+    draftId: 'rascunho',
+    replacedVersionId: 'anterior',
+    writtenBy: 'Pessoa Um',
+    approvedBy: 'Pessoa Dois',
+    limitOverrideReason: null,
+  };
+
+  it('item novo com rascunho: cria o item, a versão manual e as variações', async () => {
+    const { repository, calls } = fakeVersions();
+    await repository.changeVersions(() => ({ ...draft, position: 16 }));
+    expect(names(calls)).toEqual(['item.create', 'version.create', 'variation.createMany']);
+    expect(calls[1].args.data).toMatchObject({
+      status: 'draft',
+      source: 'manual',
+      contentHash: contentHash(content),
+      validUntil: new Date('2027-01-31T00:00:00.000Z'),
+    });
+  });
+
+  it('ao substituir, apaga só um rascunho, antes de gravar o outro', async () => {
+    const { repository, calls } = fakeVersions();
+    await repository.changeVersions(() => ({ ...draft, replacedDraftId: 'antigo' }));
+    expect(names(calls)).toEqual(['version.deleteMany', 'version.create', 'variation.createMany']);
+    expect(calls[0].args.where).toEqual({ id: 'antigo', status: 'draft' });
+  });
+
+  it('na aprovação, a anterior sai antes, e a nova guarda os dois nomes', async () => {
+    const { repository, calls } = fakeVersions();
+    await repository.changeVersions(() => approval);
+    expect(calls.map(({ args }) => args)).toEqual([
+      { where: { id: 'anterior', status: 'approved' }, data: { status: 'inactive', inactivatedAt: expect.any(Date) } },
+      {
+        where: { id: 'rascunho', status: 'draft' },
+        data: {
+          status: 'approved',
+          writtenBy: 'Pessoa Um',
+          approvedBy: 'Pessoa Dois',
+          approvedAt: expect.any(Date),
+          limitOverrideReason: null,
+        },
+      },
+    ]);
+  });
+
+  it('inativar grava o nome e o motivo', async () => {
+    const { repository, calls } = fakeVersions();
+    await repository.changeVersions(() => ({
+      action: 'inactivate',
+      itemId: item.id,
+      versionId: 'v1',
+      inactivatedBy: 'Pessoa Um',
+      reason: 'Encerrado.',
+    }));
+    expect(calls[0].args).toEqual({
+      where: { id: 'v1', status: 'approved' },
+      data: { status: 'inactive', inactivatedAt: expect.any(Date), inactivatedBy: 'Pessoa Um', inactivationReason: 'Encerrado.' },
+    });
+  });
+
+  it('se a linha já não está como se esperava, a transação falha', async () => {
+    const { repository, calls } = fakeVersions({ count: 0 });
+    await expect(repository.changeVersions(() => approval)).rejects.toThrow('mudou durante a gravação');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('com outra gravação em andamento, não lê nem grava', async () => {
+    const { repository, calls } = fakeVersions({ locked: false });
+    await expect(repository.changeVersions(() => approval)).rejects.toThrow(LoadInProgressError);
+    expect(calls).toEqual([]);
   });
 });
 
