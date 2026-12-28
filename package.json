@@ -21,7 +21,9 @@
     "avaliar:busca": "tsx src/scripts/eval-search.ts",
     "eval:search-reference": "tsx src/scripts/save-search-reference.ts",
     "test:rag": "vitest run --config vitest.rag.config.ts --reporter=verbose",
-    "avaliar:ponta-a-ponta": "tsx src/scripts/eval-e2e.ts"
+    "avaliar:ponta-a-ponta": "tsx src/scripts/eval-e2e.ts",
+    "knowledge:load": "tsx src/scripts/load-knowledge-base.ts",
+    "knowledge:check": "tsx src/scripts/check-knowledge-base.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

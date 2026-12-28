@@ -111,23 +111,20 @@ function sentSnippets(items: RankedItem[], options: GenerationOptions): RankedIt
   return options.benefitsList ? items : items.slice(0, env.MAX_TRECHOS);
 }
 
-/** Mensagem do usuário: perfil resumido (sem dados de confirmação), trechos, conversa e pergunta */
+/**
+ * O único dado do perfil que vai para o Claude, para tratar a pessoa pelo nome. Cargo, nível, contrato, área e unidade
+ * só servem para o filtro de público, que já escolheu os trechos: enviados, o Claude os citava na resposta.
+ */
+export type ClaudeProfile = Pick<RegisteredEmployee, 'primeiroNome'>;
+
+/** Mensagem do usuário: primeiro nome, trechos, conversa e pergunta */
 export function buildUserMessage(
   question: string,
-  employee: RegisteredEmployee,
+  employee: ClaudeProfile,
   items: RankedItem[],
   history: Turn[],
   options: GenerationOptions = {},
 ): string {
-  const employeeSummary = [
-    `Primeiro nome: ${employee.primeiroNome}`,
-    `Cargo: ${employee.cargo}`,
-    `Nível: ${employee.nivel}`,
-    `Contrato: ${employee.contrato}`,
-    `Área: ${employee.area}`,
-    `Unidade: ${employee.unidade}`,
-  ].join('\n');
-
   const snippets = sentSnippets(items, options)
     .map(
       ({ item }) =>
@@ -138,7 +135,7 @@ export function buildUserMessage(
   const conversation = formatConversation(history.slice(-MAX_TURNS));
 
   return [
-    `<perfil>\n${employeeSummary}\n</perfil>`,
+    `<perfil>\nPrimeiro nome: ${employee.primeiroNome}\n</perfil>`,
     `<trechos>\n${snippets || '(nenhum trecho encontrado)'}\n</trechos>`,
     ...(options.summary ? [`<resumo_da_conversa>\n${options.summary}\n</resumo_da_conversa>`] : []),
     `<conversa>\n${conversation || '(início da conversa)'}\n</conversa>`,

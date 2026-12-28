@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-183) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-189) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -346,6 +346,17 @@ Convenções:
 | TC-155 | Item guardado na conversa | Igual, alterado, removido, de outro público e sensível | CT-182 | Alta | 1. Perguntar o valor do vale, trocar a base e continuar com "como falei, nesse caso?". Esperado: item igual, usado; alterado, só o texto novo; nos outros casos, camada 8, sem item. | Automatizado | `knowledge-base.test.ts` › "conversa que guardou um item da base anterior" |
 | TC-156 | Referência da busca | Comparação das 94 perguntas | CT-183 | Alta | 1. Resultado igual. Esperado: nenhuma diferença.<br>2. Mudar o 1º lugar, a similaridade, a decisão ou o uso da pergunta anterior, em cada modo. Esperado: uma diferença.<br>3. Pergunta a mais, a menos ou outro modelo. Esperado: diferença. | Automatizado | `search-reference.test.ts` |
 
+### 1.36 Dados do perfil no Claude e base no banco
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-157 | Dados do perfil no Claude | Só o primeiro nome | CT-184 | Alta | 1. Gerar a resposta comum, a do balão da confirmação e a lista de benefícios com um texto único em cada campo do perfil. Esperado: só o do primeiro nome aparece.<br>2. Numa conversa com resposta, reescrita e resumo, procurar os valores reais do perfil. Esperado: só o primeiro nome. | Automatizado | `routes/chat-claude-profile.test.ts` |
+| TC-158 | Carga da base | Simular, gravar, repetir, versão nova, conflito e aviso | CT-185, CT-186 | Alta | 1. Sem `--write`. Esperado: 16 novos no texto, nada gravado.<br>2. Com `--write`, duas vezes. Esperado: 16 aprovados, 14 com "a validar"; na segunda, nada muda.<br>3. Mudar um item no arquivo. Esperado: versão 2 aprovada, versão 1 inativa.<br>4. Mudar também no banco, por outra origem, ou inativar. Esperado: conflito, sem sobrescrever.<br>5. Tirar do arquivo. Esperado: só aviso.<br>6. Falhar no meio. Esperado: nada gravado. | Automatizado | `knowledge-load.test.ts` › "carga da base" |
+| TC-159 | Gravação da carga | Ordem, transação e trava | CT-186 | Alta | 1. Gravar com um cliente falso. Esperado: uma transação; trava, rascunho, variações, inativação da anterior e aprovação, nessa ordem.<br>2. Trava ocupada ou versão anterior alterada no meio. Esperado: erro, sem aprovar nada. | Automatizado | `knowledge-repository.test.ts` |
+| TC-160 | Conferência da base | Campo a campo | CT-187 | Alta | 1. Depois da carga. Esperado: nenhuma diferença.<br>2. Mudar cada campo, um por vez. Esperado: uma diferença, com o nome do campo.<br>3. Item ausente, a mais, sem versão aprovada, hash errado e tabelas vazias. Esperado: apontados. | Automatizado | `knowledge-load.test.ts` › "conferência com o base.json" |
+| TC-161 | Migration e isolamento | Texto da migration e uso das tabelas | CT-188, CT-189 | Alta | 1. Ler a migration. Esperado: as travas existem, e nenhuma tabela antiga ou permissão muda.<br>2. Ler o código. Esperado: só os comandos usam a carga e a conferência; a exclusão não cita as tabelas; o backup não escolhe tabelas. | Automatizado | `knowledge-migration.test.ts` |
+| TC-162 | Base no banco do servidor | Comandos, travas e backup de verdade | CT-185 a CT-189 | Alta | Seguir a seção 10 de `docs/publicacao.md`: simular, gravar, repetir, conferir, travas, duas cargas e backup. Esperado: o descrito em cada passo, e o atendimento igual ao de antes. | Manual | `docs/publicacao.md`, seção 10 |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -395,7 +406,9 @@ Convenções:
 | CT-169 | TC-141, TC-143 | CT-170 | TC-142 | CT-171 | TC-144 | CT-172 | TC-145, TC-149 |
 | CT-173 | TC-146, TC-149 | CT-174 | TC-147, TC-149 | CT-175 | TC-148, TC-149 | CT-176 | TC-148, TC-149 |
 | CT-177 | TC-150, TC-149 | CT-178 | TC-151, TC-149 | CT-179 | TC-152, TC-149 | CT-180 | TC-153 |
-| CT-181 | TC-154 | CT-182 | TC-155 | CT-183 | TC-156, TC-149 | | |
+| CT-181 | TC-154 | CT-182 | TC-155 | CT-183 | TC-156, TC-149 | CT-184 | TC-157 |
+| CT-185 | TC-158, TC-162 | CT-186 | TC-158, TC-159, TC-162 | CT-187 | TC-160, TC-162 | CT-188 | TC-161, TC-162 |
+| CT-189 | TC-161, TC-162 | | | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -405,9 +418,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 183 |
-| Casos de teste | 156 |
-| Automatizados | 129 |
-| Manuais | 27 |
-| Prioridade Alta | 109 |
+| Condições de teste | 189 |
+| Casos de teste | 162 |
+| Automatizados | 134 |
+| Manuais | 28 |
+| Prioridade Alta | 115 |
 | Condições sem caso | 0 |

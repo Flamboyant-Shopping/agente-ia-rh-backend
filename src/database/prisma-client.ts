@@ -1,5 +1,8 @@
+import type { PrismaClient } from '../generated/prisma/client.js';
 import type { DatabaseClient } from './database.js';
+import type { KnowledgeRepository } from './knowledge.js';
 import { PrismaConversationRepository } from './prisma-conversation-repository.js';
+import { PrismaKnowledgeRepository } from './prisma-knowledge-repository.js';
 import { PrismaRecordsRepository } from './prisma-records-repository.js';
 import { PrismaRetentionRepository } from './prisma-retention-repository.js';
 
@@ -11,21 +14,26 @@ const CONNECTION_TIMEOUT_MS = 5000;
 const QUERY_TIMEOUT_MS = 10_000;
 
 /**
- * Cria o cliente do Prisma. Os imports são feitos só aqui: sem DATABASE_URL, nada do Prisma é carregado.
+ * Os imports são feitos só aqui: sem DATABASE_URL, nada do Prisma é carregado.
  * O código em src/generated é criado por npm run db:generate.
  */
-export async function createPrismaClient(databaseUrl: string): Promise<DatabaseClient> {
+async function connect(databaseUrl: string, maxConnections: number): Promise<PrismaClient> {
   const [{ PrismaPg }, { PrismaClient }] = await Promise.all([
     import('@prisma/adapter-pg'),
     import('../generated/prisma/client.js'),
   ]);
   const adapter = new PrismaPg({
     connectionString: databaseUrl,
-    max: MAX_CONNECTIONS,
+    max: maxConnections,
     connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
     query_timeout: QUERY_TIMEOUT_MS,
   });
-  const prisma = new PrismaClient({ adapter });
+  return new PrismaClient({ adapter });
+}
+
+/** Cliente da API */
+export async function createPrismaClient(databaseUrl: string): Promise<DatabaseClient> {
+  const prisma = await connect(databaseUrl, MAX_CONNECTIONS);
   return {
     $queryRaw: (query, ...values) => prisma.$queryRaw(query, ...values),
     $disconnect: () => prisma.$disconnect(),
@@ -33,4 +41,15 @@ export async function createPrismaClient(databaseUrl: string): Promise<DatabaseC
     records: new PrismaRecordsRepository(prisma),
     retention: new PrismaRetentionRepository(prisma),
   };
+}
+
+export interface KnowledgeConnection {
+  repository: KnowledgeRepository;
+  disconnect(): Promise<void>;
+}
+
+/** Conexão dos comandos da base, separada da API e com uma conexão só */
+export async function connectKnowledge(databaseUrl: string): Promise<KnowledgeConnection> {
+  const prisma = await connect(databaseUrl, 1);
+  return { repository: new PrismaKnowledgeRepository(prisma), disconnect: () => prisma.$disconnect() };
 }
