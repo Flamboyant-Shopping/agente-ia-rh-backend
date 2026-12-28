@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-210) |
+| Base | [02-plano-de-teste.md](02-plano-de-teste.md) (condições CT-01 a CT-215) |
 | Execução automatizada | `npm test` (todos) ou `npm run test:rotas` (rotas), no back-end |
 | Execução manual | Ambiente da seção 4 do Plano; reiniciar a API antes de cada bloco |
 | Data | 26/10/2026 |
@@ -381,7 +381,10 @@ Convenções:
 | TC-175 | Aviso de dado pessoal | Tipos e comandos | CT-208 | Alta | 1. Textos com CPF, telefone, e-mail e data. Esperado: aviso em todos os comandos, sem o valor.<br>2. Valores e dias soltos. Esperado: nenhum aviso. | Automatizado | `knowledge-manage.test.ts` › "aviso de dado pessoal" |
 | TC-176 | Marcador no rascunho | Tudo o que sai da API | CT-209 | Alta | 1. Pôr um marcador em rascunhos e conversar pelas camadas 6 e 7. Esperado: ausente do chat, de `/api/base`, do prompt, do log e da cópia.<br>2. Aprovar. Esperado: aparece no atendimento, e não no log. | Automatizado | `knowledge-manage.test.ts` › "um rascunho nunca chega ao atendimento" |
 | TC-177 | Avaliações sem o banco | Isolamento do ambiente | CT-210 | Média | 1. Isolar com `KNOWLEDGE_SOURCE=database` e `DATABASE_URL`. Esperado: `file` e sem banco. | Automatizado | `evaluation-rules.test.ts` |
-| TC-178 | Aprovação no servidor | Comandos, limite de tempo e emergência de verdade | CT-201 a CT-209 | Alta | Seguir a seção 12 e os passos 6 e 7 da seção 11 de `docs/publicacao.md`. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seções 11 e 12 |
+| TC-178 | Aprovação no servidor | Comandos, limite de tempo e emergência de verdade | CT-201 a CT-209, CT-211 a CT-215 | Alta | Seguir a seção 12 e os passos 6 e 7 da seção 11 de `docs/publicacao.md`. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seções 11 e 12 |
+| TC-179 | Prévia da inativação | Limites, perguntas sem o item e motivo | CT-211, CT-212 | Alta | 1. Inativar com limite descumprido, sem e com o motivo. Esperado: recusa; inativa e guarda os dois motivos.<br>2. `preview --without-item`. Esperado: perguntas do item separadas e nada gravado.<br>3. Contar "sem certeza", ida ao Claude e resposta pronta com outro item. Esperado: acerto, erro e limite descumprido.<br>4. Mudar a base durante a prévia. Esperado: nada inativado.<br>5. Ler a migration. Esperado: só a coluna nova e as mesmas travas. | Automatizado | `knowledge-manage.test.ts` › "inativar, devolver e consultar"; `evaluation-rules.test.ts` › "limites da busca"; `knowledge-migration.test.ts` |
+| TC-180 | Descartar rascunho | Opção explícita e só rascunho | CT-213 | Alta | 1. Sem `--confirm`. Esperado: mostra e não apaga.<br>2. Com `--confirm`. Esperado: só o rascunho sai; item novo sai da lista.<br>3. Sem rascunho ou com ele trocado no meio. Esperado: recusa. | Automatizado | `knowledge-manage.test.ts` › "descartar um rascunho"; `knowledge-repository.test.ts` |
+| TC-181 | Inativação de emergência | Sem prévia, travas, histórico e medição depois | CT-214, CT-215 | Alta | 1. Sem motivo, motivo vazio ou junto com `--override-limits`. Esperado: recusa.<br>2. Com o modelo quebrado. Esperado: inativa sem usar o modelo, avisa e mostra o comando da medição.<br>3. Último item ou versão trocada no meio. Esperado: nada muda.<br>4. Histórico. Esperado: "SEM PRÉVIA", com o motivo.<br>5. `inactivate` normal com o modelo quebrado. Esperado: erro que cita `--skip-preview`.<br>6. `preview --without-item` do item inativo. Esperado: base atual medida, nada gravado. | Automatizado | `knowledge-manage.test.ts` › "inativar sem prévia, na emergência"; `knowledge-repository.test.ts`; `knowledge-migration.test.ts` |
 
 ## 2. Matriz de rastreabilidade CT × TC
 
@@ -439,7 +442,8 @@ Convenções:
 | CT-197 | TC-165, TC-168 | CT-198 | TC-167, TC-169 | CT-199 | TC-170 | CT-200 | TC-170 |
 | CT-201 | TC-171, TC-178 | CT-202 | TC-171, TC-178 | CT-203 | TC-172, TC-178 | CT-204 | TC-173, TC-178 |
 | CT-205 | TC-173, TC-178 | CT-206 | TC-174, TC-178 | CT-207 | TC-174, TC-178 | CT-208 | TC-175, TC-178 |
-| CT-209 | TC-176, TC-178 | CT-210 | TC-177 | | | | |
+| CT-209 | TC-176, TC-178 | CT-210 | TC-177 | CT-211 | TC-179, TC-178 | CT-212 | TC-179, TC-178 |
+| CT-213 | TC-180, TC-178 | CT-214 | TC-181, TC-178 | CT-215 | TC-181, TC-178 | | |
 
 ## 3. Condições sem caso de teste
 
@@ -449,9 +453,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 210 |
-| Casos de teste | 178 |
-| Automatizados | 147 |
+| Condições de teste | 215 |
+| Casos de teste | 181 |
+| Automatizados | 150 |
 | Manuais | 31 |
-| Prioridade Alta | 130 |
+| Prioridade Alta | 133 |
 | Condições sem caso | 0 |

@@ -1,7 +1,7 @@
 // Rascunhos, prévia, aprovação, inativação e histórico da base no banco. Não há rota HTTP para nada disto.
 //   servidor: docker compose exec -T agente-rh-api node dist/scripts/manage-knowledge-base.js COMANDO
 //   desenvolvimento: npm run knowledge:manage -- COMANDO
-// preview e approve carregam outra cópia do modelo: no servidor, em um contêiner à parte, com
+// preview, approve e inactivate (menos com --skip-preview) carregam outra cópia do modelo: no servidor, em um contêiner à parte, com
 //   docker compose run --rm --no-deps -T agente-rh-api node dist/scripts/manage-knowledge-base.js COMANDO
 // Saída: 0 feito, 1 recusado, com erro ou com limite que a prévia mostra descumprido.
 import './quiet-dotenv.js';

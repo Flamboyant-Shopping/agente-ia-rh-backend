@@ -24,22 +24,61 @@ export interface MeasuredQuestion {
   measure: SearchMeasure;
   /** O item certo está entre os 3 primeiros marcados como relevantes */
   sent: boolean;
+  /**
+   * O item esperado não está na base medida (só na prévia, com um item retirado). O certo passa a ser "sem certeza", que
+   * conta como acerto nos limites do item certo; qualquer outra decisão conta como erro
+   */
+  expectedItemMissing?: boolean;
 }
 
-/** A conta dos limites, a mesma para a avaliação e para a prévia de um rascunho */
-export function toSearchMetrics(measured: MeasuredQuestion[]): SearchMetrics {
-  const withAnswer = measured.filter(({ question }) => question.esperado !== null);
-  const withoutAnswer = measured.filter(({ question }) => question.esperado === null);
-  const isFirst = ({ question, measure }: MeasuredQuestion) =>
-    question.esperado !== null && measure.top[0]?.item.id === question.esperado;
+/** O que cada limite conta em uma pergunta */
+interface QuestionOutcome {
+  firstHit: boolean;
+  topThreeHit: boolean;
+  sentToClaude: boolean;
+  belowThreshold: boolean;
+  wrongApproved: boolean;
+}
+
+function outcomeOf({ question: { esperado }, measure, sent, expectedItemMissing = false }: MeasuredQuestion): QuestionOutcome {
+  const { top, decision } = measure;
+  const isExpected = (id?: string) => esperado !== null && id === esperado;
+  const isRightlyUncertain = expectedItemMissing && decision === 'uncertain';
+  const isFirst = isExpected(top[0]?.item.id);
   return {
-    withAnswer: withAnswer.length,
-    withoutAnswer: withoutAnswer.length,
-    firstHits: withAnswer.filter(isFirst).length,
-    topThreeHits: withAnswer.filter(({ question, measure }) => measure.top.some(({ item }) => item.id === question.esperado)).length,
-    sentToClaude: withAnswer.filter(({ sent }) => sent).length,
-    belowThreshold: withoutAnswer.filter(({ measure }) => measure.belowThreshold).length,
-    wrongApproved: measured.filter((entry) => entry.measure.decision === 'approved' && !isFirst(entry)).length,
+    firstHit: isFirst || isRightlyUncertain,
+    topThreeHit: top.some(({ item }) => isExpected(item.id)) || isRightlyUncertain,
+    sentToClaude: (esperado !== null && sent) || isRightlyUncertain,
+    belowThreshold: esperado === null && measure.belowThreshold,
+    wrongApproved: decision === 'approved' && !isFirst,
+  };
+}
+
+/** A pergunta deixou de contar a favor de algum limite, ou passou a ter resposta pronta com o item errado */
+export function gotWorse(before: MeasuredQuestion, after: MeasuredQuestion): boolean {
+  const [was, is] = [outcomeOf(before), outcomeOf(after)];
+  return (
+    (was.firstHit && !is.firstHit) ||
+    (was.topThreeHit && !is.topThreeHit) ||
+    (was.sentToClaude && !is.sentToClaude) ||
+    (was.belowThreshold && !is.belowThreshold) ||
+    (!was.wrongApproved && is.wrongApproved)
+  );
+}
+
+/** A conta dos limites, a mesma para a avaliação e para a prévia */
+export function toSearchMetrics(measured: MeasuredQuestion[]): SearchMetrics {
+  const outcomes = measured.map(outcomeOf);
+  const count = (key: keyof QuestionOutcome) => outcomes.filter((outcome) => outcome[key]).length;
+  const withoutAnswer = measured.filter(({ question }) => question.esperado === null).length;
+  return {
+    withAnswer: measured.length - withoutAnswer,
+    withoutAnswer,
+    firstHits: count('firstHit'),
+    topThreeHits: count('topThreeHit'),
+    sentToClaude: count('sentToClaude'),
+    belowThreshold: count('belowThreshold'),
+    wrongApproved: count('wrongApproved'),
   };
 }
 

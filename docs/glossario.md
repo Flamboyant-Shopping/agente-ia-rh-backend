@@ -225,6 +225,12 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | pedido recusado | `CommandRefusal` | a mensagem é mostrada a quem rodou o comando |
 | escrito por / inativado por / motivo da inativação | `writtenBy` / `inactivatedBy` / `inactivationReason` | |
 | motivo de aprovar com limite descumprido | `limitOverrideReason` | opção `--override-limits` |
+| motivo de inativar com limite descumprido | `inactivationOverrideReason` | a mesma opção, em `inactivate` |
+| motivo de inativar sem a prévia | `previewSkipReason` | opção `--skip-preview`, em `inactivate` |
+| prévia da base sem um item | `runRemovalPreview` | `preview ITEM --without-item` e `inactivate` |
+| efeito de um item já inativado | `runRemovedPreview` | `preview ITEM --without-item`; `requireRemoved` acha a última versão em vigor |
+| item esperado fora da base / pergunta que piorou | `expectedItemMissing` / `gotWorse` | em `search-limits.ts` |
+| descartar rascunho | `planDiscard` | comando `discard`, opção `--confirm` |
 | aviso de dado pessoal | `findPersonalData` | em `personal-data-check.ts` |
 | cópia local da base | `KnowledgeCopy` | `FileKnowledgeCopy`, em `dados-runtime/knowledge-base.json` |
 | gerador dos vetores dos documentos | `DocumentEmbedder` | `embedDocuments` (o modelo gera todos), `createStoredEmbedder` (reaproveita os do banco) |

@@ -350,6 +350,11 @@ Gerais
 - **CT-208** Todos os comandos avisam quando um texto parece ter CPF, telefone, e-mail ou data, sem mostrar o valor e sem impedir.
 - **CT-209** O texto de um rascunho nunca aparece no chat, em `/api/base`, no prompt, no log nem na cópia local.
 - **CT-210** As avaliações locais usam sempre o `base.json` e nunca o banco, mesmo com `KNOWLEDGE_SOURCE=database` no ambiente.
+- **CT-211** Inativar roda a prévia com a base sem o item. Com limite descumprido, mostra as perguntas que pioraram e recusa; com `--override-limits`, inativa e guarda o motivo, sem trocar o da aprovação. Se a base mudar durante a prévia, nada é inativado. `preview --without-item` mostra o mesmo sem gravar.
+- **CT-212** Na prévia, as perguntas que esperavam um item fora da base aparecem separadas. Para elas, só "sem certeza" conta como acerto, e resposta pronta com outro item sempre descumpre um limite.
+- **CT-213** `discard` mostra o rascunho e só o apaga com `--confirm`. Nunca toca em versão aprovada ou inativa, nem apaga um rascunho diferente do que mostrou.
+- **CT-214** `inactivate --skip-preview` inativa sem carregar o modelo nem rodar as perguntas. Exige motivo, não aceita `--override-limits` junto e mantém as outras travas. O histórico diz que foi sem prévia, e o comando avisa que a busca não foi conferida. Se o modelo não carregar no `inactivate` normal, a mensagem cita a opção.
+- **CT-215** Com o item já inativo, `preview --without-item` mede a base atual e a compara com a que tinha o item, sem gravar.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -382,7 +387,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 
 | Risco | Condições que o mitigam | Prioridade |
 | --- | --- | --- |
-| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199 a CT-207, CT-209 | Alta |
+| R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199 a CT-207, CT-209, CT-211 a CT-215 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
 | R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |

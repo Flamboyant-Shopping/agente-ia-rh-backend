@@ -28,13 +28,19 @@ vi.mock('../src/evaluation/search-limits.js', async (importOriginal) => ({
   checkSearchLimits: () => [{ label: 'Limite de teste', required: '1', actual: '0', passed: limits.met }],
 }));
 
+/** Uso do modelo: quantas vezes foi criado ou chamado, e se falha ao carregar */
+const model = vi.hoisted(() => ({ uses: 0, fails: false }));
+
 /** Um vetor por texto, que depende das letras */
 class FakeEmbeddings extends Embeddings {
   constructor() {
     super({});
+    model.uses++;
   }
 
   async embedQuery(text: string) {
+    model.uses++;
+    if (model.fails) throw new Error('o modelo não carregou');
     const vector: number[] = new Array(384).fill(0);
     for (const [index, letter] of [...text].entries()) vector[(letter.charCodeAt(0) * 7 + index) % vector.length] += 0.01;
     return vector.map(Math.fround);
@@ -61,6 +67,7 @@ let published: MemoryPublishedKnowledge;
 let file: string;
 let output: string[];
 let warnings: string[];
+let questionReads: number;
 
 /** Roda um comando como no terminal */
 async function run(...args: string[]): Promise<number> {
@@ -71,7 +78,10 @@ async function run(...args: string[]): Promise<number> {
     versions,
     published,
     readDraftFile: () => file,
-    readQuestions: () => questions,
+    readQuestions: () => {
+      questionReads++;
+      return questions;
+    },
     print: (line) => output.push(line),
     warn: (line) => warnings.push(line),
   });
@@ -87,6 +97,9 @@ const statuses = (itemId = ITEM) => versions.versionsOf(itemId).map(({ version, 
 
 beforeEach(() => {
   limits.met = true;
+  model.uses = 0;
+  model.fails = false;
+  questionReads = 0;
   versions = new MemoryVersionRepository();
   published = new MemoryPublishedKnowledge();
 });
@@ -103,7 +116,14 @@ describe('argumentos', () => {
     ['nome vazio', ['approve', ITEM, '--written-by', ' ', '--approved-by', 'Pessoa Dois']],
     ['motivo do limite vazio', ['approve', ITEM, ...PEOPLE, '--override-limits', ' ']],
     ['inativar sem motivo', ['inactivate', ITEM, '--by', 'Pessoa Um']],
-    ['versão que não é número', ['restore', ITEM, '--version', 'última']],
+    ['motivo do limite vazio, na inativação', ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'x', '--override-limits', '']],
+    ['sem prévia e sem o motivo dela', ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'x', '--skip-preview']],
+    ['motivo de não ter prévia vazio', ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'x', '--skip-preview', '']],
+    ['motivo de não ter prévia só com espaços', ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'x', '--skip-preview', '  ']],
+    ['sem prévia e sem quem inativou', ['inactivate', ITEM, '--reason', 'x', '--skip-preview', 'y']],
+    ['aprovar sem prévia', ['approve', ITEM, ...PEOPLE, '--skip-preview', 'y']],
+    ['descartar sem o item',['discard', '--confirm']],
+    ['versão que não é número',['restore', ITEM, '--version', 'última']],
   ])('%s: recusa antes de abrir o banco', (_case, args) => {
     expect(() => parseManageCommand(args)).toThrow(CommandRefusal);
   });
@@ -251,15 +271,181 @@ describe('aprovação', () => {
   });
 });
 
+describe('descartar um rascunho', () => {
+  it('sem --confirm, só mostra qual é', async () => {
+    await draft({ respostaAprovada: 'Texto novo.' });
+    expect(await run('discard', ITEM)).toBe(1);
+    expect(text()).toContain('Rascunho da versão 2');
+    expect(text()).toContain('agora: "Texto novo."');
+    expect(warned()).toContain('--confirm');
+    expect(statuses()).toEqual(['2 draft', '1 approved']);
+  });
+
+  it('com --confirm, mostra e apaga só o rascunho', async () => {
+    await draft({ respostaAprovada: 'Segunda.' });
+    await run('approve', ITEM, ...PEOPLE);
+    await draft({ respostaAprovada: 'Terceira.' });
+    const kept = structuredClone(versions.versionsOf(ITEM).slice(1));
+    expect(await run('discard', ITEM, '--confirm')).toBe(0);
+    expect(text()).toContain('agora: "Terceira."');
+    expect(versions.versionsOf(ITEM)).toEqual(kept);
+  });
+
+  it('item novo, que só tinha o rascunho, sai da lista', async () => {
+    await draft({ id: NEW_ITEM });
+    expect(await run('discard', NEW_ITEM, '--confirm')).toBe(0);
+    expect(versions.items.map(({ id }) => id)).toEqual(knowledgeItems.map(({ id }) => id));
+  });
+
+  it('sem rascunho, recusa: nunca toca na aprovada nem na inativa', async () => {
+    expect(await run('discard', ITEM, '--confirm')).toBe(1);
+    await run('inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'Teste.');
+    expect(await run('discard', ITEM, '--confirm')).toBe(1);
+    expect(statuses()).toEqual(['1 inactive']);
+  });
+
+  it('se o rascunho for trocado durante o comando, nada é apagado', async () => {
+    await draft({ respostaAprovada: 'Texto novo.' });
+    versions.beforeDecision = () => (versions.versionsOf(ITEM)[0].id = 'outro');
+    expect(await run('discard', ITEM, '--confirm')).toBe(1);
+    expect(warned()).toContain('foi trocado');
+    expect(statuses()).toEqual(['2 draft', '1 approved']);
+  });
+});
+
+describe('inativar sem prévia, na emergência', () => {
+  const INACTIVATE = ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'O valor está errado.'];
+  const SKIP = [...INACTIVATE, '--skip-preview', 'O modelo não carrega.'];
+
+  it('inativa sem usar o modelo nem ler as perguntas, mesmo com o modelo quebrado, e avisa que a busca não foi conferida', async () => {
+    model.fails = true;
+    limits.met = false;
+    expect(await run(...SKIP)).toBe(0);
+    expect(model.uses).toBe(0);
+    expect(questionReads).toBe(0);
+    expect(versions.versionsOf(ITEM)[0]).toMatchObject({
+      status: 'inactive',
+      inactivatedBy: 'Pessoa Um',
+      inactivationReason: 'O valor está errado.',
+      inactivationOverrideReason: null,
+      previewSkipReason: 'O modelo não carrega.',
+    });
+    expect(warned()).toContain('a busca NÃO foi conferida');
+    expect(warned()).toContain(`manage-knowledge-base.js preview ${ITEM} --without-item`);
+  });
+
+  it('no histórico, aparece como inativada sem prévia, e não como limite descumprido', async () => {
+    await run(...SKIP);
+    await run('history', ITEM);
+    expect(text()).toContain('inativada por Pessoa Um. Motivo: O valor está errado.');
+    expect(text()).toContain('inativada SEM PRÉVIA: a busca não foi conferida. Motivo: O modelo não carrega.');
+    expect(text()).not.toContain('limite da busca descumprido');
+  });
+
+  it('não pode ser usada junto com --override-limits', () => {
+    expect(() => parseManageCommand([...SKIP, '--override-limits', 'Motivo.'])).toThrow('não podem ser usadas juntas');
+  });
+
+  it('o último item em vigor não sai, nem se ficar sozinho durante o comando', async () => {
+    const onlyItem = () => (versions.items = versions.items.filter(({ id }) => id === ITEM));
+    versions.beforeDecision = onlyItem;
+    expect(await run(...SKIP)).toBe(1);
+    versions.beforeDecision = undefined;
+    expect(await run(...SKIP)).toBe(1);
+    expect(warned()).toContain('é o único em vigor');
+    expect(statuses()).toEqual(['1 approved']);
+  });
+
+  it('se a versão aprovada for trocada no meio, nada é inativado; mudança em outro item não impede', async () => {
+    versions.beforeDecision = () => (versions.versionsOf(ITEM)[0].id = 'outra');
+    expect(await run(...SKIP)).toBe(1);
+    expect(warned()).toContain('mudou durante o comando');
+    expect(statuses()).toEqual(['1 approved']);
+
+    versions.beforeDecision = () => (versions.versionsOf('va-operadora')[0].id = 'outra');
+    expect(await run(...SKIP)).toBe(0);
+  });
+
+  it('no inactivate normal, se o modelo não carregar, nada muda e a mensagem cita --skip-preview', async () => {
+    model.fails = true;
+    await expect(run(...INACTIVATE)).rejects.toThrow('o modelo não carregou');
+    expect(warned()).toContain('--skip-preview');
+    expect(versions.writes).toBe(0);
+  });
+
+  it('depois, preview --without-item mede a base atual, comparada com a que tinha o item', async () => {
+    await run(...SKIP);
+    const before = structuredClone(versions.items);
+    expect(await run('preview', ITEM, '--without-item')).toBe(0);
+    expect(model.uses).toBeGreaterThan(0);
+    expect(text()).toContain('já está inativo');
+    expect(text()).toContain('base com o item → base atual');
+    expect(text()).toMatch(/fora da base atual.* \(1\):\n- Q1 .*\(esperava: va-valor\)/);
+    expect(text()).toMatch(/era: .*va-valor(,|$)/m);
+    expect(text()).not.toMatch(/agora:.*va-valor(,|$)/m);
+    limits.met = false;
+    expect(await run('preview', ITEM, '--without-item')).toBe(1);
+    expect(versions.items).toEqual(before);
+  });
+
+  it('item que nunca esteve em vigor não tem o que comparar', async () => {
+    await draft({ id: NEW_ITEM });
+    expect(await run('preview', NEW_ITEM, '--without-item')).toBe(1);
+    expect(warned()).toContain('nunca esteve em vigor');
+  });
+});
+
 describe('inativar, devolver e consultar', () => {
-  it('inativar guarda o nome e o motivo', async () => {
-    expect(await run('inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'Benefício encerrado.')).toBe(0);
+  const INACTIVATE = ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'Benefício encerrado.'];
+
+  it('inativar roda a prévia e guarda o nome e o motivo', async () => {
+    expect(await run(...INACTIVATE)).toBe(0);
+    expect(text()).toContain('Perguntas da avaliação: 2.');
     expect(versions.versionsOf(ITEM)[0]).toMatchObject({
       status: 'inactive',
       inactivatedBy: 'Pessoa Um',
       inactivationReason: 'Benefício encerrado.',
+      inactivationOverrideReason: null,
     });
-    expect(await run('inactivate', ITEM, '--by', 'Pessoa Um', '--reason', 'De novo.')).toBe(1);
+    expect(await run(...INACTIVATE)).toBe(1);
+  });
+
+  it('com limite descumprido, só inativa com a opção, e o motivo fica no histórico, junto com o da aprovação', async () => {
+    limits.met = false;
+    await draft({ respostaAprovada: 'Texto novo.' });
+    await run('approve', ITEM, ...PEOPLE, '--override-limits', 'Motivo da aprovação.');
+    expect(await run(...INACTIVATE)).toBe(1);
+    expect(text()).toContain('DESCUMPRIDO');
+    expect(warned()).toContain('--override-limits');
+    expect(statuses()).toEqual(['2 approved', '1 inactive']);
+
+    expect(await run(...INACTIVATE, '--override-limits', 'O texto está errado.')).toBe(0);
+    expect(statuses()).toEqual(['2 inactive', '1 inactive']);
+    await run('history', ITEM);
+    expect(text()).toContain('aprovada com limite da busca descumprido. Motivo: Motivo da aprovação.');
+    expect(text()).toContain('inativada com limite da busca descumprido. Motivo: O texto está errado.');
+  });
+
+  it('a prévia sem o item separa as perguntas que o esperavam e não grava nada', async () => {
+    const before = structuredClone(versions.items);
+    expect(await run('preview', ITEM, '--without-item')).toBe(0);
+    expect(text()).toMatch(/esperavam um item fora da nova base.* \(1\):\n- Q1 .*\(esperava: va-valor\): (certo|ERRADO|ERRO GRAVE)/);
+    expect(text()).not.toMatch(/agora:.*va-valor(,|$)/m);
+    expect(text()).toContain('Nada foi gravado.');
+    limits.met = false;
+    expect(await run('preview', ITEM, '--without-item')).toBe(1);
+    expect(versions.items).toEqual(before);
+    expect(published.embeddings).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['o item ganhou outra versão', () => (versions.versionsOf(ITEM)[0].id = 'outra')],
+    ['outro item mudou', () => (versions.versionsOf('va-operadora')[0].id = 'outra')],
+  ])('se durante a prévia %s, nada é inativado', async (_case, change) => {
+    versions.beforeDecision = change;
+    expect(await run(...INACTIVATE)).toBe(1);
+    expect(warned()).toMatch(/mudou durante (a prévia|o comando)/);
+    expect(statuses()).toEqual(['1 approved']);
   });
 
   it('o último item em vigor não pode ser inativado', async () => {
@@ -329,8 +515,10 @@ describe('aviso de dado pessoal', () => {
       ['history', ITEM, '--version', '2'],
       ['preview', ITEM],
       ['approve', ITEM, ...PEOPLE],
+      ['preview', ITEM, '--without-item'],
       ['inactivate', ITEM, '--by', 'Pessoa Um', '--reason', `Pedido de ${email}`],
       ['restore', ITEM, '--version', '2'],
+      ['discard', ITEM, '--confirm'],
     ]) {
       expect(await run(...args), args[0]).toBe(0);
       expect(warned(), args[0]).toContain('e-mail');

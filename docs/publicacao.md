@@ -480,22 +480,52 @@ KB='docker compose exec -T agente-rh-api node dist/scripts/manage-knowledge-base
 KB_MODEL='docker compose run --rm --no-deps -T agente-rh-api node dist/scripts/manage-knowledge-base.js'
 ```
 
-O `KB_MODEL` é para `preview` e `approve`, que carregam outra cópia do modelo num contêiner à parte: confira antes, com `free -h`, se há 1,5 GB livre.
+O `KB_MODEL` é para `preview`, `approve` e `inactivate`, que carregam outra cópia do modelo num contêiner à parte: confira antes, com `free -h`, se há 1,5 GB livre. A exceção é o `inactivate` com `--skip-preview`, que não carrega o modelo e usa o `KB`.
 
 | Comando | O que faz |
 | --- | --- |
 | `$KB list` | Itens, com a versão em vigor, o prazo e o rascunho |
 | `$KB history ITEM` | Versões do item: quem escreveu, quem aprovou, motivos e o que mudou. Com `--version N`, mostra a versão no formato do arquivo de rascunho |
 | `$KB draft --file - < ARQUIVO` | Cria o rascunho de um item novo ou de uma versão nova. Se já houver um, avisa; para trocar, `--replace-draft` |
+| `$KB discard ITEM --confirm` | Mostra o rascunho e o apaga. Sem `--confirm`, só mostra. Nunca toca em versão aprovada ou inativa. Item novo, que só tinha o rascunho, sai da lista |
 | `$KB_MODEL preview ITEM` | Mostra o que muda no item, as perguntas da avaliação que mudam e os limites. Não grava nada |
+| `$KB_MODEL preview ITEM --without-item` | A mesma prévia, com a base sem o item: o que aconteceria se ele fosse inativado. Com o item já inativo, mede a base atual e a compara com a que tinha o item. Não grava nada |
 | `$KB_MODEL approve ITEM --written-by "NOME" --approved-by "NOME"` | Roda a prévia de novo e aprova. Com limite descumprido, só com `--override-limits "MOTIVO"`, que fica no histórico |
-| `$KB inactivate ITEM --by "NOME" --reason "MOTIVO"` | Tira o item do atendimento. Não roda a prévia |
+| `$KB_MODEL inactivate ITEM --by "NOME" --reason "MOTIVO"` | Roda a prévia sem o item e o tira do atendimento. Com limite descumprido, mostra as perguntas que pioraram e recusa; para inativar mesmo assim, `--override-limits "MOTIVO"`, que fica no histórico |
+| `$KB inactivate ITEM --by "NOME" --reason "MOTIVO" --skip-preview "MOTIVO"` | Emergência: tira o item sem carregar o modelo e sem conferir a busca. O motivo fica no histórico |
 | `$KB restore ITEM --version N` | Cria um rascunho com o conteúdo de uma versão inativa. Precisa de prévia e aprovação |
 
 - **Arquivo do rascunho:** um item no formato do `base.json`, com `validUntil` (AAAA-MM-DD) opcional, o último dia em que ele vale. Campo desconhecido é recusado. O tema precisa existir no `topics.json`.
 - **Nomes:** quem escreveu e quem aprovou precisam ser pessoas diferentes. O comando compara os textos, mas não confere a identidade: qualquer pessoa com acesso ao servidor pode digitar qualquer nome.
 - **`AVISO: possível dado pessoal`:** o texto parece ter CPF, telefone, e-mail ou data. O comando não mostra o valor e não impede: um telefone do RH pode estar certo.
-- **Saída:** 0 quando deu certo; 1 quando foi recusado, deu erro ou a prévia mostrou limite descumprido.
+- **Perguntas que esperavam um item fora da base:** aparecem separadas na prévia. Para elas, o certo é "sem certeza", que conta como acerto. Ir para o Claude com outro item conta como erro. Resposta pronta com outro item é `ERRO GRAVE` e sempre descumpre um limite.
+- **Limites depois de uma inativação:** se ela deixar algum limite descumprido, as próximas aprovações também vão pedir `--override-limits`, até a base voltar a cumprir os limites.
+- **Saída:** 0 quando deu certo; 1 quando foi recusado, deu erro, a prévia mostrou limite descumprido ou o `discard` rodou sem `--confirm`.
+
+**Qual opção usar para inativar:**
+
+| Situação | Comando |
+| --- | --- |
+| Caso normal | `$KB_MODEL inactivate`, sem opção. Se algum limite for descumprido, ele recusa e mostra as perguntas que pioraram |
+| Você viu a prévia e o item precisa sair mesmo com limite descumprido, por exemplo com o texto errado | O mesmo, com `--override-limits "MOTIVO"` |
+| A prévia não pode rodar (o modelo não carrega ou falta memória) ou não dá para esperar por ela | `$KB inactivate`, com `--skip-preview "MOTIVO"` |
+
+As duas opções não podem ser usadas juntas. Se o comando normal terminar sem mensagem e com saída 137, faltou memória: nada foi inativado, e é caso de `--skip-preview`.
+
+**Emergência:**
+
+```bash
+$KB inactivate ITEM --by "NOME" --reason "O que está errado no texto" --skip-preview "Por que a prévia não pode rodar"; echo "saída: $?"    # 0
+sleep 40; curl http://10.0.0.93:5080/api/health          # um item a menos
+```
+
+O item sai do atendimento, mas ninguém sabe ainda se alguma pergunta passou a receber a resposta de outro item. Assim que o modelo puder carregar, veja o efeito:
+
+```bash
+$KB_MODEL preview ITEM --without-item; echo "saída: $?"    # 1 se a base atual descumprir algum limite
+```
+
+Se aparecer `ERRO GRAVE`, a pergunta está recebendo a resposta pronta de outro item. Corrija o texto e aprove uma versão nova do item inativado.
 
 **Roteiro de teste.** Faça um backup antes (seção 6). Com `KNOWLEDGE_SOURCE=database`:
 
@@ -528,14 +558,35 @@ $KB restore va-operadora --version "$V"
 $KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "Teste B"
 sleep 40; curl -s http://10.0.0.93:5080/api/base | grep -c TESTE-56            # 0
 
-# 7. Inativar e devolver
+# 7. Descartar um rascunho
+$KB draft --file - < /tmp/rascunho.json
+$KB discard va-operadora; echo "saída: $?"                  # mostra o rascunho e não apaga, saída 1
+$KB discard va-operadora --confirm; echo "saída: $?"        # Rascunho apagado, saída 0
+$KB discard va-operadora --confirm; echo "saída: $?"        # não tem rascunho, saída 1
+
+# 8. Inativar e devolver
 V=$($KB list | sed -n 's/^va-operadora .*versão \([0-9]*\) aprovada.*/\1/p')
-$KB inactivate va-operadora --by "Teste A" --reason "Teste da seção 12"
+$KB_MODEL preview va-operadora --without-item; echo "saída: $?"    # perguntas de va-operadora separadas; saída 1 se houver limite descumprido
+$KB_MODEL inactivate va-operadora --by "Teste A" --reason "Teste da seção 12"; echo "saída: $?"    # com limite descumprido: Nada foi inativado, saída 1
+curl http://10.0.0.93:5080/api/health                                          # items 16
+$KB_MODEL inactivate va-operadora --by "Teste A" --reason "Teste da seção 12" --override-limits "Teste da seção 12"; echo "saída: $?"    # 0
 sleep 40; curl http://10.0.0.93:5080/api/health                                # items 15
 $KB restore va-operadora --version "$V"
 $KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "Teste B"
 sleep 40; curl http://10.0.0.93:5080/api/health                                # items 16
-$KB history va-operadora; rm /tmp/rascunho.json
+$KB history va-operadora; rm /tmp/rascunho.json             # mostra os dois motivos da inativação
+
+# 9. Emergência: inativar sem prévia, medir depois e devolver
+V=$($KB list | sed -n 's/^va-operadora .*versão \([0-9]*\) aprovada.*/\1/p')
+$KB inactivate va-operadora --by "Teste A" --reason "Teste" --skip-preview " "; echo "saída: $?"    # motivo vazio, saída 1
+$KB inactivate va-operadora --by "Teste A" --reason "Teste" --skip-preview "x" --override-limits "y"; echo "saída: $?"    # opções juntas, saída 1
+$KB inactivate va-operadora --by "Teste A" --reason "Teste" --skip-preview "Teste da emergência"; echo "saída: $?"    # em poucos segundos: AVISO e o comando da medição, saída 0
+sleep 40; curl http://10.0.0.93:5080/api/health                                # items 15
+$KB history va-operadora                                                       # inativada SEM PRÉVIA
+$KB_MODEL preview va-operadora --without-item; echo "saída: $?"                # base com o item → base atual
+$KB restore va-operadora --version "$V"
+$KB_MODEL approve va-operadora --written-by "Teste A" --approved-by "Teste B"
+sleep 40; curl http://10.0.0.93:5080/api/health                                # items 16
 ```
 
 Entre os passos 5 e 6, pergunte "qual a operadora do vale?" no simulador: a resposta tem o `TESTE-56`. Depois do passo 6, na mesma conversa, pergunte de novo: ela volta sem ele.
