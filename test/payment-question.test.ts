@@ -6,7 +6,7 @@ import {
   findOwnPaymentQuestion,
   findUnrecognizedPayment,
   type PaymentQuestion,
-  type QueriedPayment,
+  type SuggestedPayment,
 } from '../src/pipeline/payment-question.js';
 import { isOwnVacationQuestion } from '../src/pipeline/vacation-question.js';
 
@@ -58,6 +58,18 @@ describe('pergunta sobre o próprio pagamento e cadastro', () => {
     ['tenure', 'qual é a data da minha admissão?'],
     ['tenure', 'quanto tempo eu tenho de empresa?'],
     ['tenure', 'qual é o meu tempo de serviço?'],
+    ['thirteenth-salary', 'quanto eu recebi de 13º?'],
+    ['thirteenth-salary', 'quanto eu recebi de 13?'],
+    ['thirteenth-salary', 'quanto vou receber de 13º?'],
+    ['thirteenth-salary', 'quanto vou receber de décimo terceiro?'],
+    ['thirteenth-salary', 'quando sai o meu 13º?'],
+    ['thirteenth-salary', 'quando sai o meu 13o salário?'],
+    ['thirteenth-salary', 'que dia cai o meu décimo terceiro salário?'],
+    ['thirteenth-salary', 'já caiu a segunda parcela do meu 13º?'],
+    ['thirteenth-salary', 'quando cai a 2ª parcela do meu 13º?'],
+    ['thirteenth-salary', 'qual foi o valor da primeira e da segunda parcela do meu 13º?'],
+    ['thirteenth-salary', 'bom dia, queria saber qual é o valor do meu 13º, por favor'],
+    ['thirteenth-salary', 'quero ver o meu 13º'],
   ])('%s: "%s", com e sem acento', (question, message) => {
     for (const written of [message, withoutAccents(message)]) {
       expect(questionOf(written)).toBe(question);
@@ -82,8 +94,17 @@ describe('pergunta sobre o próprio pagamento e cadastro', () => {
     'quando o João foi admitido?',
     'qual é o salário do meu gestor?',
     // Outros assuntos
+    // 13º: regra geral, outra pessoa, outro ano, junto com outro assunto e o dia 13
     'quando sai o 13º salário?',
-    'qual é o valor do meu 13º?',
+    'quando cai a segunda parcela do décimo terceiro?',
+    'como é calculado o meu 13º?',
+    'tenho direito ao 13º?',
+    'quanto o João recebeu de 13º?',
+    'quando sai o 13º da Maria?',
+    'quanto eu recebi de 13º em 2024?',
+    'quanto desconta de INSS do meu 13º?',
+    'qual é o meu salário e o meu 13º?',
+    'quanto eu recebi no dia 13?',
     'quanto eu recebo de férias?',
     'quanto eu ganho nas férias?',
     'quanto eu recebo na rescisão?',
@@ -111,7 +132,10 @@ describe('pergunta sobre o próprio pagamento e cadastro', () => {
 });
 
 describe('pergunta que cita o assunto e não foi reconhecida', () => {
-  it.each<[QueriedPayment, string]>([
+  it.each<[SuggestedPayment, string]>([
+    ['thirteenth-salary', 'quando sai o 13º salário?'],
+    ['thirteenth-salary', 'quanto o João recebeu de 13º?'],
+    ['thirteenth-salary', 'como funciona o décimo terceiro?'],
     ['salary', 'qual é o salário do João?'],
     ['salary', 'qual é o salário do meu gestor?'],
     ['salary', 'quanto eu ganho na loja?'],
@@ -137,7 +161,7 @@ describe('pergunta que cita o assunto e não foi reconhecida', () => {
     'o meu pagamento não caiu',
     'tenho uma dúvida sobre o pagamento',
     'e quando cai o pagamento?',
-    'quando sai o 13º salário?',
+    'tenho direito ao 13º?',
     'quero ver o meu holerite',
     'posso pedir adiantamento do salário?',
     'qual é o desconto do empréstimo no meu salário?',
@@ -153,7 +177,9 @@ describe('pergunta que cita o assunto e não foi reconhecida', () => {
   });
 
   it('a pergunta sugerida em cada texto é reconhecida, no assunto certo', () => {
-    const subjects = ['salary', 'last-payment', 'inss', 'income-tax', 'fgts', 'payment-date', 'bank'] as const;
+    const subjects = [
+      'salary', 'last-payment', 'inss', 'income-tax', 'fgts', 'payment-date', 'bank', 'thirteenth-salary',
+    ] as const;
     for (const subject of subjects) {
       const [, suggested] = /pergunte: "([^"]+)"$/.exec(messages.ownDataOnly(subject, 'Ana'))!;
       expect(questionOf(suggested)).toBe(subject);

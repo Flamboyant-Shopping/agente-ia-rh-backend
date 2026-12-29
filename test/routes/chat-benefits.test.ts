@@ -88,6 +88,10 @@ async function start(kind: RmSourceKind = 'simulated') {
       queries += 1;
       return simulated.findPayment(key);
     },
+    findThirteenthSalary: (key) => {
+      queries += 1;
+      return simulated.findThirteenthSalary(key);
+    },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
   };

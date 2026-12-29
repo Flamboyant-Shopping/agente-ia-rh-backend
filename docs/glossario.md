@@ -212,8 +212,10 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | banco / agência ou conta | `bank` / `bank-account` | a agência e a conta nunca são consultadas nem mostradas |
 | data de admissão / tempo de trabalho | `admissionDate` / `tenure` | `DATAADMISSAO`; anos e meses completos em `tenureBetween` |
 | ligado ao salário | `isSalaryLinked` / `SalaryLinkedAmount` | mostra o salário ou permite calculá-lo; para uma trava futura |
-| só os próprios dados | `ownDataOnly` / `findUnrecognizedPayment` | cita salário, pagamento, INSS, Imposto de Renda ou FGTS e não foi reconhecida; responde com um exemplo |
-| dado pessoal ainda sem consulta | `personalDataNotCovered` | texto para 13º, holerite e outros, só com a fonte que o chat pode usar |
+| 13º | `ThirteenthSalary` / assunto `thirteenth-salary` | `findThirteenthSalary`, traduzido por `toThirteenthSalary`; só o ano mais recente com pagamento |
+| 1ª e 2ª parcela do 13º | `installments`, com `first` e `second` / `ThirteenthInstallment` | `TEM_PRIMEIRA` e `TEM_SEGUNDA`; `null` na parcela é "sem pagamento", e em `installments`, "não dá para mostrar com segurança" |
+| só os próprios dados | `ownDataOnly` / `findUnrecognizedPayment` / `SuggestedPayment` | cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º e não foi reconhecida; responde com um exemplo |
+| dado pessoal ainda sem consulta | `personalDataNotCovered` | texto para holerite, banco de horas e outros, só com a fonte que o chat pode usar |
 
 ## Base de conhecimento
 

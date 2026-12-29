@@ -7,6 +7,8 @@ import type {
   RmSource,
   RmSubject,
   RmUnavailableReason,
+  ThirteenthInstallment,
+  ThirteenthSalary,
   VacationCalculationStatus,
   VacationPeriod,
 } from './rm-source.js';
@@ -15,13 +17,15 @@ import { formatDate } from './vacation-reply.js';
 // Regras do comando rm:check. Usa a mesma fonte da API, com as mesmas travas.
 
 const USAGE =
-  'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA [vacation|benefits|payment] (a chapa com os zeros à esquerda; sem o assunto, férias).';
+  'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA [vacation|benefits|payment|thirteenth-salary] (a chapa com os zeros à esquerda; sem o assunto, férias).';
 
 const SUBJECT_TEXT: Record<RmSubject, string> = {
   vacation: 'férias',
   benefits: 'benefícios',
   payment: 'pagamento e cadastro',
+  'thirteenth-salary': '13º',
 };
+const isSubject = (value: string): value is RmSubject => Object.keys(SUBJECT_TEXT).includes(value);
 
 const REASON_TEXT: Record<RmUnavailableReason, string> = {
   'not-configured': 'a fonte do RM está desligada (RM_SOURCE=none).',
@@ -114,8 +118,30 @@ const formatPayment = ({ admissionDate, salary, bank, payroll }: PaymentData): s
   ...formatPaymentPayroll(payroll),
 ];
 
+const formatInstallment = (installment: ThirteenthInstallment | null) =>
+  installment
+    ? `${formatMoney(installment.net.amount)}, paga em ${formatDate(installment.paymentDate)}`
+    : 'sem pagamento em novembro ou dezembro';
+
+function formatThirteenth({ year, installments }: ThirteenthSalary): string[] {
+  if (!installments) {
+    return [
+      `13º de ${year}: não mostrado. Não dá para saber qual é a parcela, falta o valor líquido, ou créditos menos descontos não dá esse valor.`,
+    ];
+  }
+  return [
+    `13º de ${year}, valor líquido`,
+    `  1ª parcela: ${formatInstallment(installments.first)}`,
+    `  2ª parcela: ${formatInstallment(installments.second)}`,
+  ];
+}
+
 /** Linhas a mostrar de cada consulta */
 async function queryLines(source: RmSource, key: EmployeeKey, subject: RmSubject): Promise<RmResult<string[]>> {
+  if (subject === 'thirteenth-salary') {
+    const result = await source.findThirteenthSalary(key);
+    return result.status === 'ok' ? { status: 'ok', data: ['', ...formatThirteenth(result.data)] } : result;
+  }
   if (subject === 'payment') {
     const result = await source.findPayment(key);
     return result.status === 'ok' ? { status: 'ok', data: ['', ...formatPayment(result.data)] } : result;
@@ -133,6 +159,7 @@ const NOT_FOUND_TEXT: Record<RmSubject, string> = {
   vacation: 'Férias: nenhum período encontrado.',
   benefits: 'Benefícios: nenhum lançamento encontrado. Pode não haver folha paga, ou a última não ter nenhum deles.',
   payment: 'Pagamento e cadastro: nenhum registro encontrado.',
+  'thirteenth-salary': '13º: nenhum pagamento encontrado em novembro ou dezembro deste ano ou do anterior.',
 };
 
 interface CheckRequest {
@@ -145,7 +172,7 @@ function parseRequest(args: readonly string[]): CheckRequest | undefined | 'inva
   if (args.length === 0) return undefined;
   const [company = '', employeeNumber = '', subject = 'vacation'] = args;
   if (args.length > 3 || !/^\d{1,9}$/.test(company) || !/^\S{1,16}$/.test(employeeNumber)) return 'invalid';
-  if (subject !== 'vacation' && subject !== 'benefits' && subject !== 'payment') return 'invalid';
+  if (!isSubject(subject)) return 'invalid';
   return { key: { companyCode: Number(company), employeeNumber }, subject };
 }
 

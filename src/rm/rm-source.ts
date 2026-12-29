@@ -5,7 +5,7 @@
 export type RmSourceKind = 'none' | 'simulated' | 'sqlserver';
 
 /** Assuntos consultados, para o log */
-export type RmSubject = 'vacation' | 'benefits' | 'payment';
+export type RmSubject = 'vacation' | 'benefits' | 'payment' | 'thirteenth-salary';
 
 /** Motivo da falha, sem nenhum dado: pode ir para o log */
 export type RmUnavailableReason =
@@ -127,6 +127,20 @@ export interface PaymentData {
   payroll: RecentPaymentPayroll | StalePayroll | null;
 }
 
+/** Parcela paga do 13º, já com os descontos */
+export interface ThirteenthInstallment {
+  net: SalaryLinkedAmount;
+  /** YYYY-MM-DD */
+  paymentDate: string;
+}
+
+/** 13º do ano mais recente que tem pagamento. Só o que já foi pago: nada é calculado nem estimado */
+export interface ThirteenthSalary {
+  year: number;
+  /** Null: não dá para mostrar com segurança. Parcela null: sem pagamento em novembro ou dezembro */
+  installments: { first: ThirteenthInstallment | null; second: ThirteenthInstallment | null } | null;
+}
+
 export interface EmployeeKey {
   /** Coligada */
   companyCode: number;
@@ -149,6 +163,8 @@ export interface RmSource {
   /** not-found: não há folha, ou a última não tem nenhum dos benefícios consultados. A consulta não diferencia os dois */
   findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>>;
   findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>>;
+  /** not-found: nenhuma parcela paga neste ano nem no anterior */
+  findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>>;
   checkAccess(): Promise<RmAccess>;
   close(): Promise<void>;
 }
@@ -166,6 +182,10 @@ export class NoRmSource implements RmSource {
   }
 
   async findPayment(): Promise<RmResult<PaymentData>> {
+    return { status: 'unavailable', reason: 'not-configured' };
+  }
+
+  async findThirteenthSalary(): Promise<RmResult<ThirteenthSalary>> {
     return { status: 'unavailable', reason: 'not-configured' };
   }
 

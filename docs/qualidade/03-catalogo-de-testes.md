@@ -416,6 +416,9 @@ Convenções:
 | TC-205 | Texto da resposta de pagamento | Cada assunto e situação | CT-237 | Alta | 1. Montar o texto de cada assunto. Esperado: o texto exato.<br>2. Dado fora da regra, folha antiga, não encontrado e indisponível. Esperado: o texto próprio, sem valores.<br>3. Tempo de trabalho na véspera e no dia do aniversário, com menos de 1 mês e no futuro. Esperado: anos e meses completos. | Automatizado | `rm-payment-reply.test.ts`, `rm-check.test.ts`, `rm-texts.test.ts` |
 | TC-206 | Pagamento no chat | Trava, privacidade e contagem | CT-238, CT-236 | Alta | 1. Perguntar com `none`, `sqlserver` e `simulated`. Esperado: só `simulated` consulta e muda os textos.<br>2. Perguntar tudo com os quatro perfis. Esperado: nenhum valor, data ou banco no banco de dados, nas listas e no log.<br>3. Seguir a conversa até a reescrita e o resumo, sem e com um reinício. Esperado: nem a pergunta nem a resposta nas chamadas ao Claude.<br>4. Perguntar sobre outra pessoa, 13º, regra geral e com ofensa. Esperado: nenhuma consulta e o caminho de cada uma.<br>5. Escrever a pergunta de cada assunto antes da identificação. Esperado: respondida logo depois dela; com `none` e `sqlserver`, as curtas continuam sem ficar guardadas. | Automatizado | `rm-chat-source.test.ts`, `rm-monitoring.test.ts`, `routes/chat-payment.test.ts` |
 | TC-207 | Pagamento no simulador e no servidor | Roteiro por perfil e `rm:check` | CT-235 a CT-238 | Alta | Seguir os passos 3 e 6 da seção 13 de `docs/publicacao.md`, na parte de pagamento. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 13 |
+| TC-208 | Parcelas e texto do 13º | Regras, ano e segurança | CT-239 | Alta | 1. Traduzir as duas parcelas, só uma e dois anos. Esperado: só o ano mais recente, e a que falta sem valor.<br>2. Líquido com diferença de 1 e de 2 centavos, ausente, parcela sem identificação e repetida. Esperado: mostrado só com 1 centavo; nos outros, "não consigo mostrar com segurança".<br>3. Linha fora do formato. Esperado: recusada.<br>4. Montar o texto de cada situação, em 31/12 e em 01/01. Esperado: o texto exato, com o aviso do ano atual só em janeiro. | Automatizado | `rm-thirteenth-rows.test.ts`, `rm-payment-reply.test.ts`, `rm-sqlserver-source.test.ts`, `rm-simulated-source.test.ts`, `rm-check.test.ts` |
+| TC-209 | 13º no chat | Reconhecimento, trava e privacidade | CT-240 | Alta | 1. Frases nos dois sentidos. Esperado: só as da própria pessoa são reconhecidas.<br>2. Perguntar com os quatro perfis e antes da identificação. Esperado: a situação de cada um, na camada 4.<br>3. Perguntar com `none` e `sqlserver`. Esperado: nenhuma consulta e o texto de antes.<br>4. Seguir a conversa até o resumo, sem e com um reinício. Esperado: nada no banco, no log nem no Claude. | Automatizado | `payment-question.test.ts`, `rm-chat-source.test.ts`, `rm-monitoring.test.ts`, `routes/chat-payment.test.ts` |
+| TC-210 | 13º no simulador e no servidor | Roteiro por perfil e `rm:check` | CT-239, CT-240 | Alta | Seguir os passos 3 e 6 da seção 13 de `docs/publicacao.md`, na parte do 13º. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 13 |
 
 ## 2. Matriz de rastreabilidade CT × TC
 
@@ -480,7 +483,7 @@ Convenções:
 | CT-225 | TC-192, TC-194, TC-197 | CT-226 | TC-193, TC-194 | CT-227 | TC-193, TC-194 | CT-228 | TC-195, TC-194, TC-197 |
 | CT-229 | TC-196, TC-194, TC-197 | CT-230 | TC-196, TC-194, TC-197 | CT-231 | TC-198, TC-202 | CT-232 | TC-199, TC-202 |
 | CT-233 | TC-200, TC-202 | CT-234 | TC-201, TC-202 | CT-235 | TC-203, TC-207 | CT-236 | TC-204, TC-206, TC-207 |
-| CT-237 | TC-205, TC-207 | CT-238 | TC-206, TC-207 | | | | |
+| CT-237 | TC-205, TC-207 | CT-238 | TC-206, TC-207 | CT-239 | TC-208, TC-210 | CT-240 | TC-209, TC-210 |
 
 ## 3. Condições sem caso de teste
 
@@ -490,9 +493,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 238 |
-| Casos de teste | 207 |
-| Automatizados | 172 |
-| Manuais | 35 |
-| Prioridade Alta | 157 |
+| Condições de teste | 240 |
+| Casos de teste | 210 |
+| Automatizados | 174 |
+| Manuais | 36 |
+| Prioridade Alta | 160 |
 | Condições sem caso | 0 |

@@ -130,6 +130,24 @@ describe('fonte simulada do RM', () => {
     expect(await payment('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
   });
 
+  it('13º: as parcelas de cada pessoa, não encontrado e RM indisponível', async () => {
+    const thirteenth = (employeeNumber: string) => source.findThirteenthSalary({ companyCode: 99, employeeNumber });
+    const first = (amount: number) => ({ net: { amount, isSalaryLinked: true }, paymentDate: '2026-11-19' });
+    expect(await thirteenth('00101')).toEqual({
+      status: 'ok',
+      data: { year: 2026, installments: { first: first(1067.25), second: null } },
+    });
+    const second = { net: { amount: 1208.39, isSalaryLinked: true }, paymentDate: '2026-12-18' };
+    expect(await thirteenth('00102')).toEqual({
+      status: 'ok',
+      data: { year: 2026, installments: { first: first(1444), second } },
+    });
+    for (const employeeNumber of ['00103', '00301', '09999']) {
+      expect(await thirteenth(employeeNumber)).toEqual({ status: 'not-found' });
+    }
+    expect(await thirteenth('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
+  });
+
   it('alterar o resultado não muda os dados simulados', async () => {
     const first = await find('00101');
     if (first.status === 'ok') first.data[0]!.balanceDays = 0;

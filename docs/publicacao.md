@@ -596,18 +596,18 @@ O histórico guarda as versões do teste para sempre. A partir daí, a carga da 
 
 ## 13. Fonte do TOTVS RM
 
-A API pode consultar o RM no SQL Server, só para leitura. Hoje há três assuntos: férias, benefícios e pagamento e cadastro. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
+A API pode consultar o RM no SQL Server, só para leitura. Hoje há quatro assuntos: férias, benefícios, pagamento e cadastro, e 13º. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
 
 | `RM_SOURCE` | O que faz | No chat |
 | --- | --- | --- |
 | `none` (padrão) | Desligada | Como sempre: orienta a procurar o DP ou diz que não tem a informação |
-| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Responde sobre as próprias férias, os próprios benefícios e o próprio pagamento e cadastro (passo 6) |
+| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Responde sobre as próprias férias, os próprios benefícios, o próprio pagamento e cadastro e o próprio 13º (passo 6) |
 | `sqlserver` | Banco do RM | Igual a `none`: nenhuma consulta |
 
 **Antes de ligar**, peça a quem administra o SQL Server:
 
 - um usuário só para este sistema, com `SELECT` apenas em `dbo.PFUFERIAS`, `dbo.PFUFERIASPER`, `dbo.PFFINANC`, `dbo.PFMOVTEMP`, `dbo.PPARAM`, `dbo.PEVENTO`, `dbo.PFUNC`, `dbo.PFPERFF` e `dbo.GBANCO`, sem nenhum papel de escrita;
-- em produção, o `SELECT` só nas colunas usadas, e não na tabela inteira. É mais importante na `PFUNC`, que tem outros dados pessoais. Dela, a consulta usa `CODCOLIGADA`, `CHAPA`, `DATAADMISSAO`, `SALARIO`, `CODTIPO`, `CODRECEBIMENTO` e `CODBANCOPAGTO`. As colunas das outras tabelas estão nos SQLs de `src/rm/query-catalog.ts`. Depois de restringir, repita os passos 2 e 3 com os três assuntos;
+- em produção, o `SELECT` só nas colunas usadas, e não na tabela inteira. É mais importante na `PFUNC`, que tem outros dados pessoais. Dela, a consulta usa `CODCOLIGADA`, `CHAPA`, `DATAADMISSAO`, `SALARIO`, `CODTIPO`, `CODRECEBIMENTO` e `CODBANCOPAGTO`. As colunas das outras tabelas estão nos SQLs de `src/rm/query-catalog.ts`. Depois de restringir, repita os passos 2 e 3 com os quatro assuntos;
 - a liberação da porta do banco para o servidor da API;
 - a informação sobre o certificado do SQL Server: se ele é reconhecido ou foi gerado pelo próprio servidor.
 
@@ -639,7 +639,7 @@ Esperado: `Conexão com o RM: ok`, o nome do banco, `Usuário: só lê` e saída
 docker compose run --rm --no-deps -T -e RM_SOURCE=sqlserver agente-rh-api node dist/scripts/check-rm.js COLIGADA CHAPA; echo "saída: $?"
 ```
 
-Sem mais nada, mostra as férias. Para os benefícios da última folha paga, acrescente `benefits` depois da chapa. O seguro de vida aparece só como "consta" ou "não consta". Para o cadastro e a última folha, acrescente `payment`.
+Sem mais nada, mostra as férias. Para os benefícios da última folha paga, acrescente `benefits` depois da chapa. O seguro de vida aparece só como "consta" ou "não consta". Para o cadastro e a última folha, acrescente `payment`. Para as parcelas do 13º, `thirteenth-salary`.
 
 - **`nenhum período encontrado`:** a consulta deu certo e não trouxe linhas. A chapa pode não existir ou não ter período de férias a mostrar: o comando não diferencia os dois.
 - **`não calculado`:** a consulta não garante o valor naquela situação, e o motivo aparece ao lado. Não quer dizer zero.
@@ -648,7 +648,10 @@ Sem mais nada, mostra as férias. Para os benefícios da última folha paga, acr
 - **`não mostrado`, em `payment`:** o dado está ausente ou fora da regra: salário de quem não é mensalista, FGTS de contrato que não é N nem R, ou totais em que créditos menos descontos não dá o valor líquido. O chat também não mostraria.
 - **`formato inesperado`, em `payment`:** a consulta trouxe mais de uma linha (banco ou folha repetidos) ou um valor negativo. Confira a chapa na tela do RM.
 
-Em `payment`, compare com a tela pelo menos um mensalista, um horista e um contrato que não seja N nem R.
+- **`não mostrado`, em `thirteenth-salary`:** a folha não diz se é a 1ª ou a 2ª parcela, a mesma parcela aparece em duas folhas, falta o valor líquido, ou créditos menos descontos não dá esse valor.
+- **`sem pagamento em novembro ou dezembro`, em `thirteenth-salary`:** a consulta só vê esses dois meses. A 1ª parcela pode ter sido paga antes, por exemplo com as férias.
+
+Em `payment`, compare com a tela pelo menos um mensalista, um horista e um contrato que não seja N nem R. Em `thirteenth-salary`, compare alguém com as duas parcelas, alguém só com uma e alguém que recebeu a 1ª com as férias.
 
 **4. Ligar.** Ponha `RM_SOURCE=sqlserver` no `.env`:
 
@@ -747,8 +750,13 @@ A folha antiga e os lançamentos zerados não aparecem em nenhum perfil. Para ve
 | "em qual banco eu recebo?" | Banco Fictício de Teste | O mesmo |
 | "qual é a minha agência e a minha conta?" | "por segurança, eu não mostro agência nem conta", sem consulta | O mesmo |
 | "há quanto tempo eu trabalho aqui?" | Admissão em 01/12/2021 e o tempo até hoje, em anos e meses | Admissão em 01/08/2023 e o tempo até hoje |
+| "quanto eu recebi de 13º?", "quanto vou receber de 13º?", "quando sai o meu décimo terceiro?" e "já caiu a segunda parcela do meu 13º?" | 13º de 2026: 1ª parcela R$ 1.067,25, paga em 19/11/2026, e "2ª parcela: ainda não aparece no sistema" | 13º de 2026: 1ª parcela R$ 1.444,00, paga em 19/11/2026, e 2ª parcela R$ 1.208,39, paga em 18/12/2026 |
 
-Com a Carla, as que consultam respondem "não encontrei os seus dados de pagamento e cadastro". Com o Diego, "Não consegui consultar os seus dados de pagamento e cadastro agora".
+A partir de janeiro de 2027, a resposta do 13º também diz "O 13º de 2027 ainda não aparece no sistema."
+
+Com a Carla, as que consultam respondem "não encontrei os seus dados de pagamento e cadastro" e, no 13º, "não encontrei nenhum pagamento recente do seu 13º". Com o Diego, "Não consegui consultar os seus dados de pagamento e cadastro agora" e "Não consegui consultar o seu 13º agora".
+
+Reinicie a conversa da Ana e escreva "quando sai o meu 13º?" antes de se identificar: a resposta vem logo depois da confirmação, no mesmo balão.
 
 Depois, com a Ana, confira o que não consulta o RM:
 
@@ -756,11 +764,12 @@ Depois, com a Ana, confira o que não consulta o RM:
 | --- | --- |
 | "qual é o salário do João?" | "por segurança, eu só mostro os seus próprios dados", com a sugestão "qual é o meu salário?" |
 | "quanto o João paga de INSS?" | O mesmo, com a sugestão sobre o INSS |
-| "quando sai o 13º salário?" e "quero ver o meu holerite" | "eu ainda não consulto 13º, holerite, banco de horas…" |
+| "quanto o João recebeu de 13º?" e "quando sai o 13º salário?" | O mesmo, com a sugestão "quanto eu recebi de 13º?" |
+| "quero ver o meu holerite" | "eu ainda não consulto holerite, banco de horas…" |
 | "como é calculado o INSS da minha folha?" | "Ainda não tenho essa informação" |
 | "quanto eu ganho de vale refeição?" | A resposta de benefícios, que consulta o RM |
 
-Horista, outros contratos, folha antiga e totais que não fecham não aparecem em nenhum perfil: estão só nos testes.
+Horista, outros contratos, folha antiga, totais que não fecham e 13º que não dá para mostrar com segurança não aparecem em nenhum perfil: estão só nos testes.
 
 Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem como ela escreveu, com CPF, telefone e datas mascarados. No lugar das respostas, o esperado é "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados." e os textos parecidos de benefícios e de pagamento e cadastro, sem nenhum valor:
 
@@ -768,7 +777,7 @@ Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem
 docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh -c "SELECT author, text FROM messages ORDER BY created_at DESC LIMIT 10;"
 ```
 
-**Limite conhecido:** a pergunta de férias, de benefícios ou de pagamento e a resposta nunca vão para o Claude. Mas, se a pessoa digitar os próprios números em outra pergunta ("tenho 20 dias, recebo o vale?"), esse texto é dela, segue o caminho normal, pode ir para o Claude e é gravado como qualquer mensagem. O mesmo vale para a pergunta que mistura um desses assuntos com outro.
+**Limite conhecido:** a pergunta de férias, de benefícios, de pagamento ou de 13º e a resposta nunca vão para o Claude. Mas, se a pessoa digitar os próprios números em outra pergunta ("tenho 20 dias, recebo o vale?"), esse texto é dela, segue o caminho normal, pode ir para o Claude e é gravado como qualquer mensagem. O mesmo vale para a pergunta que mistura um desses assuntos com outro.
 
 **Se algo der errado:**
 

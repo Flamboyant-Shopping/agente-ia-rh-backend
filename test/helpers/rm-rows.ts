@@ -51,6 +51,32 @@ export const paymentRow = (changes: Record<string, unknown> = {}) => ({
   ...changes,
 });
 
+/** 1ª parcela do 13º de 2026: uma linha por folha */
+export const firstInstallmentRow = (changes: Record<string, unknown> = {}) => ({
+  ANOCOMP: 2026,
+  MESCOMP: 11,
+  DATA_PAGAMENTO: sqlDate('2026-11-19'),
+  TEM_PRIMEIRA: 1,
+  TEM_SEGUNDA: 0,
+  PROVENTOS: 1444,
+  DESCONTOS: 0,
+  LIQUIDO: 1444,
+  ...changes,
+});
+
+/** 2ª parcela do 13º de 2026 */
+export const secondInstallmentRow = (changes: Record<string, unknown> = {}) => ({
+  ANOCOMP: 2026,
+  MESCOMP: 12,
+  DATA_PAGAMENTO: sqlDate('2026-12-18'),
+  TEM_PRIMEIRA: 0,
+  TEM_SEGUNDA: 1,
+  PROVENTOS: 2888,
+  DESCONTOS: 1679.61,
+  LIQUIDO: 1208.39,
+  ...changes,
+});
+
 /** Conferência de acesso com todas as respostas negativas, menos a trocada */
 export const accessRows = (changedIndex?: number, result: unknown = 1) =>
   Array.from({ length: ACCESS_CHECK_ROWS }, (_, index) => ({

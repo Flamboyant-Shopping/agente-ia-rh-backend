@@ -1,5 +1,13 @@
 import { currentRmSource } from './monitored-source.js';
-import type { EmployeeKey, PaymentData, PayrollBenefits,RmResult, RmSource, VacationPeriod } from './rm-source.js';
+import type {
+  EmployeeKey,
+  PaymentData,
+  PayrollBenefits,
+  RmResult,
+  RmSource,
+  ThirteenthSalary,
+  VacationPeriod,
+} from './rm-source.js';
 import { simulatedEmployeeKey } from './simulated-source.js';
 
 /**
@@ -35,3 +43,6 @@ export const findOwnBenefits = (employeeId: string): Promise<RmResult<PayrollBen
 
 export const findOwnPayment = (employeeId: string): Promise<RmResult<PaymentData> | undefined> =>
   queryOwnData(employeeId, (source, key) => source.findPayment(key));
+
+export const findOwnThirteenthSalary = (employeeId: string): Promise<RmResult<ThirteenthSalary> | undefined> =>
+  queryOwnData(employeeId, (source, key) => source.findThirteenthSalary(key));

@@ -156,6 +156,23 @@ LEFT JOIN dbo.PFPERFF R ON R.CODCOLIGADA = F.CODCOLIGADA AND R.CHAPA = F.CHAPA
      AND R.ANOCOMP = D.ANOCOMP AND R.MESCOMP = D.MESCOMP AND R.NROPERIODO = D.NROPERIODO
 WHERE F.CODCOLIGADA = @companyCode AND F.CHAPA = @employeeNumber`;
 
+// 13º (NROPERIODO 3) pago neste ano e no anterior, uma linha por folha. Entregue pronta: não alterar sem repetir a conferência
+const THIRTEENTH_SALARY = `SELECT M.ANOCOMP, M.MESCOMP, CAST(MAX(M.DTPAGTO) AS DATE) AS DATA_PAGAMENTO,
+       MAX(CASE WHEN M.CODEVENTO = '0009' THEN 1 ELSE 0 END) AS TEM_PRIMEIRA,
+       MAX(CASE WHEN M.CODEVENTO IN ('0139', '0358') THEN 1 ELSE 0 END) AS TEM_SEGUNDA,
+       SUM(CASE WHEN E.PROVDESCBASE = 'P' THEN COALESCE(M.VALOR, 0) ELSE 0 END) AS PROVENTOS,
+       SUM(CASE WHEN E.PROVDESCBASE = 'D' THEN COALESCE(M.VALOR, 0) ELSE 0 END) AS DESCONTOS,
+       MAX(R.LIQUIDO) AS LIQUIDO
+FROM dbo.PFFINANC M
+INNER JOIN dbo.PEVENTO E ON E.CODCOLIGADA = M.CODCOLIGADA AND E.CODIGO = M.CODEVENTO
+LEFT JOIN dbo.PFPERFF R ON R.CODCOLIGADA = M.CODCOLIGADA AND R.CHAPA = M.CHAPA
+     AND R.ANOCOMP = M.ANOCOMP AND R.MESCOMP = M.MESCOMP AND R.NROPERIODO = M.NROPERIODO
+WHERE M.CODCOLIGADA = @companyCode AND M.CHAPA = @employeeNumber
+  AND M.NROPERIODO = 3 AND M.MESCOMP IN (11, 12)
+  AND M.ANOCOMP >= YEAR(GETDATE()) - 1 AND M.DTPAGTO <= GETDATE()
+GROUP BY M.ANOCOMP, M.MESCOMP
+ORDER BY M.ANOCOMP, M.MESCOMP`;
+
 export const RM_QUERIES = {
   accessCheck: {
     text: ACCESS_CHECK,
@@ -177,6 +194,10 @@ export const RM_QUERIES = {
   },
   payment: {
     text: PAYMENT,
+    parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
+  },
+  thirteenthSalary: {
+    text: THIRTEENTH_SALARY,
     parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
   },
 } as const satisfies Record<string, CatalogQuery>;

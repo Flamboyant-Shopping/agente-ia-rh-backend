@@ -53,7 +53,7 @@ describe('nomes dos benefícios nas frases do RM', () => {
     const print = (line: string) => void lines.push(line);
     await runRmCheck(['x'], new SimulatedRmSource(), print);
     for (const { employeeNumber } of SIMULATED_REGISTRATIONS) {
-      for (const subject of ['vacation', 'benefits', 'payment']) {
+      for (const subject of ['vacation', 'benefits', 'payment', 'thirteenth-salary']) {
         await runRmCheck(['99', employeeNumber, subject], new SimulatedRmSource(), print);
       }
     }

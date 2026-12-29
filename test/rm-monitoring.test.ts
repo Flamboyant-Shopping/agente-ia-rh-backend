@@ -40,6 +40,7 @@ describe('log das consultas ao RM', () => {
   it.each([
     ['benefits', 'findBenefits'],
     ['payment', 'findPayment'],
+    ['thirteenth-salary', 'findThirteenthSalary'],
   ] as const)('em %s, não diz o que foi perguntado nem traz valores', async (subject, method) => {
     const { entries, source } = monitored(new SimulatedRmSource());
     await source[method](KEY);
@@ -122,6 +123,10 @@ describe('RM no /api/health', () => {
       findPayment: (key) => {
         queries += 1;
         return simulated.findPayment(key);
+      },
+      findThirteenthSalary: (key) => {
+        queries += 1;
+        return simulated.findThirteenthSalary(key);
       },
       checkAccess: () => {
         queries += 1;

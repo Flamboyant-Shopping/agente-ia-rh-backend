@@ -1,6 +1,12 @@
 import { toBenefitReply } from '../../rm/benefit-reply.js';
-import { canQueryOwnData, findOwnBenefits, findOwnPayment, findOwnVacation } from '../../rm/chat-source.js';
-import { toFixedPaymentReply, toPaymentReply } from '../../rm/payment-reply.js';
+import {
+  canQueryOwnData,
+  findOwnBenefits,
+  findOwnPayment,
+  findOwnThirteenthSalary,
+  findOwnVacation,
+} from '../../rm/chat-source.js';
+import { toFixedPaymentReply, toPaymentReply, toThirteenthSalaryReply } from '../../rm/payment-reply.js';
 import { toVacationReply } from '../../rm/vacation-reply.js';
 import { findAllowanceChoice, findOwnBenefitQuestion } from '../benefit-question.js';
 import { dayInSaoPaulo } from '../budget.js';
@@ -144,8 +150,8 @@ async function answerOwnBenefit({ employee, session, text }: Context, name?: str
 }
 
 /**
- * Pagamento e cadastro da própria pessoa, com os dados do RM. As mesmas regras das férias. O saldo do FGTS e a agência ou
- * conta têm texto fixo, sem consulta, mas só quando o chat pode usar a fonte
+ * Pagamento, 13º e cadastro da própria pessoa, com os dados do RM. As mesmas regras das férias. O saldo do FGTS e a
+ * agência ou conta têm texto fixo, sem consulta, mas só quando o chat pode usar a fonte
  */
 async function answerOwnPayment({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
   const question = findOwnPaymentQuestion(text);
@@ -154,9 +160,17 @@ async function answerOwnPayment({ employee, session, text }: Context, name?: str
     if (!canQueryOwnData(employee.id)) return null;
     return { replies: [toFixedPaymentReply(question, name)], topic: PERSONAL_DATA_TOPIC, privateQuestion: 'payment' };
   }
+  const today = dayInSaoPaulo(new Date());
+  if (question === 'thirteenth-salary') {
+    const result = await findOwnThirteenthSalary(employee.id);
+    if (!result) return null;
+    const reply = toThirteenthSalaryReply(result, today, name);
+    if (reply.hasData) session.consecutiveUncertain = 0;
+    return toRmLayerResult('payment', reply.text, result.status);
+  }
   const result = await findOwnPayment(employee.id);
   if (!result) return null;
-  const reply = toPaymentReply(result, question, dayInSaoPaulo(new Date()), name);
+  const reply = toPaymentReply(result, question, today, name);
   if (reply.hasData) session.consecutiveUncertain = 0;
   return toRmLayerResult('payment', reply.text, result.status);
 }

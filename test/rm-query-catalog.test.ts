@@ -15,7 +15,9 @@ const queries = Object.entries<CatalogQuery>(RM_QUERIES);
 
 describe('catálogo de consultas do RM', () => {
   it('tem consultas para conferir', () => {
-    expect(queries.map(([name]) => name)).toEqual(['accessCheck', 'vacationPeriods', 'benefits', 'payment']);
+    expect(queries.map(([name]) => name)).toEqual([
+      'accessCheck', 'vacationPeriods', 'benefits', 'payment', 'thirteenthSalary',
+    ]);
   });
 
   it.each(queries)('%s só lê', (_name, { text }) => {
@@ -52,6 +54,8 @@ describe('catálogo de consultas do RM', () => {
     expect(new Set(tablesIn(RM_QUERIES.benefits.text))).toEqual(new Set(benefits));
     const payment = ['dbo.PFUNC', 'dbo.GBANCO', 'dbo.PFFINANC', 'dbo.PEVENTO', 'dbo.PFPERFF'];
     expect(new Set(tablesIn(RM_QUERIES.payment.text))).toEqual(new Set(payment));
+    const thirteenthSalary = ['dbo.PFFINANC', 'dbo.PEVENTO', 'dbo.PFPERFF'];
+    expect(new Set(tablesIn(RM_QUERIES.thirteenthSalary.text))).toEqual(new Set(thirteenthSalary));
     expect(new Set(RM_TABLES.map((table) => `dbo.${table}`))).toEqual(new Set([...vacation, ...benefits, ...payment]));
   });
 

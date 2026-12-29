@@ -6,6 +6,7 @@ import type {
   RmAccess,
   RmResult,
   RmSource,
+  ThirteenthSalary,
   VacationPeriod,
 } from './rm-source.js';
 
@@ -23,6 +24,7 @@ export interface SimulatedRegistration {
   vacation: RmResult<VacationPeriod[]>;
   benefits: RmResult<PayrollBenefits>;
   payment: RmResult<PaymentData>;
+  thirteenthSalary: RmResult<ThirteenthSalary>;
 }
 
 /** Período completo, com os 30 dias de saldo, mudado por cada situação */
@@ -99,6 +101,18 @@ const paid = ({ admissionDate, salary, credits, deductions, net, ...payroll }: S
   },
 });
 
+/** 13º de 2026, com o valor já descontado de cada parcela paga */
+const thirteenth = (firstNet: number, secondNet?: number): RmResult<ThirteenthSalary> => ({
+  status: 'ok',
+  data: {
+    year: 2026,
+    installments: {
+      first: { net: linked(firstNet), paymentDate: '2026-11-19' },
+      second: secondNet === undefined ? null : { net: linked(secondNet), paymentDate: '2026-12-18' },
+    },
+  },
+});
+
 const NOT_FOUND = { status: 'not-found' } as const;
 const OFFLINE = { status: 'unavailable', reason: 'connection-failed' } as const;
 
@@ -110,7 +124,8 @@ const registration = (
     isPrimary = false,
     benefits = NOT_FOUND,
     payment = NOT_FOUND,
-  }: Partial<Pick<SimulatedRegistration, 'isPrimary' | 'benefits' | 'payment'>> = {},
+    thirteenthSalary = NOT_FOUND,
+  }: Partial<Pick<SimulatedRegistration, 'isPrimary' | 'benefits' | 'payment' | 'thirteenthSalary'>> = {},
 ): SimulatedRegistration => ({
   employeeId,
   companyCode: SIMULATED_COMPANY_CODE,
@@ -119,6 +134,7 @@ const registration = (
   vacation,
   benefits,
   payment,
+  thirteenthSalary,
 });
 
 const ok = (...data: VacationPeriod[]): RmResult<VacationPeriod[]> => ({ status: 'ok', data });
@@ -144,6 +160,8 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
       incomeTax: 0,
       fgtsDeposit: 170.76,
     }),
+    // Só a 1ª parcela: metade do salário
+    thirteenthSalary: thirteenth(1067.25),
   }),
   // Dois períodos ao mesmo tempo: um completo e o seguinte em andamento. Vale dividido em 70% e 30%
   registration(
@@ -181,6 +199,8 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
         incomeTax: 16.77,
         fgtsDeposit: 231.04,
       }),
+      // 2ª parcela: créditos de 2.888,00 e descontos de 1.679,61
+      thirteenthSalary: thirteenth(1444, 1208.39),
     },
   ),
   // PJ e estagiário: nenhum período de férias e nenhuma folha no RM
@@ -210,7 +230,7 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   registration('ana', '00206', ok(period({ calculationStatus: 'unsupported-status', ...notCalculated }))),
   registration('ana', '00207', ok(period({ calculationStatus: 'absences-to-review', ...notCalculated }))),
   // RM fora do ar. É a principal do Diego, para esta resposta poder ser vista no simulador
-  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE, payment: OFFLINE }),
+  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE, payment: OFFLINE, thirteenthSalary: OFFLINE }),
   // Folha antiga
   registration('ana', '00301', NOT_FOUND, {
     benefits: { status: 'ok', data: { payrollStatus: 'stale', payrollYear: 2026, payrollMonth: 6 } },
@@ -252,6 +272,10 @@ export class SimulatedRmSource implements RmSource {
 
   async findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
     return structuredClone(findRegistration(key)?.payment ?? NOT_FOUND);
+  }
+
+  async findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>> {
+    return structuredClone(findRegistration(key)?.thirteenthSalary ?? NOT_FOUND);
   }
 
   async checkAccess(): Promise<RmAccess> {

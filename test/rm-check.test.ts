@@ -4,7 +4,7 @@ import { RmConnectionError, type SqlServerSettings } from '../src/rm/rm-connecti
 import { NoRmSource, type RmSource } from '../src/rm/rm-source.js';
 import { SimulatedRmSource } from '../src/rm/simulated-source.js';
 import { SqlServerRmSource } from '../src/rm/sqlserver-source.js';
-import { accessRows, paymentRow, vacationRow } from './helpers/rm-rows.js';
+import { accessRows, paymentRow, secondInstallmentRow, vacationRow } from './helpers/rm-rows.js';
 
 // Comando rm:check, com a mesma fonte da API e uma conexão falsa
 
@@ -143,6 +143,24 @@ describe('rm:check', () => {
       exitCode: 1,
       text: expect.stringContaining('FALHA na consulta de pagamento e cadastro'),
     });
+  });
+
+  it('com thirteenth-salary, mostra as parcelas; a que falta e a insegura nunca aparecem como zero', async () => {
+    const simulated = (employeeNumber: string) => check(['99', employeeNumber, 'thirteenth-salary'], new SimulatedRmSource());
+    expect(await simulated('00102')).toMatchObject({
+      exitCode: 0,
+      text: expect.stringContaining(
+        '13º de 2026, valor líquido\n  1ª parcela: R$ 1.444,00, paga em 19/11/2026\n  2ª parcela: R$ 1.208,39, paga em 18/12/2026',
+      ),
+    });
+    expect((await simulated('00101')).text).toContain('2ª parcela: sem pagamento em novembro ou dezembro');
+    expect(await simulated('00103')).toMatchObject({ exitCode: 0, text: expect.stringContaining('nenhum pagamento encontrado') });
+    expect(await simulated('00208')).toMatchObject({ exitCode: 1, text: expect.stringContaining('FALHA na consulta de 13º') });
+
+    const unsafe = sqlServer({ vacation: [secondInstallmentRow({ LIQUIDO: 1 })] }).source;
+    const { text } = await check(['99', '00101', 'thirteenth-salary'], unsafe);
+    expect(text).toContain('13º de 2026: não mostrado');
+    expect(text).not.toContain('R$');
   });
 
   it('o terceiro argumento vacation é o mesmo que nenhum', async () => {

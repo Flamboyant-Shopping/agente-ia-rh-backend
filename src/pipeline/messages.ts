@@ -2,7 +2,7 @@
 // de tom de voz, a troca é feita só neste arquivo.
 
 import type { Allowance, Benefit, RequestedBenefits } from './benefit-question.js';
-import type { QueriedPayment } from './payment-question.js';
+import type { SuggestedPayment } from './payment-question.js';
 
 // São três benefícios diferentes: vale alimentação, vale refeição e vale transporte. Nas respostas com dados do RM, nunca só
 // "vale" (test/rm-texts.test.ts confere)
@@ -39,7 +39,7 @@ const howToSee = (allowance: Benefit) => `Para ver, pergunte: "quanto é o meu $
 
 const DEDUCTION_NAMES = { inss: 'INSS', 'income-tax': 'Imposto de Renda' } as const;
 /** O que a pessoa pode ver e a pergunta que o chat reconhece (payment-question.ts) */
-const PAYMENT_EXAMPLES: Record<Exclude<QueriedPayment, 'tenure'>, [subject: string, question: string]> = {
+const PAYMENT_EXAMPLES: Record<SuggestedPayment, [subject: string, question: string]> = {
   salary: ['o seu salário', 'qual é o meu salário?'],
   'last-payment': ['o seu último pagamento', 'quanto eu recebi no último pagamento?'],
   inss: ['o seu desconto de INSS', 'quanto desconta de INSS do meu salário?'],
@@ -47,7 +47,9 @@ const PAYMENT_EXAMPLES: Record<Exclude<QueriedPayment, 'tenure'>, [subject: stri
   fgts: ['o depósito do seu FGTS', 'qual é o valor do meu FGTS mensal?'],
   'payment-date': ['o dia do seu último pagamento', 'quando cai o meu salário?'],
   bank: ['o banco do seu salário', 'em qual banco eu recebo?'],
+  'thirteenth-salary': ['o seu 13º', 'quanto eu recebi de 13º?'],
 };
+const INSTALLMENT_NAMES = { first: '1ª parcela', second: '2ª parcela' } as const;
 /** Depois de "não consigo mostrar" */
 const UNSAFE_NAMES = {
   salary: 'o seu salário',
@@ -56,6 +58,7 @@ const UNSAFE_NAMES = {
   'income-tax': 'o seu desconto de Imposto de Renda',
   fgts: 'o depósito do seu FGTS',
   tenure: 'a sua data de admissão',
+  'thirteenth-salary': 'o seu 13º',
 } as const;
 export type UnsafePayment = keyof typeof UNSAFE_NAMES;
 
@@ -105,8 +108,8 @@ export const messages = {
     withName(name, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
   // As duas seguintes, só quando o chat pode consultar os dados da pessoa (rm/chat-source.ts): o texto acima estaria errado
   personalDataNotCovered: (name?: string) =>
-    withName(name, 'eu ainda não consulto 13º, holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
-  // Cita salário, pagamento, INSS, Imposto de Renda ou FGTS e não foi reconhecida como pergunta da própria pessoa
+    withName(name, 'eu ainda não consulto holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
+  // Cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º e não foi reconhecida como pergunta da própria pessoa
   ownDataOnly: (subject: keyof typeof PAYMENT_EXAMPLES, name?: string) => {
     const [shown, question] = PAYMENT_EXAMPLES[subject];
     return withName(name, `por segurança, eu só mostro os seus próprios dados. Para ver ${shown}, pergunte: "${question}"`);
@@ -240,6 +243,19 @@ export const messages = {
       const duration = parts.length > 0 ? joinNames(parts, 'e') : 'menos de 1 mês';
       return withName(name, `a sua admissão foi em ${admissionDate}. Você trabalha aqui há ${duration}.`);
     },
+    // 13º: só as parcelas pagas, nunca uma estimativa
+    thirteenthOpening: (year: number, name?: string) =>
+      withName(name, `este é o seu 13º de ${year}, já com os descontos:`),
+    thirteenthInstallment: (installment: keyof typeof INSTALLMENT_NAMES, amount: string, paymentDate: string) =>
+      `- ${INSTALLMENT_NAMES[installment]}: ${amount}, paga em ${paymentDate}`,
+    // A consulta só vê novembro e dezembro: a 1ª parcela pode ter sido paga antes, por exemplo nas férias
+    firstInstallmentMissing: '- 1ª parcela: não aparece nos pagamentos de novembro e dezembro',
+    secondInstallmentMissing: '- 2ª parcela: ainda não aparece no sistema',
+    // O ano mais recente com pagamento é anterior ao atual
+    thirteenthYearMissing: (year: number) => `O 13º de ${year} ainda não aparece no sistema.`,
+    thirteenthNotFound: (name?: string) => withName(name, 'não encontrei nenhum pagamento recente do seu 13º.'),
+    thirteenthUnavailable:
+      'Não consegui consultar o seu 13º agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
     // Dado ausente, contrato fora da regra ou totais que não fecham. Sem dizer qual
     unsafe: (item: UnsafePayment, name?: string) =>
       withName(name, `eu não consigo mostrar ${UNSAFE_NAMES[item]} com segurança por aqui.`),

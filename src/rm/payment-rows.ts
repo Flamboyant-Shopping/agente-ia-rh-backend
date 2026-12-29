@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isStalePayroll } from './benefit-rows.js';
-import type { PaymentData, SalaryLinkedAmount } from './rm-source.js';
+import type { PaymentData, PayrollTotals, SalaryLinkedAmount } from './rm-source.js';
 import { sqlDay } from './sql-day.js';
 
 // Único lugar que conhece as colunas da consulta de pagamento e os códigos do cadastro. O tipo de contrato e a forma de
@@ -15,7 +15,7 @@ const FGTS_PERCENT = 8;
 const TOTALS_TOLERANCE_CENTS = 1;
 
 // Nenhum destes valores é negativo na folha: se vier, a leitura não é confiável
-const money = z.number().min(0).nullable();
+export const money = z.number().min(0).nullable();
 const code = z.string().trim().nullable();
 
 const rowSchema = z.object({
@@ -44,11 +44,16 @@ const linked = (amount: number | null): SalaryLinkedAmount | null =>
 /** Salário e base do FGTS zerados não dizem nada: melhor não mostrar */
 const positive = (amount: number | null) => (amount !== null && amount > 0 ? amount : null);
 
-function toTotals({ PROVENTOS: credits, DESCONTOS: deductions, LIQUIDO: net }: PaymentRow) {
+/** Null quando falta algum ou quando créditos menos descontos não dá o valor líquido */
+export function toTotals({
+  PROVENTOS: credits,
+  DESCONTOS: deductions,
+  LIQUIDO: net,
+}: Pick<PaymentRow, 'PROVENTOS' | 'DESCONTOS' | 'LIQUIDO'>): PayrollTotals | null {
   if (credits === null || deductions === null || net === null) return null;
   const differenceCents = Math.round((credits - deductions - net) * 100);
   if (Math.abs(differenceCents) > TOTALS_TOLERANCE_CENTS) return null;
-  return { credits, deductions, net, isSalaryLinked: true as const };
+  return { credits, deductions, net, isSalaryLinked: true };
 }
 
 /** 8% da base, arredondado no centavo */

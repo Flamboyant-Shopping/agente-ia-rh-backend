@@ -18,8 +18,10 @@ import type {
   RmResult,
   RmSource,
   RmUnavailableReason,
+  ThirteenthSalary,
   VacationPeriod,
 } from './rm-source.js';
+import { toThirteenthSalary } from './thirteenth-rows.js';
 import { toVacationPeriods } from './vacation-rows.js';
 
 /** Espera depois de uma falha de conexão ou de um acesso recusado, antes de abrir outro pool */
@@ -118,6 +120,12 @@ export class SqlServerRmSource implements RmSource {
     const { companyCode, employeeNumber } = key;
     const today = dayInSaoPaulo(new Date());
     return this.query('payment', { companyCode, employeeNumber }, (rows) => toPaymentData(rows, today));
+  }
+
+  async findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>> {
+    if (!isSearchable(key)) return { status: 'not-found' };
+    const { companyCode, employeeNumber } = key;
+    return this.query('thirteenthSalary', { companyCode, employeeNumber }, toThirteenthSalary);
   }
 
   async checkAccess(): Promise<RmAccess> {
