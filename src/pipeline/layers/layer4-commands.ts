@@ -1,9 +1,12 @@
 import { toBenefitReply } from '../../rm/benefit-reply.js';
-import { canQueryOwnData, findOwnBenefits, findOwnVacation } from '../../rm/chat-source.js';
+import { canQueryOwnData, findOwnBenefits, findOwnPayment, findOwnVacation } from '../../rm/chat-source.js';
+import { toFixedPaymentReply, toPaymentReply } from '../../rm/payment-reply.js';
 import { toVacationReply } from '../../rm/vacation-reply.js';
 import { findAllowanceChoice, findOwnBenefitQuestion } from '../benefit-question.js';
+import { dayInSaoPaulo } from '../budget.js';
 import type { Context, Layer, LayerResult } from '../context.js';
 import { mentionsTopic, PERSONAL_DATA_TOPIC } from '../conversation.js';
+import { findOwnPaymentQuestion, findUnrecognizedPayment } from '../payment-question.js';
 import { matchesAny, PERSONAL_DATA } from '../safety-lists.js';
 import { messages } from '../messages.js';
 import { tokenize } from '../normalize.js';
@@ -140,6 +143,31 @@ async function answerOwnBenefit({ employee, session, text }: Context, name?: str
   return toRmLayerResult('benefits', reply.text, result.status);
 }
 
+/**
+ * Pagamento e cadastro da própria pessoa, com os dados do RM. As mesmas regras das férias. O saldo do FGTS e a agência ou
+ * conta têm texto fixo, sem consulta, mas só quando o chat pode usar a fonte
+ */
+async function answerOwnPayment({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
+  const question = findOwnPaymentQuestion(text);
+  if (!question) return null;
+  if (question === 'fgts-balance' || question === 'bank-account') {
+    if (!canQueryOwnData(employee.id)) return null;
+    return { replies: [toFixedPaymentReply(question, name)], topic: PERSONAL_DATA_TOPIC, privateQuestion: 'payment' };
+  }
+  const result = await findOwnPayment(employee.id);
+  if (!result) return null;
+  const reply = toPaymentReply(result, question, dayInSaoPaulo(new Date()), name);
+  if (reply.hasData) session.consecutiveUncertain = 0;
+  return toRmLayerResult('payment', reply.text, result.status);
+}
+
+/**
+ * Pergunta que esta camada responderia com answerOwnPayment, sem consultar nada. A camada 2 usa para guardar a dúvida
+ * escrita antes da identificação: "qual é o meu salário?" é curta demais para a regra geral (hasMeaning)
+ */
+export const isAnswerableOwnPayment = ({ employee, text }: Context): boolean =>
+  canQueryOwnData(employee.id) && findOwnPaymentQuestion(text) !== undefined;
+
 // Camada 4: comandos e mensagens padrão
 export const layer4Commands: Layer = async (context) => {
   const { employee, session, text, onlyVerificationData, knowledge, omitName } = context;
@@ -173,14 +201,26 @@ export const layer4Commands: Layer = async (context) => {
     return { replies: [messages.vacationBooking(nameUnlessOmitted)], privateQuestion: 'vacation' };
   }
   const ownData =
-    (await answerOwnVacation(context, nameUnlessOmitted)) ?? (await answerOwnBenefit(context, nameUnlessOmitted));
+    (await answerOwnVacation(context, nameUnlessOmitted)) ??
+    (await answerOwnBenefit(context, nameUnlessOmitted)) ??
+    (await answerOwnPayment(context, nameUnlessOmitted));
   if (ownData) return ownData;
+  const citesTopic = mentionsTopic(text, undefined, knowledge.topicKeywords);
+  context.canQueryOwnData = canQueryOwnData(employee.id);
+  // Só com a fonte que responde sobre salário: sem ela, o exemplo sugerido não funcionaria
+  const unrecognized = context.canQueryOwnData && !citesTopic ? findUnrecognizedPayment(text) : undefined;
+  if (unrecognized) {
+    return { replies: [messages.ownDataOnly(unrecognized, nameUnlessOmitted)], topic: PERSONAL_DATA_TOPIC };
+  }
   // Não vira lacuna nem conta para o transbordo: a resposta é sempre a mesma.
   // Regra explícita, antes das camadas 6 e 7: a única exceção é a pergunta citar um tema da base
   // ("o vale é descontado no contracheque?", "quanto desconta o plano do salário?"). Não usa similaridade:
   // no híbrido, "qual o valor do meu salário?" tinha score máximo no item do valor do vale e recebia a resposta errada.
-  if (matchesAny(text, PERSONAL_DATA) && !mentionsTopic(text, undefined, knowledge.topicKeywords)) {
-    return { replies: [messages.personalData(name)], topic: PERSONAL_DATA_TOPIC };
+  if (matchesAny(text, PERSONAL_DATA) && !citesTopic) {
+    const reply = context.canQueryOwnData
+      ? messages.personalDataNotCovered(nameUnlessOmitted)
+      : messages.personalData(name);
+    return { replies: [reply], topic: PERSONAL_DATA_TOPIC };
   }
   return null;
 };

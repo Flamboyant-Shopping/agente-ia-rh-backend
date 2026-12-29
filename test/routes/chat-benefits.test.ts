@@ -84,6 +84,10 @@ async function start(kind: RmSourceKind = 'simulated') {
       queries += 1;
       return simulated.findBenefits(key);
     },
+    findPayment: (key) => {
+      queries += 1;
+      return simulated.findPayment(key);
+    },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
   };

@@ -86,6 +86,10 @@ async function start(kind: RmSourceKind = 'simulated') {
       queries += 1;
       return simulated.findBenefits(key);
     },
+    findPayment: (key) => {
+      queries += 1;
+      return simulated.findPayment(key);
+    },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
   };
@@ -230,7 +234,9 @@ describe('quando não consulta', () => {
       camada: 8,
       respostas: [messages.noInformation('Ana')],
     });
-    expect((await send('ana', 'qual o saldo de férias do João?', sessaoId)).respostas).toEqual([messages.personalData('Ana')]);
+    expect((await send('ana', 'qual o saldo de férias do João?', sessaoId)).respostas).toEqual([
+      messages.personalDataNotCovered('Ana'),
+    ]);
     expect(queries).toBe(0);
   });
 });

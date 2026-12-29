@@ -32,12 +32,12 @@ describe('nomes dos benefícios nas frases do RM', () => {
     }
   });
 
-  it('nenhum texto das férias, dos benefícios e da condução da conversa usa só "vale"', () => {
-    const { vacation, vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer } = messages;
+  it('nenhum texto das férias, dos benefícios, do pagamento e da condução da conversa usa só "vale"', () => {
+    const { vacation, payment, vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer } = messages;
     // A única exceção, que pergunta justamente qual vale
     const { whichAllowance, ...benefits } = messages.benefits;
     expect(whichAllowance('Ana')).toBe('Ana, qual vale você quer consultar: alimentação, refeição ou transporte?');
-    const texts = [vacation, benefits, { vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer }].flatMap(textsOf);
+    const texts = [vacation, benefits, payment, { vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer }].flatMap(textsOf);
     expect(texts.join('\n')).toContain('vale alimentação nem vale refeição');
     for (const text of texts) expect(text).not.toMatch(UNNAMED_VALE);
   });
@@ -53,7 +53,7 @@ describe('nomes dos benefícios nas frases do RM', () => {
     const print = (line: string) => void lines.push(line);
     await runRmCheck(['x'], new SimulatedRmSource(), print);
     for (const { employeeNumber } of SIMULATED_REGISTRATIONS) {
-      for (const subject of ['vacation', 'benefits']) {
+      for (const subject of ['vacation', 'benefits', 'payment']) {
         await runRmCheck(['99', employeeNumber, subject], new SimulatedRmSource(), print);
       }
     }

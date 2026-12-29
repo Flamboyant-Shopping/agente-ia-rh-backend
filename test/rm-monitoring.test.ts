@@ -37,16 +37,19 @@ describe('log das consultas ao RM', () => {
     ]);
   });
 
-  it('nos benefícios, não diz qual foi perguntado nem traz valores', async () => {
+  it.each([
+    ['benefits', 'findBenefits'],
+    ['payment', 'findPayment'],
+  ] as const)('em %s, não diz o que foi perguntado nem traz valores', async (subject, method) => {
     const { entries, source } = monitored(new SimulatedRmSource());
-    await source.findBenefits(KEY);
-    await source.findBenefits({ ...KEY, employeeNumber: '00208' });
+    await source[method](KEY);
+    await source[method]({ ...KEY, employeeNumber: '00208' });
     const durationMs = expect.any(Number);
     expect(entries).toEqual([
-      { level: 'info', fields: { subject: 'benefits', outcome: 'ok', durationMs }, message: '[rm] query finished' },
+      { level: 'info', fields: { subject, outcome: 'ok', durationMs }, message: '[rm] query finished' },
       {
         level: 'warn',
-        fields: { subject: 'benefits', outcome: 'unavailable', reason: 'connection-failed', durationMs },
+        fields: { subject, outcome: 'unavailable', reason: 'connection-failed', durationMs },
         message: '[rm] query failed',
       },
     ]);
@@ -115,6 +118,10 @@ describe('RM no /api/health', () => {
       findBenefits: (key) => {
         queries += 1;
         return simulated.findBenefits(key);
+      },
+      findPayment: (key) => {
+        queries += 1;
+        return simulated.findPayment(key);
       },
       checkAccess: () => {
         queries += 1;

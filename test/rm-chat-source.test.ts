@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { canQueryOwnData, findOwnBenefits, findOwnVacation } from '../src/rm/chat-source.js';
+import { canQueryOwnData, findOwnBenefits, findOwnPayment, findOwnVacation } from '../src/rm/chat-source.js';
 import { MonitoredRmSource, setRmSource } from '../src/rm/monitored-source.js';
 import type { EmployeeKey, RmSource, RmSourceKind } from '../src/rm/rm-source.js';
 import { SimulatedRmSource } from '../src/rm/simulated-source.js';
@@ -18,6 +18,10 @@ function useSource(kind: RmSourceKind) {
     findBenefits: (key) => {
       keys.push(key);
       return simulated.findBenefits(key);
+    },
+    findPayment: (key) => {
+      keys.push(key);
+      return simulated.findPayment(key);
     },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
@@ -41,6 +45,7 @@ it('só pode consultar com simulated e um perfil com chapa fictícia, e a confer
 describe.each([
   ['férias', findOwnVacation],
   ['benefícios', findOwnBenefits],
+  ['pagamento e cadastro', findOwnPayment],
 ])('acesso do chat ao RM: %s', (_name, findOwn) => {
   it.each(['none', 'sqlserver'] as const)('com %s, não consulta nada', async (kind) => {
     const keys = useSource(kind);

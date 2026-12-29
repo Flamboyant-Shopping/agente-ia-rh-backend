@@ -117,7 +117,7 @@ describe('POST /api/chat no modo claude (mock)', () => {
 
   it('lista de benefícios: um trecho por tema vai para o Claude, sem busca', async () => {
     saidaResposta = {
-      resposta: 'Bruno, na base tenho informações sobre o vale alimentação e o plano CEN1. A lista completa é confirmada com o DP.',
+      resposta: 'Bruno, tenho informações sobre o vale alimentação e o plano CEN1. A lista completa é confirmada com o DP.',
       tema: 'Vale Alimentação / Refeição',
       confianca: 0.9,
       itensUsados: ['va-operadora', 'ps-cen1'],
@@ -187,7 +187,7 @@ describe('POST /api/chat no modo claude (mock)', () => {
     const sistema = JSON.stringify(chat.resposta.mock.calls[0][0][0].content);
     for (const regra of [
       'Não faça contas que combinem valores de naturezas diferentes',
-      'Na base, tenho informações sobre',
+      '(ex.: \\"Tenho informações sobre…\\")',
       'Nunca afirme que são os únicos',
       'Não acrescente detalhes que não estão nos trechos',
       'Se a palavra \\"desconto\\" for ambígua',

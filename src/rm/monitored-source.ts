@@ -1,5 +1,6 @@
 import type {
   EmployeeKey,
+  PaymentData,
   PayrollBenefits,
   RmAccess,
   RmResult,
@@ -53,6 +54,11 @@ export class MonitoredRmSource implements RmSource {
   /** O log não diz qual benefício foi perguntado */
   findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>> {
     return this.monitor('benefits', () => this.source.findBenefits(key));
+  }
+
+  /** O log não diz se a pergunta foi sobre salário, descontos, banco ou admissão */
+  findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
+    return this.monitor('payment', () => this.source.findPayment(key));
   }
 
   checkAccess(): Promise<RmAccess> {

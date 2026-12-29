@@ -96,6 +96,40 @@ describe('fonte simulada do RM', () => {
     expect(await benefits('00102')).toMatchObject({ data: { foodAllowance: 855.4 } });
   });
 
+  it('pagamento: a conta fecha e combina com os benefícios da mesma folha', async () => {
+    const cents = (...amounts: (number | null | undefined)[]) =>
+      amounts.reduce<number>((sum, amount) => sum + Math.round((amount ?? 0) * 100), 0);
+    for (const [employeeNumber, hasIncomeTax] of [['00101', false], ['00102', true]] as const) {
+      const key = { companyCode: 99, employeeNumber };
+      const payment = await source.findPayment(key);
+      const benefits = await source.findBenefits(key);
+      if (payment.status !== 'ok' || payment.data.payroll?.payrollStatus !== 'recent') throw new Error('Sem pagamento');
+      if (benefits.status !== 'ok' || benefits.data.payrollStatus !== 'recent') throw new Error('Sem benefícios');
+      const { salary, bank, payroll } = payment.data;
+      const { totals, inss, incomeTax, fgtsDeposit } = payroll;
+      expect(cents(totals?.credits) - cents(totals?.deductions)).toBe(cents(totals?.net));
+      // Os vales entregues são base na folha: não entram nos créditos
+      expect(cents(totals?.credits)).toBe(cents(salary?.amount, benefits.data.attendanceBonus?.amount));
+      const { transportDeduction, dentalPlanOwn, dentalPlanDependents } = benefits.data;
+      expect(cents(totals?.deductions)).toBe(
+        cents(inss?.amount, incomeTax?.amount, transportDeduction, dentalPlanOwn, dentalPlanDependents),
+      );
+      // A assiduidade não entra na base do FGTS
+      expect(fgtsDeposit?.amount).toBeCloseTo(salary!.amount * 0.08, 2);
+      expect(incomeTax!.amount > 0).toBe(hasIncomeTax);
+      expect(payroll.paymentDate).toBe(benefits.data.paymentDate);
+      expect(bank?.name).toContain('Fictício');
+    }
+  });
+
+  it('pagamento: não encontrado e RM indisponível', async () => {
+    const payment = (employeeNumber: string) => source.findPayment({ companyCode: 99, employeeNumber });
+    for (const employeeNumber of ['00103', '00301', '09999']) {
+      expect(await payment(employeeNumber)).toEqual({ status: 'not-found' });
+    }
+    expect(await payment('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
+  });
+
   it('alterar o resultado não muda os dados simulados', async () => {
     const first = await find('00101');
     if (first.status === 'ok') first.data[0]!.balanceDays = 0;

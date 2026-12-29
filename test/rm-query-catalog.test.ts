@@ -15,7 +15,7 @@ const queries = Object.entries<CatalogQuery>(RM_QUERIES);
 
 describe('catálogo de consultas do RM', () => {
   it('tem consultas para conferir', () => {
-    expect(queries.map(([name]) => name)).toEqual(['accessCheck', 'vacationPeriods', 'benefits']);
+    expect(queries.map(([name]) => name)).toEqual(['accessCheck', 'vacationPeriods', 'benefits', 'payment']);
   });
 
   it.each(queries)('%s só lê', (_name, { text }) => {
@@ -50,7 +50,17 @@ describe('catálogo de consultas do RM', () => {
     const benefits = ['dbo.PFFINANC', 'dbo.PEVENTO'];
     expect(new Set(tablesIn(RM_QUERIES.vacationPeriods.text))).toEqual(new Set(vacation));
     expect(new Set(tablesIn(RM_QUERIES.benefits.text))).toEqual(new Set(benefits));
-    expect(new Set(RM_TABLES.map((table) => `dbo.${table}`))).toEqual(new Set([...vacation, ...benefits]));
+    const payment = ['dbo.PFUNC', 'dbo.GBANCO', 'dbo.PFFINANC', 'dbo.PEVENTO', 'dbo.PFPERFF'];
+    expect(new Set(tablesIn(RM_QUERIES.payment.text))).toEqual(new Set(payment));
+    expect(new Set(RM_TABLES.map((table) => `dbo.${table}`))).toEqual(new Set([...vacation, ...benefits, ...payment]));
+  });
+
+  // A PFUNC tem CPF, endereço, agência e conta: coluna nova só com pedido
+  it('do cadastro, a consulta de pagamento só usa estas colunas', () => {
+    const columns = [...RM_QUERIES.payment.text.matchAll(/\b[FB]\.([A-Z]+)\b/g)].map(([, column]) => column);
+    expect([...new Set(columns)].sort()).toEqual([
+      'CHAPA', 'CODBANCOPAGTO', 'CODCOLIGADA', 'CODRECEBIMENTO', 'CODTIPO', 'DATAADMISSAO', 'NOME', 'NUMBANCO', 'SALARIO',
+    ]);
   });
 
   it('só rm-connection.ts usa a biblioteca do SQL Server, e da esteira só a camada 4 usa o RM', () => {

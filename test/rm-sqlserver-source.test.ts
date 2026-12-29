@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_CHECK_ROWS, type RmQueryName } from '../src/rm/query-catalog.js';
 import { RmConnectionError, type RmConnection, type SqlServerSettings } from '../src/rm/rm-connection.js';
 import { RETRY_DELAY_MS, SqlServerRmSource } from '../src/rm/sqlserver-source.js';
-import { accessRows, benefitRow, vacationRow } from './helpers/rm-rows.js';
+import { accessRows, benefitRow, paymentRow, vacationRow } from './helpers/rm-rows.js';
 
 // Fonte do SQL Server com uma conexão falsa: sem rede e sem banco
 
@@ -27,6 +27,7 @@ function fakeRm() {
     access: accessRows() as Rows,
     vacation: [vacationRow()] as Rows,
     benefits: [benefitRow()] as Rows,
+    payment: [paymentRow()] as Rows,
     opened: 0,
     closed: 0,
     queries: [] as { name: string; values: unknown }[],
@@ -41,6 +42,7 @@ function fakeRm() {
           accessCheck: state.access,
           vacationPeriods: state.vacation,
           benefits: state.benefits,
+          payment: state.payment,
         };
         const rows: Rows = answers[name];
         if (rows instanceof Error) throw rows;
@@ -144,6 +146,38 @@ describe('consulta de benefícios', () => {
     const writable = fakeRm();
     writable.state.access = accessRows(0);
     expect(await writable.source.findBenefits(KEY)).toEqual({ status: 'unavailable', reason: 'can-write' });
+    expect(writable.names()).toEqual(['accessCheck']);
+  });
+});
+
+describe('consulta de pagamento e cadastro', () => {
+  it('confere o acesso antes, passa só a coligada e a chapa e usa o mês de Brasília', async () => {
+    // Ainda é 31 de janeiro em Brasília
+    vi.setSystemTime(new Date('2027-02-01T02:00:00.000Z'));
+    const { state, names, source } = fakeRm();
+    expect(await source.findPayment(KEY)).toMatchObject({
+      status: 'ok',
+      data: { salary: { amount: 2134.5 }, payroll: { payrollStatus: 'recent' } },
+    });
+    expect(names()).toEqual(['accessCheck', 'payment']);
+    expect(state.queries[1]!.values).toEqual(KEY);
+    vi.setSystemTime(new Date('2027-02-01T03:00:00.000Z'));
+    expect(await source.findPayment(KEY)).toMatchObject({ data: { payroll: { payrollStatus: 'stale' } } });
+  });
+
+  it('sem linhas, fora do formato, com falha, com chapa inválida e com usuário que pode gravar', async () => {
+    const { state, source } = fakeRm();
+    state.payment = [];
+    expect(await source.findPayment(KEY)).toEqual({ status: 'not-found' });
+    state.payment = [paymentRow(), paymentRow()];
+    expect(await source.findPayment(KEY)).toEqual({ status: 'unavailable', reason: 'unexpected-format' });
+    state.payment = new RmConnectionError('timeout');
+    expect(await source.findPayment(KEY)).toEqual({ status: 'unavailable', reason: 'timeout' });
+    expect(await source.findPayment({ ...KEY, employeeNumber: ' ' })).toEqual({ status: 'not-found' });
+
+    const writable = fakeRm();
+    writable.state.access = accessRows(0);
+    expect(await writable.source.findPayment(KEY)).toEqual({ status: 'unavailable', reason: 'can-write' });
     expect(writable.names()).toEqual(['accessCheck']);
   });
 });

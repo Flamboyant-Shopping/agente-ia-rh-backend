@@ -11,6 +11,10 @@ const MONTHS = [
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
 ];
 
+/** "novembro de 2026" */
+export const formatPayrollMonth = ({ payrollYear, payrollMonth }: { payrollYear: number; payrollMonth: number }) =>
+  `${MONTHS[payrollMonth - 1]} de ${payrollYear}`;
+
 /** "R$ 1.222,00", com espaço comum: o do formato de moeda é outro caractere */
 export const formatMoney = (amount: number) =>
   `R$ ${amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -134,7 +138,6 @@ export function toBenefitReply(
   if (result.status === 'not-found') return { text: withClosing(texts.notFound(benefits, name)), hasData: false };
   const { data } = result;
   if (data.payrollStatus === 'stale') return { text: withClosing(texts.stalePayroll), hasData: false };
-  const month = `${MONTHS[data.payrollMonth - 1]} de ${data.payrollYear}`;
-  const { text, hasData } = replyTo(data, benefits, month, name);
+  const { text, hasData } = replyTo(data, benefits, formatPayrollMonth(data), name);
   return { text: withClosing(text), hasData };
 }

@@ -1,6 +1,7 @@
 import { formatMoney } from './benefit-reply.js';
 import type {
   EmployeeKey,
+  PaymentData,
   PayrollBenefits,
   RmResult,
   RmSource,
@@ -9,13 +10,18 @@ import type {
   VacationCalculationStatus,
   VacationPeriod,
 } from './rm-source.js';
+import { formatDate } from './vacation-reply.js';
 
 // Regras do comando rm:check. Usa a mesma fonte da API, com as mesmas travas.
 
 const USAGE =
-  'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA [vacation|benefits] (a chapa com os zeros à esquerda; sem o assunto, férias).';
+  'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA [vacation|benefits|payment] (a chapa com os zeros à esquerda; sem o assunto, férias).';
 
-const SUBJECT_TEXT: Record<RmSubject, string> = { vacation: 'férias', benefits: 'benefícios' };
+const SUBJECT_TEXT: Record<RmSubject, string> = {
+  vacation: 'férias',
+  benefits: 'benefícios',
+  payment: 'pagamento e cadastro',
+};
 
 const REASON_TEXT: Record<RmUnavailableReason, string> = {
   'not-configured': 'a fonte do RM está desligada (RM_SOURCE=none).',
@@ -37,8 +43,6 @@ const STATUS_TEXT: Record<VacationCalculationStatus, string> = {
   'unsupported-status': 'não calculado: situação de férias ainda não testada',
   'absences-to-review': 'não calculado: faltas a conferir',
 };
-
-const formatDate = (date: string) => date.split('-').reverse().join('/');
 
 /** Null nunca aparece como zero */
 const formatDays = (days: number | null) =>
@@ -78,8 +82,44 @@ function formatBenefits(benefits: PayrollBenefits): string[] {
   ];
 }
 
+/** Valor que o chat não mostraria, por falta do dado ou por estar fora da regra. Nunca aparece como zero */
+const formatSafeAmount = (value: { amount: number } | null) =>
+  value === null ? 'não mostrado, ausente ou fora da regra' : formatMoney(value.amount);
+
+function formatPaymentPayroll(payroll: PaymentData['payroll']): string[] {
+  if (!payroll) return ['Folha: nenhuma folha paga encontrada.'];
+  const title = `Folha de ${String(payroll.payrollMonth).padStart(2, '0')}/${payroll.payrollYear}`;
+  if (payroll.payrollStatus === 'stale') return [`${title}: antiga demais, os valores não são mostrados.`];
+  const { totals } = payroll;
+  return [
+    title,
+    `  Data de pagamento: ${formatDate(payroll.paymentDate)}`,
+    ...(totals
+      ? [
+          `  Total de créditos: ${formatMoney(totals.credits)}`,
+          `  Total de descontos: ${formatMoney(totals.deductions)}`,
+          `  Valor líquido: ${formatMoney(totals.net)}`,
+        ]
+      : ['  Totais: não mostrados. Algum está ausente, ou créditos menos descontos não dá o valor líquido.']),
+    `  INSS: ${formatSafeAmount(payroll.inss)}`,
+    `  Imposto de Renda: ${formatSafeAmount(payroll.incomeTax)}`,
+    `  Depósito do FGTS: ${formatSafeAmount(payroll.fgtsDeposit)}`,
+  ];
+}
+
+const formatPayment = ({ admissionDate, salary, bank, payroll }: PaymentData): string[] => [
+  `Admissão: ${admissionDate ? formatDate(admissionDate) : 'não informada'}`,
+  `Salário do cadastro: ${formatSafeAmount(salary)}`,
+  `Banco: ${bank?.name ?? 'não informado'}`,
+  ...formatPaymentPayroll(payroll),
+];
+
 /** Linhas a mostrar de cada consulta */
 async function queryLines(source: RmSource, key: EmployeeKey, subject: RmSubject): Promise<RmResult<string[]>> {
+  if (subject === 'payment') {
+    const result = await source.findPayment(key);
+    return result.status === 'ok' ? { status: 'ok', data: ['', ...formatPayment(result.data)] } : result;
+  }
   if (subject === 'benefits') {
     const result = await source.findBenefits(key);
     return result.status === 'ok' ? { status: 'ok', data: ['', ...formatBenefits(result.data)] } : result;
@@ -92,6 +132,7 @@ async function queryLines(source: RmSource, key: EmployeeKey, subject: RmSubject
 const NOT_FOUND_TEXT: Record<RmSubject, string> = {
   vacation: 'Férias: nenhum período encontrado.',
   benefits: 'Benefícios: nenhum lançamento encontrado. Pode não haver folha paga, ou a última não ter nenhum deles.',
+  payment: 'Pagamento e cadastro: nenhum registro encontrado.',
 };
 
 interface CheckRequest {
@@ -104,7 +145,7 @@ function parseRequest(args: readonly string[]): CheckRequest | undefined | 'inva
   if (args.length === 0) return undefined;
   const [company = '', employeeNumber = '', subject = 'vacation'] = args;
   if (args.length > 3 || !/^\d{1,9}$/.test(company) || !/^\S{1,16}$/.test(employeeNumber)) return 'invalid';
-  if (subject !== 'vacation' && subject !== 'benefits') return 'invalid';
+  if (subject !== 'vacation' && subject !== 'benefits' && subject !== 'payment') return 'invalid';
   return { key: { companyCode: Number(company), employeeNumber }, subject };
 }
 

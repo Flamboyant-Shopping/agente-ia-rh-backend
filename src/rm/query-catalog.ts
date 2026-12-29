@@ -2,7 +2,17 @@
 // e os valores vão sempre como parâmetros com tipo. test/rm-query-catalog.test.ts confere que todas só leem, e só das
 // tabelas de RM_TABLES. Tabela nova entra na lista e na conferência de acesso (accessCheck).
 
-export const RM_TABLES = ['PFUFERIAS', 'PFUFERIASPER', 'PFFINANC', 'PFMOVTEMP', 'PPARAM', 'PEVENTO'] as const;
+export const RM_TABLES = [
+  'PFUFERIAS',
+  'PFUFERIASPER',
+  'PFFINANC',
+  'PFMOVTEMP',
+  'PPARAM',
+  'PEVENTO',
+  'PFUNC',
+  'PFPERFF',
+  'GBANCO',
+] as const;
 
 /** Permissões que o usuário do RM não pode ter. Vão como parâmetros da conferência de acesso, na ordem */
 export const WRITE_PERMISSIONS = ['INSERT', 'UPDATE', 'DELETE', 'ALTER', 'CONTROL'] as const;
@@ -29,7 +39,8 @@ FROM (
     SELECT 'permission', HAS_PERMS_BY_NAME(S.SECURABLE, S.SECURABLE_CLASS, P.PERMISSION_NAME)
     FROM (VALUES (QUOTENAME(DB_NAME()), 'DATABASE'),
                  ('dbo.PFUFERIAS', 'OBJECT'), ('dbo.PFUFERIASPER', 'OBJECT'), ('dbo.PFFINANC', 'OBJECT'),
-                 ('dbo.PFMOVTEMP', 'OBJECT'), ('dbo.PPARAM', 'OBJECT'), ('dbo.PEVENTO', 'OBJECT')) S (SECURABLE, SECURABLE_CLASS)
+                 ('dbo.PFMOVTEMP', 'OBJECT'), ('dbo.PPARAM', 'OBJECT'), ('dbo.PEVENTO', 'OBJECT'),
+                 ('dbo.PFUNC', 'OBJECT'), ('dbo.PFPERFF', 'OBJECT'), ('dbo.GBANCO', 'OBJECT')) S (SECURABLE, SECURABLE_CLASS)
     CROSS JOIN (VALUES (@permission1), (@permission2), (@permission3), (@permission4), (@permission5)) P (PERMISSION_NAME)
 ) R`;
 
@@ -119,6 +130,32 @@ WHERE M.NROPERIODO = 2
 GROUP BY M.CODEVENTO, E.DESCRICAO, E.PROVDESCBASE, M.ANOCOMP, M.MESCOMP
 ORDER BY M.CODEVENTO`;
 
+// Cadastro e última folha paga (NROPERIODO 2). Vem uma linha mesmo sem folha. Entregue pronta: não alterar sem repetir a
+// conferência. A PFUNC tem outros dados pessoais: nenhuma coluna a mais sem pedido
+const PAYMENT = `SELECT CAST(F.DATAADMISSAO AS DATE) AS DATA_ADMISSAO, F.SALARIO, F.CODTIPO, F.CODRECEBIMENTO,
+       B.NOME AS BANCO, D.ANOCOMP, D.MESCOMP, D.DATA_PAGAMENTO,
+       S.PROVENTOS, S.DESCONTOS, R.LIQUIDO, R.INSS, R.IRRF, R.BASEFGTS
+FROM dbo.PFUNC F
+LEFT JOIN dbo.GBANCO B ON B.NUMBANCO = F.CODBANCOPAGTO
+OUTER APPLY (
+    SELECT TOP 1 M.ANOCOMP, M.MESCOMP, M.NROPERIODO, CAST(M.DTPAGTO AS DATE) AS DATA_PAGAMENTO
+    FROM dbo.PFFINANC M
+    WHERE M.CODCOLIGADA = F.CODCOLIGADA AND M.CHAPA = F.CHAPA
+      AND M.NROPERIODO = 2 AND M.DTPAGTO <= GETDATE()
+    ORDER BY M.ANOCOMP DESC, M.MESCOMP DESC
+) D
+OUTER APPLY (
+    SELECT SUM(CASE WHEN E.PROVDESCBASE = 'P' THEN COALESCE(M.VALOR, 0) ELSE 0 END) AS PROVENTOS,
+           SUM(CASE WHEN E.PROVDESCBASE = 'D' THEN COALESCE(M.VALOR, 0) ELSE 0 END) AS DESCONTOS
+    FROM dbo.PFFINANC M
+    INNER JOIN dbo.PEVENTO E ON E.CODCOLIGADA = M.CODCOLIGADA AND E.CODIGO = M.CODEVENTO
+    WHERE M.CODCOLIGADA = F.CODCOLIGADA AND M.CHAPA = F.CHAPA
+      AND M.ANOCOMP = D.ANOCOMP AND M.MESCOMP = D.MESCOMP AND M.NROPERIODO = D.NROPERIODO
+) S
+LEFT JOIN dbo.PFPERFF R ON R.CODCOLIGADA = F.CODCOLIGADA AND R.CHAPA = F.CHAPA
+     AND R.ANOCOMP = D.ANOCOMP AND R.MESCOMP = D.MESCOMP AND R.NROPERIODO = D.NROPERIODO
+WHERE F.CODCOLIGADA = @companyCode AND F.CHAPA = @employeeNumber`;
+
 export const RM_QUERIES = {
   accessCheck: {
     text: ACCESS_CHECK,
@@ -136,6 +173,10 @@ export const RM_QUERIES = {
   },
   benefits: {
     text: BENEFITS,
+    parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
+  },
+  payment: {
+    text: PAYMENT,
     parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
   },
 } as const satisfies Record<string, CatalogQuery>;

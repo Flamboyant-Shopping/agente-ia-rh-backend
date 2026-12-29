@@ -1,7 +1,8 @@
-// Confere a fonte do RM: conexão, banco e se o usuário só lê. Com coligada e chapa, mostra as férias (padrão) ou os benefícios.
+// Confere a fonte do RM: conexão, banco e se o usuário só lê. Com coligada e chapa, mostra as férias (padrão), os
+// benefícios ou o pagamento e o cadastro.
 // Só lê, pela mesma fonte da API. Saída: 0 deu certo, 1 falhou ou o usuário pode gravar.
-//   servidor: docker compose exec -T agente-rh-api node dist/scripts/check-rm.js [COLIGADA CHAPA [vacation|benefits]]
-//   desenvolvimento: npm run rm:check -- [COLIGADA CHAPA [vacation|benefits]]
+//   servidor: docker compose exec -T agente-rh-api node dist/scripts/check-rm.js [COLIGADA CHAPA [vacation|benefits|payment]]
+//   desenvolvimento: npm run rm:check -- [COLIGADA CHAPA [vacation|benefits|payment]]
 import './quiet-dotenv.js';
 import { env } from '../env.js';
 import { createRmSource } from '../rm/create-rm-source.js';
