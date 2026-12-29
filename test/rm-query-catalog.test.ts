@@ -15,7 +15,7 @@ const queries = Object.entries<CatalogQuery>(RM_QUERIES);
 
 describe('catálogo de consultas do RM', () => {
   it('tem consultas para conferir', () => {
-    expect(queries.map(([name]) => name)).toEqual(['accessCheck', 'vacationPeriods']);
+    expect(queries.map(([name]) => name)).toEqual(['accessCheck', 'vacationPeriods', 'benefits']);
   });
 
   it.each(queries)('%s só lê', (_name, { text }) => {
@@ -45,17 +45,26 @@ describe('catálogo de consultas do RM', () => {
     expect(WRITE_PERMISSIONS).toEqual(['INSERT', 'UPDATE', 'DELETE', 'ALTER', 'CONTROL']);
   });
 
-  it('a consulta de férias lê as cinco tabelas', () => {
-    expect(new Set(tablesIn(RM_QUERIES.vacationPeriods.text))).toEqual(new Set(RM_TABLES.map((table) => `dbo.${table}`)));
+  it('cada consulta lê exatamente as tabelas dela, e nenhuma tabela permitida sobra', () => {
+    const vacation = ['dbo.PFUFERIAS', 'dbo.PFUFERIASPER', 'dbo.PFFINANC', 'dbo.PFMOVTEMP', 'dbo.PPARAM'];
+    const benefits = ['dbo.PFFINANC', 'dbo.PEVENTO'];
+    expect(new Set(tablesIn(RM_QUERIES.vacationPeriods.text))).toEqual(new Set(vacation));
+    expect(new Set(tablesIn(RM_QUERIES.benefits.text))).toEqual(new Set(benefits));
+    expect(new Set(RM_TABLES.map((table) => `dbo.${table}`))).toEqual(new Set([...vacation, ...benefits]));
   });
 
-  it('só rm-connection.ts usa a biblioteca do SQL Server, e nada da esteira usa o RM', () => {
+  it('só rm-connection.ts usa a biblioteca do SQL Server, e da esteira só a camada 4 usa o RM', () => {
     const files = readdirSync(new URL('../src', import.meta.url), { recursive: true, encoding: 'utf8' })
       .map((path) => path.replaceAll('\\', '/'))
       .filter((path) => path.endsWith('.ts') && !path.startsWith('generated/'));
     const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
     expect(files.filter((path) => /(from|import\() ?'mssql'/.test(source(path)))).toEqual(['rm/rm-connection.ts']);
     const users = files.filter((path) => !path.startsWith('rm/') && /'\.{1,2}\/(\.\.\/)*rm\//.test(source(path)));
-    expect(users.sort()).toEqual(['app.ts', 'routes/health.ts', 'scripts/check-rm.ts']);
+    expect(users.sort()).toEqual([
+      'app.ts',
+      'pipeline/layers/layer4-commands.ts',
+      'routes/health.ts',
+      'scripts/check-rm.ts',
+    ]);
   });
 });

@@ -1,6 +1,10 @@
+import { formatMoney } from './benefit-reply.js';
 import type {
   EmployeeKey,
+  PayrollBenefits,
+  RmResult,
   RmSource,
+  RmSubject,
   RmUnavailableReason,
   VacationCalculationStatus,
   VacationPeriod,
@@ -8,7 +12,10 @@ import type {
 
 // Regras do comando rm:check. Usa a mesma fonte da API, com as mesmas travas.
 
-const USAGE = 'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA (a chapa com os zeros à esquerda).';
+const USAGE =
+  'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA [vacation|benefits] (a chapa com os zeros à esquerda; sem o assunto, férias).';
+
+const SUBJECT_TEXT: Record<RmSubject, string> = { vacation: 'férias', benefits: 'benefícios' };
 
 const REASON_TEXT: Record<RmUnavailableReason, string> = {
   'not-configured': 'a fonte do RM está desligada (RM_SOURCE=none).',
@@ -51,12 +58,54 @@ function formatPeriod(period: VacationPeriod): string[] {
   ];
 }
 
+/** Sem lançamento nunca aparece como zero */
+const formatAmount = (amount: number | null) => (amount === null ? 'sem lançamento' : formatMoney(amount));
+
+function formatBenefits(benefits: PayrollBenefits): string[] {
+  const payroll = `Folha de ${String(benefits.payrollMonth).padStart(2, '0')}/${benefits.payrollYear}`;
+  if (benefits.payrollStatus === 'stale') return [`${payroll}: antiga demais, os valores não são mostrados.`];
+  return [
+    payroll,
+    `  Data de pagamento: ${formatDate(benefits.paymentDate)}`,
+    `  Vale alimentação (mercado): ${formatAmount(benefits.foodAllowance)}`,
+    `  Vale refeição (restaurante): ${formatAmount(benefits.mealAllowance)}`,
+    `  Vale transporte entregue: ${formatAmount(benefits.transportAllowance)}`,
+    `  Desconto do vale transporte: ${formatAmount(benefits.transportDeduction)}`,
+    `  Odontológico do titular: ${formatAmount(benefits.dentalPlanOwn)}`,
+    `  Odontológico de dependentes: ${formatAmount(benefits.dentalPlanDependents)}`,
+    `  Assiduidade: ${formatAmount(benefits.attendanceBonus?.amount ?? null)}`,
+    `  Seguro de vida: ${benefits.hasLifeInsurance ? 'consta' : 'não consta'}`,
+  ];
+}
+
+/** Linhas a mostrar de cada consulta */
+async function queryLines(source: RmSource, key: EmployeeKey, subject: RmSubject): Promise<RmResult<string[]>> {
+  if (subject === 'benefits') {
+    const result = await source.findBenefits(key);
+    return result.status === 'ok' ? { status: 'ok', data: ['', ...formatBenefits(result.data)] } : result;
+  }
+  const result = await source.findVacationPeriods(key);
+  if (result.status !== 'ok') return result;
+  return { status: 'ok', data: result.data.flatMap((period) => ['', ...formatPeriod(period)]) };
+}
+
+const NOT_FOUND_TEXT: Record<RmSubject, string> = {
+  vacation: 'Férias: nenhum período encontrado.',
+  benefits: 'Benefícios: nenhum lançamento encontrado. Pode não haver folha paga, ou a última não ter nenhum deles.',
+};
+
+interface CheckRequest {
+  key: EmployeeKey;
+  subject: RmSubject;
+}
+
 /** undefined sem argumentos; 'invalid' fora do formato */
-function parseKey(args: readonly string[]): EmployeeKey | undefined | 'invalid' {
+function parseRequest(args: readonly string[]): CheckRequest | undefined | 'invalid' {
   if (args.length === 0) return undefined;
-  const [company = '', employeeNumber = ''] = args;
-  const isValid = args.length === 2 && /^\d{1,9}$/.test(company) && /^\S{1,16}$/.test(employeeNumber);
-  return isValid ? { companyCode: Number(company), employeeNumber } : 'invalid';
+  const [company = '', employeeNumber = '', subject = 'vacation'] = args;
+  if (args.length > 3 || !/^\d{1,9}$/.test(company) || !/^\S{1,16}$/.test(employeeNumber)) return 'invalid';
+  if (subject !== 'vacation' && subject !== 'benefits') return 'invalid';
+  return { key: { companyCode: Number(company), employeeNumber }, subject };
 }
 
 /** Devolve o código de saída: 0 deu certo, 1 falhou ou o usuário pode gravar */
@@ -65,8 +114,8 @@ export async function runRmCheck(
   source: RmSource,
   print: (line: string) => void,
 ): Promise<number> {
-  const key = parseKey(args);
-  if (key === 'invalid') {
+  const request = parseRequest(args);
+  if (request === 'invalid') {
     print(USAGE);
     return 1;
   }
@@ -91,20 +140,18 @@ export async function runRmCheck(
     }
     print('Usuário: só lê');
   }
-  if (!key) return 0;
+  if (!request) return 0;
 
-  const result = await source.findVacationPeriods(key);
+  const { key, subject } = request;
+  const result = await queryLines(source, key, subject);
   if (result.status === 'unavailable') {
-    print(`FALHA na consulta de férias: ${REASON_TEXT[result.reason]}`);
+    print(`FALHA na consulta de ${SUBJECT_TEXT[subject]}: ${REASON_TEXT[result.reason]}`);
     return 1;
   }
   if (result.status === 'not-found') {
-    print('Férias: nenhum período encontrado.');
+    print(NOT_FOUND_TEXT[subject]);
     return 0;
   }
-  for (const period of result.data) {
-    print('');
-    for (const line of formatPeriod(period)) print(line);
-  }
+  for (const line of result.data) print(line);
   return 0;
 }

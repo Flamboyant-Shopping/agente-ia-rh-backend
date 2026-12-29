@@ -112,6 +112,33 @@ export function restoreSession(session: Session, memory: ConversationMemory): Se
   return session;
 }
 
+/** No histórico, no lugar de uma mensagem com dados de confirmação */
+export const OMITTED_MESSAGE = '(dados de identificação omitidos)';
+
+/**
+ * No histórico, no lugar de uma pergunta que não pode ser usada nas próximas mensagens (LayerResult.privateQuestion). Uma
+ * marca por assunto: "quero marcar" só fala de férias depois de uma resposta sobre elas. O texto fica gravado nas conversas
+ */
+export const PRIVATE_QUESTIONS = {
+  vacation: '(pergunta sobre dados do RM, omitida)',
+  benefits: '(pergunta sobre benefícios, omitida)',
+  // O agente perguntou qual vale a pessoa quer consultar: a próxima mensagem pode ser só "alimentação"
+  'which-allowance': '(pergunta sobre o vale, sem dizer qual, omitida)',
+} as const;
+
+export type PrivateSubject = keyof typeof PRIVATE_QUESTIONS;
+
+/** Última pergunta do histórico, sem contar as mensagens de identificação */
+export function previousQuestion(session: Session): string | undefined {
+  return session.history.filter(({ question }) => question !== OMITTED_MESSAGE).at(-1)?.question;
+}
+
+/** Assunto da última pergunta, quando ela era reservada */
+export function previousPrivateSubject(session: Session): PrivateSubject | undefined {
+  const previous = previousQuestion(session);
+  return (Object.keys(PRIVATE_QUESTIONS) as PrivateSubject[]).find((subject) => PRIVATE_QUESTIONS[subject] === previous);
+}
+
 export function recordTurn(session: Session, turn: Turn) {
   session.history.push(turn);
   if (session.history.length > MAX_HISTORY) session.history.shift();

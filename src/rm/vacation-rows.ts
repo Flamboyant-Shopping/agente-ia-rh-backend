@@ -1,22 +1,14 @@
 import { z } from 'zod';
 import type { VacationCalculationStatus, VacationPeriod } from './rm-source.js';
+import { sqlDay } from './sql-day.js';
 
 // Único lugar que conhece as colunas da consulta de férias e os nomes delas em inglês.
 
-const DAY_MS = 24 * 60 * 60_000;
-
-// O driver devolve DATE como meia-noite em UTC (useUTC, em rm-connection.ts): o dia sai em UTC, nunca no fuso do servidor.
-// Outra hora quer dizer que o driver mudou, e o dia poderia sair errado: melhor recusar
-const day = z
-  .date()
-  .refine((value) => value.getTime() % DAY_MS === 0)
-  .transform((value) => value.toISOString().slice(0, 10));
-
 const rowSchema = z.object({
-  INICIO_PERIODO: day,
-  FIM_PERIODO: day,
+  INICIO_PERIODO: sqlDay,
+  FIM_PERIODO: sqlDay,
   PERIODO_COMPLETO: z.union([z.literal(0), z.literal(1)]),
-  DATA_REFERENCIA: day,
+  DATA_REFERENCIA: sqlDay,
   SITUACAO_CALCULO: z.string(),
   DIAS_ACUMULADOS: z.number().nullable(),
   SALDO: z.number().nullable(),

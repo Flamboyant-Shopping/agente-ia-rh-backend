@@ -4,7 +4,7 @@ import type { Thresholds } from '../rag/retriever.js';
 import type { MemoryView } from '../rag/memory.js';
 import type { RankedItem } from './search.js';
 import type { LlmCall, AnswerGenerator, LlmInfo } from './generator.js';
-import type { Session } from './sessions.js';
+import type { PrivateSubject, Session } from './sessions.js';
 
 // Tipos compartilhados por todas as camadas da esteira
 
@@ -60,6 +60,13 @@ export interface LayerResult {
   confidence?: number;
   usedItems?: KnowledgeItem[];
   topic?: string;
+  /**
+   * Pergunta que não pode ser usada nas próximas mensagens (busca, reescrita ou Claude): o histórico guarda só a marca do
+   * assunto (PRIVATE_QUESTIONS)
+   */
+  privateQuestion?: PrivateSubject;
+  /** Texto que fica no histórico e no banco no lugar da resposta, que só sai na hora */
+  storedReply?: string;
   /** Pergunta a ser passada de novo pela esteira logo após esta resposta */
   reprocess?: string;
   /** Outras dúvidas guardadas antes da confirmação, lembradas depois da resposta da mais recente */

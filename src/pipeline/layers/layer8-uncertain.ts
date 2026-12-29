@@ -14,7 +14,13 @@ export const layer8Uncertain: Layer = async (context) => {
   const name = omitName ? undefined : employee.primeiroNome;
   const confidence = (await ranking())[0]?.similarity ?? 0;
 
-  if (!hasMeaning(message, text, knowledge.topicKeywords)) return { replies: [messages.notUnderstood(name)], confidence };
+  if (!hasMeaning(message, text, knowledge.topicKeywords)) {
+    const reply = messages.notUnderstood(name);
+    // Da segunda vez seguida em diante, oferece o atendente. A última resposta vem do histórico, que volta do banco
+    const lastReply = session.history.at(-1)?.replies.at(-1);
+    const isRepeated = lastReply?.startsWith(messages.notUnderstood(employee.primeiroNome));
+    return { replies: [isRepeated ? `${reply} ${messages.notUnderstoodOffer}` : reply], confidence };
+  }
 
   // GET /api/lacunas nunca mostra CPF, telefone ou data. omitName só vem na dúvida escrita antes da confirmação
   // O texto original decide: pergunta que veio com dados de confirmação não é registrada

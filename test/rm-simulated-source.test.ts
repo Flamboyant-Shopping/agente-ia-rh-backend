@@ -67,6 +67,35 @@ describe('fonte simulada do RM', () => {
     expect(await find('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
   });
 
+  it('benefícios de cada perfil, folha antiga e lançamentos zerados', async () => {
+    const benefits = (employeeNumber: string) => source.findBenefits({ companyCode: 99, employeeNumber });
+    expect(await benefits('00101')).toMatchObject({
+      status: 'ok',
+      data: {
+        foodAllowance: 1222,
+        mealAllowance: null,
+        transportAllowance: null,
+        dentalPlanDependents: null,
+        attendanceBonus: { isSalaryLinked: true },
+        hasLifeInsurance: true,
+      },
+    });
+    const bruno = await benefits('00102');
+    expect(bruno).toMatchObject({ data: { attendanceBonus: null, hasLifeInsurance: false } });
+    if (bruno.status !== 'ok' || bruno.data.payrollStatus !== 'recent') throw new Error('Bruno sem folha');
+    // 70% e 30% do valor integral
+    expect(bruno.data.foodAllowance).toBeCloseTo(1222 * 0.7);
+    expect(bruno.data.mealAllowance).toBeCloseTo(1222 * 0.3);
+    expect(await benefits('00103')).toEqual({ status: 'not-found' });
+    expect(await benefits('09999')).toEqual({ status: 'not-found' });
+    expect(await benefits('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
+    expect(await benefits('00301')).toMatchObject({ data: { payrollStatus: 'stale' } });
+    expect(await benefits('00302')).toMatchObject({ data: { foodAllowance: 0, attendanceBonus: { amount: 0 } } });
+
+    bruno.data.foodAllowance = 0;
+    expect(await benefits('00102')).toMatchObject({ data: { foodAllowance: 855.4 } });
+  });
+
   it('alterar o resultado não muda os dados simulados', async () => {
     const first = await find('00101');
     if (first.status === 'ok') first.data[0]!.balanceDays = 0;

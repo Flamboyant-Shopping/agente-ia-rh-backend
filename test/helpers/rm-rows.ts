@@ -20,6 +20,18 @@ export const vacationRow = (changes: Record<string, unknown> = {}) => ({
   ...changes,
 });
 
+/** Um lançamento da folha de novembro de 2026: por padrão, o vale alimentação */
+export const benefitRow = (changes: Record<string, unknown> = {}) => ({
+  CODEVENTO: '0277',
+  DESCRICAO: 'EVENTO FICTICIO',
+  PROVDESCBASE: 'P',
+  ANOCOMP: 2026,
+  MESCOMP: 11,
+  DATA_PAGAMENTO: sqlDate('2026-11-30'),
+  VALOR: 855.4,
+  ...changes,
+});
+
 /** Conferência de acesso com todas as respostas negativas, menos a trocada */
 export const accessRows = (changedIndex?: number, result: unknown = 1) =>
   Array.from({ length: ACCESS_CHECK_ROWS }, (_, index) => ({

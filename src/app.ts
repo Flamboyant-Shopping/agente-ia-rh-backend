@@ -172,7 +172,7 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     await estado.waitForWrites();
   });
 
-  // RM, só para leitura. Nada aqui conecta: o pool abre na primeira consulta. O chat ainda não usa esta fonte
+  // RM, só para leitura. Nada aqui conecta: o pool abre na primeira consulta. O chat só usa a fonte simulada (rm/chat-source.ts)
   const rmSource = new MonitoredRmSource(opcoes.rmSource ?? createRmSource(env), {
     info: (fields, message) => app.log.info(fields, message),
     warn: (fields, message) => app.log.warn(fields, message),

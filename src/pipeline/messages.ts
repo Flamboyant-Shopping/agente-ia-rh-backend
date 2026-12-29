@@ -1,6 +1,37 @@
 // Todos os textos fixos do bot ficam aqui. O tom é provisório: quando o RH enviar o documento
 // de tom de voz, a troca é feita só neste arquivo.
 
+import type { Allowance, Benefit } from './benefit-question.js';
+
+// São três benefícios diferentes: vale alimentação, vale refeição e vale transporte. Nas respostas com dados do RM, nunca só
+// "vale" (test/rm-texts.test.ts confere)
+const BENEFIT_NAMES: Record<Benefit, string> = {
+  food: 'vale alimentação',
+  meal: 'vale refeição',
+  transport: 'vale transporte',
+  dental: 'plano odontológico',
+  attendance: 'assiduidade',
+  'life-insurance': 'seguro de vida',
+};
+
+/** "a, b e c" ou, com "nem", "a, b nem c" */
+const joinNames = (names: string[], conjunction: 'e' | 'nem') =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}` : names.join('');
+/** Depois de "não encontrei" */
+const missingNames = (benefits: readonly Benefit[]) =>
+  joinNames(
+    benefits.map((benefit) => BENEFIT_NAMES[benefit]),
+    'nem',
+  );
+/** Depois de "não consegui consultar" */
+const ownNames = (benefits: readonly Benefit[]) =>
+  joinNames(
+    benefits.map((benefit) => `${benefit === 'attendance' ? 'a sua' : 'o seu'} ${BENEFIT_NAMES[benefit]}`),
+    'e',
+  );
+/** Pergunta que o chat reconhece (benefit-question.ts) */
+const howToSee = (allowance: Benefit) => `Para ver, pergunte: "quanto é o meu ${BENEFIT_NAMES[allowance]}?"`;
+
 export const SUPPORT_HOURS = 'de segunda a sexta, das 8h às 18h';
 
 // Sem nome quando a resposta vai no mesmo balão de "Obrigado, Bruno! Dados confirmados."
@@ -45,6 +76,80 @@ export const messages = {
   acknowledgment: 'Que bom! Se precisar de mais alguma coisa, é só escrever.',
   personalData: (name?: string) =>
     withName(name, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
+  // "Quero falar" e "não entendi": não chama o atendente sem a pessoa pedir
+  talkOrAsk: (name?: string) =>
+    withName(name, 'se você quer falar com uma pessoa da equipe de Pessoas, escreva "atendente". Se preferir, mande a sua dúvida por aqui.'),
+  // Pedido para marcar férias. Não cita a data que a pessoa escreveu
+  vacationBooking: (name?: string) =>
+    withName(name, 'eu ainda não marco férias por aqui. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para ver isso com você.'),
+  // Férias da própria pessoa, com os dados do RM (rm/vacation-reply.ts). Os dias já vêm com a unidade
+  vacation: {
+    opening: (name?: string) => withName(name, 'estas são as suas férias:'),
+    period: (start: string, end: string, isComplete: boolean) =>
+      `Período de ${start} a ${end} (${isComplete ? 'completo' : 'em andamento'})`,
+    daysToSchedule: (days: string) => `- Para marcar: ${days}`,
+    accruedDays: (referenceDate: string, days: string) => `- Acumulados até ${referenceDate}: ${days}`,
+    scheduledDays: (days: string) => `- Já marcados: ${days}`,
+    usedDays: (days: string) => `- Já usados ou pagos: ${days}`,
+    requestedDays: (days: string) => `- Pedidos ainda não aprovados: ${days}`,
+    // Sem dizer o motivo, que pode envolver faltas
+    notCalculated: 'Não consegui calcular este período com segurança. O Departamento Pessoal confirma para você.',
+    nextPeriodMissing: 'O período seguinte ainda não aparece no sistema.',
+    closing:
+      'Para marcar, alterar ou confirmar datas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    // Nenhum período calculado
+    closingWithoutData: 'Para confirmar, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    notFound:
+      'Não encontrei nenhum período de férias para mostrar a você. Para confirmar, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    unavailable:
+      'Não consegui consultar as suas férias agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
+    // Gravado no lugar da resposta
+    stored: 'Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados.',
+  },
+  // Benefícios da própria pessoa, com os dados do RM (rm/benefit-reply.ts). month: "novembro de 2026"; os valores já vêm
+  // com "R$". Nenhum texto diz que a pessoa não tem direito, e nenhum mostra o valor do seguro de vida
+  benefits: {
+    // Para quem escreveu só "vale"
+    whichAllowance: (name?: string) =>
+      withName(name, 'qual vale você quer consultar: alimentação, refeição ou transporte?'),
+    allowanceOpening: (allowance: Allowance, month: string, name?: string) =>
+      withName(name, `este é o seu ${BENEFIT_NAMES[allowance]} na folha de ${month}:`),
+    foodAndMealOpening: (month: string, name?: string) =>
+      withName(name, `estes são ${ownNames(['food', 'meal'])} na folha de ${month}:`),
+    foodAllowance: (amount: string) => `- Vale alimentação (mercado): ${amount}`,
+    mealAllowance: (amount: string) => `- Vale refeição (restaurante): ${amount}`,
+    foodAndMealTotal: (amount: string) => `- Total dos dois: ${amount}`,
+    // A pessoa perguntou de um só, e o outro também está na folha
+    alsoInPayroll: (other: Benefit) => `Você também tem ${BENEFIT_NAMES[other]}. ${howToSee(other)}`,
+    onlyOtherInPayroll: (missing: Benefit, other: Benefit, month: string, name?: string) =>
+      withName(
+        name,
+        `não encontrei ${BENEFIT_NAMES[missing]} na sua folha de ${month}, mas aparece ${BENEFIT_NAMES[other]}. ${howToSee(other)}`,
+      ),
+    // A pessoa pediu mais de um, e só parte está na folha
+    missingInPayroll: (benefits: readonly Benefit[]) => `Nessa folha, não aparece ${missingNames(benefits)}.`,
+    transportAllowance: (amount: string) => `- Valor entregue: ${amount}`,
+    transportDeduction: (amount: string) => `- Desconto na folha: ${amount}`,
+    dentalOpening: (month: string, name?: string) =>
+      withName(name, `estes são os descontos do plano odontológico na folha de ${month}:`),
+    dentalPlanOwn: (amount: string) => `- Seu plano: ${amount}`,
+    dentalPlanDependents: (amount: string) => `- Dependentes: ${amount}`,
+    attendance: (amount: string, month: string, name?: string) =>
+      withName(name, `você recebeu ${amount} de assiduidade na folha de ${month}.`),
+    lifeInsurance: (month: string, name?: string) =>
+      withName(name, `o seguro de vida consta na sua folha de ${month}.`),
+    notInPayroll: (benefits: readonly Benefit[], month: string, name?: string) =>
+      withName(name, `não encontrei ${missingNames(benefits)} na sua folha de ${month}.`),
+    // A consulta não diferencia "nenhuma folha" de "folha sem nenhum dos benefícios"
+    notFound: (benefits: readonly Benefit[], name?: string) =>
+      withName(name, `não encontrei ${missingNames(benefits)} em uma folha recente.`),
+    stalePayroll: 'Não encontrei uma folha recente para consultar.',
+    closing: 'Para confirmar ou tirar dúvidas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    unavailable: (benefits: readonly Benefit[]) =>
+      `Não consegui consultar ${ownNames(benefits)} agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.`,
+    // Gravado no lugar da resposta
+    stored: 'Informações de benefícios consultadas no RM. Por segurança, os valores não ficam gravados.',
+  },
 
   // Camada 5
   misconductRefusal:
@@ -81,6 +186,9 @@ export const messages = {
     withName(name, `ainda não tenho essa informação. Anotei a sua dúvida para a equipe de Pessoas. Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.`),
   notUnderstood: (name?: string) =>
     withName(name, 'não entendi bem a sua dúvida. Pode escrever com mais detalhes, por exemplo: "como funciona o vale alimentação nas férias?"'),
+  // Depois de notUnderstood, a partir da segunda vez seguida
+  notUnderstoodOffer:
+    'Se preferir, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para falar com você.',
   autoHandoff: (name?: string) =>
     withName(name, `como não consegui ajudar nas últimas perguntas, vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`),
 };

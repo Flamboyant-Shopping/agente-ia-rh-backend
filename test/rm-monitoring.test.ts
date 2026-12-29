@@ -37,6 +37,21 @@ describe('log das consultas ao RM', () => {
     ]);
   });
 
+  it('nos benefícios, não diz qual foi perguntado nem traz valores', async () => {
+    const { entries, source } = monitored(new SimulatedRmSource());
+    await source.findBenefits(KEY);
+    await source.findBenefits({ ...KEY, employeeNumber: '00208' });
+    const durationMs = expect.any(Number);
+    expect(entries).toEqual([
+      { level: 'info', fields: { subject: 'benefits', outcome: 'ok', durationMs }, message: '[rm] query finished' },
+      {
+        level: 'warn',
+        fields: { subject: 'benefits', outcome: 'unavailable', reason: 'connection-failed', durationMs },
+        message: '[rm] query failed',
+      },
+    ]);
+  });
+
   it('nunca traz chapa, datas, servidor, usuário, senha, banco ou SQL, nem nas falhas', async () => {
     const secrets = ['00101', '2025', '2026', 'servidor-ficticio', 'usuario-ficticio', 'senha-ficticia', 'BANCO_FICTICIO', 'SELECT', 'dbo'];
     const detailed = new Error('SELECT em servidor-ficticio com usuario-ficticio, senha-ficticia e 00101');
@@ -97,6 +112,10 @@ describe('RM no /api/health', () => {
         queries += 1;
         return simulated.findVacationPeriods(key);
       },
+      findBenefits: (key) => {
+        queries += 1;
+        return simulated.findBenefits(key);
+      },
       checkAccess: () => {
         queries += 1;
         return simulated.checkAccess();
@@ -110,7 +129,7 @@ describe('RM no /api/health', () => {
     expect(await health()).toEqual({ source: 'simulated', lastQueryOk: null });
     expect(queries).toBe(0);
 
-    // A mesma ligação do app, com a consulta feita por fora: nenhuma rota consulta o RM ainda
+    // A mesma ligação do app, com a consulta feita por fora, sem passar pelo chat
     const { source } = monitored(rmSource);
     setRmSource(source);
     await source.findVacationPeriods({ ...KEY, employeeNumber: '00208' });

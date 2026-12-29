@@ -1,4 +1,12 @@
-import type { EmployeeKey, RmAccess, RmResult, RmSource, VacationPeriod } from './rm-source.js';
+import type {
+  EmployeeKey,
+  PayrollBenefits,
+  RecentPayroll,
+  RmAccess,
+  RmResult,
+  RmSource,
+  VacationPeriod,
+} from './rm-source.js';
 
 // Fonte simulada (RM_SOURCE=simulated): só pessoas fictícias, ligadas aos perfis de demonstração (employees.json).
 // A coligada 99 não existe na empresa. Cada perfil tem uma chapa principal; as outras cobrem as demais situações.
@@ -12,6 +20,7 @@ export interface SimulatedRegistration {
   employeeNumber: string;
   isPrimary: boolean;
   vacation: RmResult<VacationPeriod[]>;
+  benefits: RmResult<PayrollBenefits>;
 }
 
 /** Período completo, com os 30 dias de saldo, mudado por cada situação */
@@ -32,19 +41,57 @@ const period = (changes: Partial<VacationPeriod> = {}): VacationPeriod => ({
 
 const notCalculated = { accruedDays: null, balanceDays: null, daysToSchedule: null };
 
+/** Folha de novembro de 2026 sem nenhum benefício, mudada por cada situação. Não vence: a idade só é conferida no SQL Server */
+const payroll = (changes: Partial<RecentPayroll> = {}): RmResult<PayrollBenefits> => ({
+  status: 'ok',
+  data: {
+    payrollStatus: 'recent',
+    payrollYear: 2026,
+    payrollMonth: 11,
+    paymentDate: '2026-11-30',
+    foodAllowance: null,
+    mealAllowance: null,
+    transportAllowance: null,
+    transportDeduction: null,
+    dentalPlanOwn: null,
+    dentalPlanDependents: null,
+    attendanceBonus: null,
+    hasLifeInsurance: false,
+    ...changes,
+  },
+});
+
+const NOT_FOUND = { status: 'not-found' } as const;
+const OFFLINE = { status: 'unavailable', reason: 'connection-failed' } as const;
+
 const registration = (
   employeeId: string,
   employeeNumber: string,
   vacation: RmResult<VacationPeriod[]>,
-  isPrimary = false,
-): SimulatedRegistration => ({ employeeId, companyCode: SIMULATED_COMPANY_CODE, employeeNumber, isPrimary, vacation });
+  { isPrimary = false, benefits = NOT_FOUND }: { isPrimary?: boolean; benefits?: RmResult<PayrollBenefits> } = {},
+): SimulatedRegistration => ({
+  employeeId,
+  companyCode: SIMULATED_COMPANY_CODE,
+  employeeNumber,
+  isPrimary,
+  vacation,
+  benefits,
+});
 
 const ok = (...data: VacationPeriod[]): RmResult<VacationPeriod[]> => ({ status: 'ok', data });
 
 export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
-  // Período completo com saldo
-  registration('ana', '00101', ok(period({ usedDays: 10, balanceDays: 20, daysToSchedule: 20 })), true),
-  // Dois períodos ao mesmo tempo: um completo e o seguinte em andamento
+  // Período completo com saldo. Vale só alimentação, no valor integral da base, e sem vale transporte
+  registration('ana', '00101', ok(period({ usedDays: 10, balanceDays: 20, daysToSchedule: 20 })), {
+    isPrimary: true,
+    benefits: payroll({
+      foodAllowance: 1222,
+      dentalPlanOwn: 87.65,
+      attendanceBonus: { amount: 213.45, isSalaryLinked: true },
+      hasLifeInsurance: true,
+    }),
+  }),
+  // Dois períodos ao mesmo tempo: um completo e o seguinte em andamento. Vale dividido em 70% e 30%
   registration(
     'bruno',
     '00102',
@@ -59,11 +106,21 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
         daysToSchedule: 10,
       }),
     ),
-    true,
+    {
+      isPrimary: true,
+      benefits: payroll({
+        foodAllowance: 855.4,
+        mealAllowance: 366.6,
+        transportAllowance: 387.2,
+        transportDeduction: 173.28,
+        dentalPlanOwn: 87.65,
+        dentalPlanDependents: 175.3,
+      }),
+    },
   ),
-  // PJ e estagiário: nenhum período de férias no RM
-  registration('carla', '00103', { status: 'not-found' }, true),
-  registration('diego', '00104', { status: 'not-found' }, true),
+  // PJ e estagiário: nenhum período de férias e nenhuma folha no RM
+  registration('carla', '00103', NOT_FOUND, { isPrimary: true }),
+  registration('diego', '00104', NOT_FOUND),
   // Saldo com férias marcadas e zero a marcar
   registration('ana', '00201', ok(period({ scheduledDays: 30, daysToSchedule: 0 }))),
   // Saldo zerado
@@ -87,19 +144,45 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   registration('bruno', '00205', ok(period({ endDate: '2026-11-15', calculationStatus: 'non-standard-period', ...notCalculated }))),
   registration('ana', '00206', ok(period({ calculationStatus: 'unsupported-status', ...notCalculated }))),
   registration('ana', '00207', ok(period({ calculationStatus: 'absences-to-review', ...notCalculated }))),
-  // RM fora do ar
-  registration('diego', '00208', { status: 'unavailable', reason: 'connection-failed' }),
+  // RM fora do ar. É a principal do Diego, para esta resposta poder ser vista no simulador
+  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE }),
+  // Folha antiga
+  registration('ana', '00301', NOT_FOUND, {
+    benefits: { status: 'ok', data: { payrollStatus: 'stale', payrollYear: 2026, payrollMonth: 6 } },
+  }),
+  // Lançamentos zerados
+  registration('bruno', '00302', NOT_FOUND, {
+    benefits: payroll({
+      foodAllowance: 0,
+      mealAllowance: 0,
+      transportAllowance: 0,
+      transportDeduction: 0,
+      dentalPlanOwn: 0,
+      dentalPlanDependents: 0,
+      attendanceBonus: { amount: 0, isSalaryLinked: true },
+    }),
+  }),
 ];
+
+/** Chapa principal do perfil de demonstração, a usada no chat */
+export function simulatedEmployeeKey(employeeId: string): EmployeeKey | undefined {
+  const found = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employeeId);
+  return found && { companyCode: found.companyCode, employeeNumber: found.employeeNumber };
+}
+
+const findRegistration = ({ companyCode, employeeNumber }: EmployeeKey) =>
+  SIMULATED_REGISTRATIONS.find((entry) => entry.companyCode === companyCode && entry.employeeNumber === employeeNumber);
 
 export class SimulatedRmSource implements RmSource {
   readonly kind = 'simulated';
 
-  async findVacationPeriods({ companyCode, employeeNumber }: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
-    const found = SIMULATED_REGISTRATIONS.find(
-      (entry) => entry.companyCode === companyCode && entry.employeeNumber === employeeNumber,
-    );
-    // Cópia: quem chamou pode alterar o resultado sem mudar os dados simulados
-    return found ? structuredClone(found.vacation) : { status: 'not-found' };
+  // Cópias: quem chamou pode alterar o resultado sem mudar os dados simulados
+  async findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
+    return structuredClone(findRegistration(key)?.vacation ?? NOT_FOUND);
+  }
+
+  async findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>> {
+    return structuredClone(findRegistration(key)?.benefits ?? NOT_FOUND);
   }
 
   async checkAccess(): Promise<RmAccess> {

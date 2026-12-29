@@ -1,5 +1,6 @@
 import type {
   EmployeeKey,
+  PayrollBenefits,
   RmAccess,
   RmResult,
   RmSource,
@@ -9,7 +10,7 @@ import type {
   VacationPeriod,
 } from './rm-source.js';
 
-/** O que o log de uma consulta pode ter: nunca chapa, nome, datas, saldos, SQL, servidor, usuário ou senha */
+/** O que o log de uma consulta pode ter: nunca chapa, nome, datas, saldos, valores, SQL, servidor, usuário ou senha */
 export interface RmLogFields {
   subject: RmSubject;
   outcome: RmResult<unknown>['status'];
@@ -49,6 +50,11 @@ export class MonitoredRmSource implements RmSource {
     return this.monitor('vacation', () => this.source.findVacationPeriods(key));
   }
 
+  /** O log não diz qual benefício foi perguntado */
+  findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>> {
+    return this.monitor('benefits', () => this.source.findBenefits(key));
+  }
+
   checkAccess(): Promise<RmAccess> {
     return this.source.checkAccess();
   }
@@ -77,6 +83,11 @@ let current: MonitoredRmSource | undefined;
 /** Define a fonte usada pela API */
 export function setRmSource(source: MonitoredRmSource | undefined) {
   current = source;
+}
+
+/** Só para chat-source.ts, que decide se o chat pode usar a fonte */
+export function currentRmSource(): RmSource | undefined {
+  return current;
 }
 
 /** Não consulta o RM */
