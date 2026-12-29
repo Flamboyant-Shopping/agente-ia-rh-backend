@@ -8,8 +8,13 @@ import { toKnownWord, withoutCourtesy } from './vacation-question.js';
 export type Allowance = 'food' | 'meal' | 'transport';
 export type Benefit = Allowance | 'dental' | 'attendance' | 'life-insurance';
 
-/** Os benefícios perguntados, ou which-allowance quando a pessoa escreveu só "vale": o agente pergunta qual */
-export type BenefitQuestion = readonly Benefit[] | 'which-allowance';
+/** Os benefícios perguntados; all: todos os que aparecem na folha */
+export type RequestedBenefits = readonly Benefit[] | 'all';
+
+/** which-allowance: a pessoa escreveu só "vale", e o agente pergunta qual */
+export type BenefitQuestion = RequestedBenefits | 'which-allowance';
+
+const ALL_ALLOWANCES: readonly Allowance[] = ['food', 'meal', 'transport'];
 
 const ALLOWANCE_WORDS: [Allowance, RegExp][] = [
   ['food', /\b(alimentacao|mercado|supermercado|va)\b/],
@@ -48,6 +53,22 @@ const AMOUNT_WORDS = 'quanto qual valor';
 const AMOUNT = /\b(quanto|valor)\b/;
 
 const RULES: BenefitRule[] = [
+  {
+    toQuestion: () => 'all',
+    // Só no plural: "o meu benefício" costuma ser o vale. O singular está na lista para não ser corrigido para o plural
+    name: /\bbeneficios\b/,
+    intent: /\b(quais|quanto|valor)\b/,
+    words: `${AMOUNT_WORDS} quais que sao total beneficio beneficios tenho recebo`,
+    correctable: ['quais', 'quanto', 'valor', 'beneficios'],
+  },
+  {
+    toQuestion: () => ALL_ALLOWANCES,
+    name: /\bvales?\b/,
+    // "Qual vale eu tenho?", e não "qual o valor do vale que eu tenho?"
+    intent: /\b(qual|quais|que)( sao)?( os?)?( meus)? vales?\b/,
+    words: 'qual quais que sao vale vales tenho recebo',
+    correctable: ['quais'],
+  },
   {
     toQuestion: toAllowanceQuestion,
     name: /\b(vale|va|vr|ticket)\b/,
@@ -104,8 +125,12 @@ function toKnownText(text: string, vocabulary: ReadonlySet<string>, correctable:
   return words.includes(undefined) ? undefined : words.join(' ');
 }
 
+/** "Meu vale", sem mais nada além de cortesias, como "quero ver o meu vale" */
+const ONLY_MY_ALLOWANCE = /^(o )?meu vale$/;
+
 /** Undefined quando a pergunta não é sobre um benefício de quem escreve. Recebe o texto normalizado */
 export function findOwnBenefitQuestion(text: string): BenefitQuestion | undefined {
+  if (ONLY_MY_ALLOWANCE.test(withoutCourtesy(text))) return 'which-allowance';
   for (const { toQuestion, name, intent, vocabulary, correctable } of PREPARED_RULES) {
     const question = toKnownText(text, vocabulary, correctable);
     if (question && name.test(question) && intent.test(question) && FIRST_PERSON.test(question)) return toQuestion(question);
@@ -135,7 +160,7 @@ export function findAllowanceChoice(text: string): BenefitQuestion | undefined {
   const named = namedAllowances(choice);
   if (named.length > 0) return named;
   // "2" sozinho pode ser a segunda opção: o número só vale com "os"
-  if (/\b(todos|tres|os 3)\b/.test(choice)) return ['food', 'meal', 'transport'];
+  if (/\b(todos|tres|os 3)\b/.test(choice)) return ALL_ALLOWANCES;
   if (/\b(dois|os 2|ambos)\b/.test(choice)) return ['food', 'meal'];
   return /\bvales?\b/.test(choice) ? 'which-allowance' : undefined;
 }

@@ -15,6 +15,7 @@ import { montarGeradorFalso } from './helpers/fake-chat.js';
 // - o prompt cita o nome da ferramenta da saída estruturada
 // - o prompt cita cada campo da saída
 // - o prompt cita, entre aspas, cada tema interno (condução, fora de escopo, dado pessoal)
+// - o prompt proíbe citar a base e escrever só "vale", sem dizer qual
 
 /** Palavra inteira: não vale como pedaço de outra palavra nem de um nome com hífen */
 function citesWord(text: string, word: string): boolean {
@@ -43,6 +44,12 @@ describe('o prompt de sistema cita os nomes do esquema da saída', () => {
 
   it.each([...INTERNAL_TOPICS])('tema interno "%s", entre aspas', (topic) => {
     expect(PROMPT_SISTEMA).toContain(`"${topic}"`);
+  });
+
+  it('proíbe citar a base e escrever só "vale"', () => {
+    expect(PROMPT_SISTEMA).toContain('nunca cite "base", "base de conhecimento", "trechos" ou "o que tenho aqui"');
+    expect(PROMPT_SISTEMA).toContain('diga só que ainda não tem essa informação');
+    expect(PROMPT_SISTEMA).toContain('Escreva sempre "vale alimentação", "vale refeição" ou "vale transporte", nunca só "vale"');
   });
 
   it('citesWord não aceita pedaço de palavra', () => {

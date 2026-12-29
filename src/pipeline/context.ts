@@ -37,6 +37,8 @@ export interface Context {
   rankingWithContext: boolean;
   /** Preenchido pela busca: a pergunta é de quem disse que entrou até o dia da compra mensal ou depois (admission-rule.ts) */
   admission?: 'early' | 'late';
+  /** Preenchido pela camada 4: o chat pode consultar os dados da pessoa (rm/chat-source.ts), e o texto de dados pessoais muda */
+  canQueryOwnData?: boolean;
   /** Item achado pela camada 6 numa pergunta sobre o caso da pessoa, para a camada 7 aplicar */
   mainItem?: KnowledgeItem;
   /** Memória da conversa (só trocas de conteúdo, sem respostas que não valem mais), usada na reescrita e na camada 7 */

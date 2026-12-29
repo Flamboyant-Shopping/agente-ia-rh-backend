@@ -40,8 +40,8 @@ const PRIVATE_DATA = [
   /folha de novembro/,
   /folha recente/,
   /\(mercado\)|\(restaurante\)/,
-  /Valor entregue|Desconto na folha|Seu plano:|Dependentes:/,
-  /855[.,]4|366[.,]6|387[.,]2|173[.,]28|87[.,]65|175[.,]3|213[.,]45/,
+  /Valor entregue|Desconto na folha|Seu plano:|Dependentes:|entregues|de desconto\n/,
+  /262[.,]95|855[.,]4|366[.,]6|387[.,]2|173[.,]28|87[.,]65|175[.,]3|213[.,]45/,
   /(?<![\w-])00(10[1-4]|208)(?![\w-])/,
 ];
 const expectNoPrivateData = (content: unknown) => {
@@ -83,6 +83,10 @@ async function start(kind: RmSourceKind = 'simulated') {
     findBenefits: (key) => {
       queries += 1;
       return simulated.findBenefits(key);
+    },
+    findPayment: (key) => {
+      queries += 1;
+      return simulated.findPayment(key);
     },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
@@ -228,7 +232,14 @@ describe('quando a pessoa não diz qual vale', () => {
     return sessaoId;
   }
 
-  it.each(['Qual é o valor do meu vale?', MY_VALE, 'quanto eu recebo de vale por mês?'])(
+  it.each([
+    'Qual é o valor do meu vale?',
+    MY_VALE,
+    'quanto eu recebo de vale por mês?',
+    'Meu vale',
+    'o meu vale',
+    'quero ver o meu vale',
+  ])(
     '"%s": pergunta qual, sem consultar o RM, sem Claude e sem dúvida registrada',
     async (question) => {
       const output = await send('ana', question, await identify('ana'));
@@ -342,6 +353,54 @@ describe('quando a pessoa não diz qual vale', () => {
     expect(output.camada).not.toBe(4);
     expect(output.respostas).not.toContain(WHICH('Ana'));
     expect(getSession(sessaoId)?.history.at(-1)?.question).toBe(MY_VALE);
+    expect(queries).toBe(0);
+  });
+});
+
+describe('lista de vales e de benefícios', () => {
+  const ALL = 'quais são os meus benefícios?';
+
+  it.each(['Qual vale eu tenho?', 'quais vales eu recebo?'])('"%s" mostra os três, como "os três"', async (question) => {
+    const [reply] = (await send('bruno', question, await identify('bruno'))).respostas;
+    for (const line of ['R$ 855,40', 'R$ 366,60', '- Total dos dois', '- Valor entregue: R$ 387,20']) expect(reply).toContain(line);
+    expect(queries).toBe(1);
+  });
+
+  it.each([
+    ALL,
+    'Quais benefícios eu tenho?',
+    'qual é o valor dos meus benefícios?',
+    'qual e o valor total dos meus beneficios?',
+  ])('"%s" mostra tudo o que aparece na folha, na camada 4', async (question) => {
+    const output = await send('bruno', question, await identify('bruno'));
+    expect(output).toMatchObject({ camada: 4, llmUsada: false });
+    expect(output.respostas).toHaveLength(1);
+    expect(output.respostas[0]).toContain('Bruno, estes benefícios aparecem na sua folha de novembro de 2026:');
+    expect(output.respostas[0]).toContain('- Vale transporte: R$ 387,20 entregues e R$ 173,28 de desconto');
+    expect(sentToClaude()).toBe('[]');
+  });
+
+  it('a resposta não é gravada nem vai para o Claude, mesmo depois de reiniciar', async () => {
+    const sessaoId = await identify('bruno');
+    await send('bruno', ALL, sessaoId);
+    expect(getSession(sessaoId)?.history.at(-1)).toMatchObject({ question: PRIVATE_QUESTIONS.benefits, replies: [STORED] });
+    await restart();
+    expectNoPrivateData([[...repository.conversations.values()], repository.messages]);
+    await send('bruno', TO_CLAUDE, sessaoId);
+    expect(resposta).toHaveBeenCalled();
+    expect(sentToClaude()).not.toContain(ALL);
+    expectNoPrivateData(sentToClaude());
+  });
+
+  it.each(['none', 'sqlserver'] as const)('com %s, a lista de hoje continua, sem consultar o RM', async (kind) => {
+    await restart(kind);
+    const output = await send('bruno', ALL, await identify('bruno'));
+    expect(output.camada).not.toBe(4);
+    // A lista da camada 7: um trecho por tema
+    expect(sentToClaude()).toContain('A pessoa pediu a lista dos benefícios');
+    for (const question of ['meu vale', 'quais vales eu recebo?']) {
+      expect((await send('bruno', question, await identify('bruno'))).camada).not.toBe(4);
+    }
     expect(queries).toBe(0);
   });
 });

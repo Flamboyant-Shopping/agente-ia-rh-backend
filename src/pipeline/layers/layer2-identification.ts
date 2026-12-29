@@ -6,14 +6,19 @@ import { normalizeText } from '../normalize.js';
 import { recordAlert } from '../records.js';
 import type { Session } from '../sessions.js';
 import { LOOKS_LIKE_VERIFICATION, VERIFICATION_FORMAT } from '../../security/verification-data.js';
-import { isStandardMessage } from './layer4-commands.js';
+import { isAnswerableOwnPayment, isStandardMessage } from './layer4-commands.js';
 
 // Apresentação, com ou sem saudação antes: "o meu nome é Bruno", "sou o Bruno Lima", "aqui é a Ana"
 const INTRODUCTION =
   /^((oi+|ola|opa|e ai|bom dia|boa tarde|boa noite) )*((o )?meu nome (e|eh)|me chamo|aqui (e|eh)( o| a)?|(eu )?sou( o| a)?|e( o| a)) [a-z]+( [a-z]+){0,2}$/;
 
-/** Só pergunta de conteúdo (mesma regra da lacuna) vira dúvida pendente: saudação, apresentação e "ok" não */
-function isPendingQuestion({ message, text, knowledge }: Context): boolean {
+/**
+ * Só pergunta de conteúdo (mesma regra da lacuna) vira dúvida pendente: saudação, apresentação e "ok" não. A pergunta
+ * sobre o próprio pagamento, que pode ter uma palavra só ("meu salário"), também vira, quando o chat pode respondê-la
+ */
+function isPendingQuestion(context: Context): boolean {
+  const { message, text, knowledge } = context;
+  if (isAnswerableOwnPayment(context)) return true;
   return hasMeaning(message, text, knowledge.topicKeywords) && !isStandardMessage(text) && !INTRODUCTION.test(text);
 }
 

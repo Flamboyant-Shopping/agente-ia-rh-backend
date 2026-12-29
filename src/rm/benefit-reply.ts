@@ -1,4 +1,4 @@
-import type { Benefit } from '../pipeline/benefit-question.js';
+import type { Benefit, RequestedBenefits } from '../pipeline/benefit-question.js';
 import { messages } from '../pipeline/messages.js';
 import type { PayrollBenefits, RecentPayroll, RmResult } from './rm-source.js';
 
@@ -10,6 +10,10 @@ const MONTHS = [
   'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
 ];
+
+/** "novembro de 2026" */
+export const formatPayrollMonth = ({ payrollYear, payrollMonth }: { payrollYear: number; payrollMonth: number }) =>
+  `${MONTHS[payrollMonth - 1]} de ${payrollYear}`;
 
 /** "R$ 1.222,00", com espaço comum: o do formato de moeda é outro caractere */
 export const formatMoney = (amount: number) =>
@@ -98,10 +102,35 @@ function replyToMany(payroll: RecentPayroll, benefits: readonly Benefit[], month
   return { text: missing.length > 0 ? `${text}\n${texts.missingInPayroll(missing)}` : text, hasData: true };
 }
 
+/** Todos os benefícios da folha, um por linha. O plano odontológico junta o desconto da pessoa e o dos dependentes */
+function replyToAll(payroll: RecentPayroll, month: string, name?: string): BenefitReply {
+  const { transportAllowance, transportDeduction, attendanceBonus } = payroll;
+  const amountText = (amount: number | null) => (hasAmount(amount) ? formatMoney(amount) : undefined);
+  const hasTransport = hasAmount(transportAllowance) || hasAmount(transportDeduction);
+  const description = list(texts.allOpening(month, name), [
+    ...lineOf(texts.foodAllowance, payroll.foodAllowance),
+    ...lineOf(texts.mealAllowance, payroll.mealAllowance),
+    ...(hasTransport ? [texts.transportSummary(amountText(transportAllowance), amountText(transportDeduction))] : []),
+    ...lineOf(texts.dentalSummary, (payroll.dentalPlanOwn ?? 0) + (payroll.dentalPlanDependents ?? 0)),
+    ...lineOf(texts.attendanceSummary, attendanceBonus?.amount ?? null),
+    ...(payroll.hasLifeInsurance ? [texts.lifeInsuranceSummary] : []),
+  ]);
+  return description === undefined
+    ? { text: texts.notInPayroll('all', month, name), hasData: false }
+    : { text: `${description}\n${texts.allNotice}`, hasData: true };
+}
+
+function replyTo(payroll: RecentPayroll, benefits: RequestedBenefits, month: string, name?: string): BenefitReply {
+  if (benefits === 'all') return replyToAll(payroll, month, name);
+  return benefits.length === 1
+    ? replyToOne(payroll, benefits[0], month, name)
+    : replyToMany(payroll, benefits, month, name);
+}
+
 /** Sem o nome quando a resposta vai no mesmo balão da confirmação, que já chama a pessoa por ele */
 export function toBenefitReply(
   result: RmResult<PayrollBenefits>,
-  benefits: readonly Benefit[],
+  benefits: RequestedBenefits,
   name?: string,
 ): BenefitReply {
   if (result.status === 'unavailable') return { text: texts.unavailable(benefits), hasData: false };
@@ -109,8 +138,6 @@ export function toBenefitReply(
   if (result.status === 'not-found') return { text: withClosing(texts.notFound(benefits, name)), hasData: false };
   const { data } = result;
   if (data.payrollStatus === 'stale') return { text: withClosing(texts.stalePayroll), hasData: false };
-  const month = `${MONTHS[data.payrollMonth - 1]} de ${data.payrollYear}`;
-  const { text, hasData } =
-    benefits.length === 1 ? replyToOne(data, benefits[0], month, name) : replyToMany(data, benefits, month, name);
+  const { text, hasData } = replyTo(data, benefits, formatPayrollMonth(data), name);
   return { text: withClosing(text), hasData };
 }

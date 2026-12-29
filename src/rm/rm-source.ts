@@ -5,7 +5,7 @@
 export type RmSourceKind = 'none' | 'simulated' | 'sqlserver';
 
 /** Assuntos consultados, para o log */
-export type RmSubject = 'vacation' | 'benefits';
+export type RmSubject = 'vacation' | 'benefits' | 'payment';
 
 /** Motivo da falha, sem nenhum dado: pode ir para o log */
 export type RmUnavailableReason =
@@ -54,6 +54,12 @@ export interface VacationPeriod {
   requestedDays: number;
 }
 
+/** Valor que mostra o salário ou permite calculá-lo: uma trava futura pode precisar separá-lo */
+export interface SalaryLinkedAmount {
+  amount: number;
+  isSalaryLinked: true;
+}
+
 /** Folha antiga demais para responder: sem nenhum valor */
 export interface StalePayroll {
   payrollStatus: 'stale';
@@ -78,13 +84,48 @@ export interface RecentPayroll {
   transportDeduction: number | null;
   dentalPlanOwn: number | null;
   dentalPlanDependents: number | null;
-  /** Assiduidade. isSalaryLinked: o valor permite calcular o salário, e uma trava futura pode precisar separá-lo */
-  attendanceBonus: { amount: number; isSalaryLinked: true } | null;
+  /** Assiduidade */
+  attendanceBonus: SalaryLinkedAmount | null;
   /** Só se consta na folha: o valor não sai da tradução das linhas */
   hasLifeInsurance: boolean;
 }
 
 export type PayrollBenefits = RecentPayroll | StalePayroll;
+
+/** Totais da folha */
+export interface PayrollTotals {
+  credits: number;
+  deductions: number;
+  net: number;
+  isSalaryLinked: true;
+}
+
+/** Última folha paga. Null: não dá para mostrar o valor com segurança. Null não é zero */
+export interface RecentPaymentPayroll {
+  payrollStatus: 'recent';
+  payrollYear: number;
+  /** 1 a 12 */
+  payrollMonth: number;
+  /** YYYY-MM-DD */
+  paymentDate: string;
+  /** Null também quando créditos menos descontos não dá o valor líquido */
+  totals: PayrollTotals | null;
+  inss: SalaryLinkedAmount | null;
+  incomeTax: SalaryLinkedAmount | null;
+  /** Depósito do mês, pago pela empresa. O saldo não está no RM */
+  fgtsDeposit: SalaryLinkedAmount | null;
+}
+
+/** Pagamento e cadastro da pessoa. Agência e conta nunca são consultadas */
+export interface PaymentData {
+  /** YYYY-MM-DD */
+  admissionDate: string | null;
+  /** Salário do cadastro, só de quem recebe por mês. Null: não dá para mostrar com segurança */
+  salary: SalaryLinkedAmount | null;
+  bank: { name: string; isSalaryLinked: true } | null;
+  /** Null quando não há nenhuma folha paga. O cadastro vale nos três casos */
+  payroll: RecentPaymentPayroll | StalePayroll | null;
+}
 
 export interface EmployeeKey {
   /** Coligada */
@@ -107,6 +148,7 @@ export interface RmSource {
   findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>>;
   /** not-found: não há folha, ou a última não tem nenhum dos benefícios consultados. A consulta não diferencia os dois */
   findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>>;
+  findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>>;
   checkAccess(): Promise<RmAccess>;
   close(): Promise<void>;
 }
@@ -120,6 +162,10 @@ export class NoRmSource implements RmSource {
   }
 
   async findBenefits(): Promise<RmResult<PayrollBenefits>> {
+    return { status: 'unavailable', reason: 'not-configured' };
+  }
+
+  async findPayment(): Promise<RmResult<PaymentData>> {
     return { status: 'unavailable', reason: 'not-configured' };
   }
 

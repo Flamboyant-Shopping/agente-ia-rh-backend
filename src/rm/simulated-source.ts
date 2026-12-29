@@ -1,5 +1,6 @@
 import type {
   EmployeeKey,
+  PaymentData,
   PayrollBenefits,
   RecentPayroll,
   RmAccess,
@@ -21,6 +22,7 @@ export interface SimulatedRegistration {
   isPrimary: boolean;
   vacation: RmResult<VacationPeriod[]>;
   benefits: RmResult<PayrollBenefits>;
+  payment: RmResult<PaymentData>;
 }
 
 /** Período completo, com os 30 dias de saldo, mudado por cada situação */
@@ -61,6 +63,42 @@ const payroll = (changes: Partial<RecentPayroll> = {}): RmResult<PayrollBenefits
   },
 });
 
+const linked = (amount: number) => ({ amount, isSalaryLinked: true }) as const;
+
+interface SimulatedPayment {
+  admissionDate: string;
+  salary: number;
+  credits: number;
+  deductions: number;
+  net: number;
+  inss: number;
+  incomeTax: number;
+  fgtsDeposit: number;
+}
+
+/**
+ * Cadastro e folha de novembro de 2026, a mesma dos benefícios. Créditos menos descontos dá o valor líquido. Os vales
+ * entregues são base na folha: não entram nos créditos
+ */
+const paid = ({ admissionDate, salary, credits, deductions, net, ...payroll }: SimulatedPayment): RmResult<PaymentData> => ({
+  status: 'ok',
+  data: {
+    admissionDate,
+    salary: linked(salary),
+    bank: { name: 'Banco Fictício de Teste', isSalaryLinked: true },
+    payroll: {
+      payrollStatus: 'recent',
+      payrollYear: 2026,
+      payrollMonth: 11,
+      paymentDate: '2026-11-30',
+      totals: { credits, deductions, net, isSalaryLinked: true },
+      inss: linked(payroll.inss),
+      incomeTax: linked(payroll.incomeTax),
+      fgtsDeposit: linked(payroll.fgtsDeposit),
+    },
+  },
+});
+
 const NOT_FOUND = { status: 'not-found' } as const;
 const OFFLINE = { status: 'unavailable', reason: 'connection-failed' } as const;
 
@@ -68,7 +106,11 @@ const registration = (
   employeeId: string,
   employeeNumber: string,
   vacation: RmResult<VacationPeriod[]>,
-  { isPrimary = false, benefits = NOT_FOUND }: { isPrimary?: boolean; benefits?: RmResult<PayrollBenefits> } = {},
+  {
+    isPrimary = false,
+    benefits = NOT_FOUND,
+    payment = NOT_FOUND,
+  }: Partial<Pick<SimulatedRegistration, 'isPrimary' | 'benefits' | 'payment'>> = {},
 ): SimulatedRegistration => ({
   employeeId,
   companyCode: SIMULATED_COMPANY_CODE,
@@ -76,6 +118,7 @@ const registration = (
   isPrimary,
   vacation,
   benefits,
+  payment,
 });
 
 const ok = (...data: VacationPeriod[]): RmResult<VacationPeriod[]> => ({ status: 'ok', data });
@@ -89,6 +132,17 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
       dentalPlanOwn: 87.65,
       attendanceBonus: { amount: 213.45, isSalaryLinked: true },
       hasLifeInsurance: true,
+    }),
+    // Créditos: salário e assiduidade, que não entra na base do FGTS. Descontos: INSS e odontológico. Sem Imposto de Renda
+    payment: paid({
+      admissionDate: '2021-12-01',
+      salary: 2134.5,
+      credits: 2347.95,
+      deductions: 274.65,
+      net: 2073.3,
+      inss: 187,
+      incomeTax: 0,
+      fgtsDeposit: 170.76,
     }),
   }),
   // Dois períodos ao mesmo tempo: um completo e o seguinte em andamento. Vale dividido em 70% e 30%
@@ -115,6 +169,17 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
         transportDeduction: 173.28,
         dentalPlanOwn: 87.65,
         dentalPlanDependents: 175.3,
+      }),
+      // Descontos: INSS, Imposto de Renda, vale transporte (6% do salário) e odontológico. O valor do imposto é ilustrativo
+      payment: paid({
+        admissionDate: '2023-08-01',
+        salary: 2888,
+        credits: 2888,
+        deductions: 688.61,
+        net: 2199.39,
+        inss: 235.61,
+        incomeTax: 16.77,
+        fgtsDeposit: 231.04,
       }),
     },
   ),
@@ -145,7 +210,7 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   registration('ana', '00206', ok(period({ calculationStatus: 'unsupported-status', ...notCalculated }))),
   registration('ana', '00207', ok(period({ calculationStatus: 'absences-to-review', ...notCalculated }))),
   // RM fora do ar. É a principal do Diego, para esta resposta poder ser vista no simulador
-  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE }),
+  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE, payment: OFFLINE }),
   // Folha antiga
   registration('ana', '00301', NOT_FOUND, {
     benefits: { status: 'ok', data: { payrollStatus: 'stale', payrollYear: 2026, payrollMonth: 6 } },
@@ -183,6 +248,10 @@ export class SimulatedRmSource implements RmSource {
 
   async findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>> {
     return structuredClone(findRegistration(key)?.benefits ?? NOT_FOUND);
+  }
+
+  async findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
+    return structuredClone(findRegistration(key)?.payment ?? NOT_FOUND);
   }
 
   async checkAccess(): Promise<RmAccess> {

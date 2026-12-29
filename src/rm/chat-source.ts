@@ -1,10 +1,11 @@
 import { currentRmSource } from './monitored-source.js';
-import type { EmployeeKey, PayrollBenefits, RmResult, RmSource, VacationPeriod } from './rm-source.js';
+import type { EmployeeKey, PaymentData, PayrollBenefits,RmResult, RmSource, VacationPeriod } from './rm-source.js';
 import { simulatedEmployeeKey } from './simulated-source.js';
 
 /**
  * Único acesso do chat ao RM, com a trava dos dados reais: só a fonte simulada responde. O painel ainda não tem login, e
- * qualquer pessoa que o abra escolhe o perfil: dado real não pode chegar ao chat. Não libere sqlserver aqui antes disso.
+ * qualquer pessoa que o abra escolhe o perfil: dado real não pode chegar ao chat. Não libere sqlserver aqui antes disso, nem
+ * antes de a identificação (etapa 7.6) tratar quem foi desligado ou transferido.
  *
  * Undefined: o chat não pode usar a fonte, nada foi consultado e a mensagem segue como se o RM não existisse.
  */
@@ -31,3 +32,6 @@ export const findOwnVacation = (employeeId: string): Promise<RmResult<VacationPe
 
 export const findOwnBenefits = (employeeId: string): Promise<RmResult<PayrollBenefits> | undefined> =>
   queryOwnData(employeeId, (source, key) => source.findBenefits(key));
+
+export const findOwnPayment = (employeeId: string): Promise<RmResult<PaymentData> | undefined> =>
+  queryOwnData(employeeId, (source, key) => source.findPayment(key));

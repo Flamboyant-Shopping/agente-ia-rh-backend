@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { dayInSaoPaulo } from '../pipeline/budget.js';
 import { toPayrollBenefits } from './benefit-rows.js';
-import { ACCESS_CHECK_ROWS, WRITE_PERMISSIONS, type RmQueryName, type RmQueryValues } from './query-catalog.js';
+import { toPaymentData } from './payment-rows.js';
+import { ACCESS_CHECK_ROWS,WRITE_PERMISSIONS, type RmQueryName, type RmQueryValues } from './query-catalog.js';
 import {
   connectSqlServer,
   RmConnectionError,
@@ -11,6 +12,7 @@ import {
 } from './rm-connection.js';
 import type {
   EmployeeKey,
+  PaymentData,
   PayrollBenefits,
   RmAccess,
   RmResult,
@@ -109,6 +111,13 @@ export class SqlServerRmSource implements RmSource {
     const { companyCode, employeeNumber } = key;
     const today = dayInSaoPaulo(new Date());
     return this.query('benefits', { companyCode, employeeNumber }, (rows) => toPayrollBenefits(rows, today));
+  }
+
+  async findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
+    if (!isSearchable(key)) return { status: 'not-found' };
+    const { companyCode, employeeNumber } = key;
+    const today = dayInSaoPaulo(new Date());
+    return this.query('payment', { companyCode, employeeNumber }, (rows) => toPaymentData(rows, today));
   }
 
   async checkAccess(): Promise<RmAccess> {

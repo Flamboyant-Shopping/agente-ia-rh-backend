@@ -122,6 +122,7 @@ export const OMITTED_MESSAGE = '(dados de identificação omitidos)';
 export const PRIVATE_QUESTIONS = {
   vacation: '(pergunta sobre dados do RM, omitida)',
   benefits: '(pergunta sobre benefícios, omitida)',
+  payment: '(pergunta sobre pagamento e cadastro, omitida)',
   // O agente perguntou qual vale a pessoa quer consultar: a próxima mensagem pode ser só "alimentação"
   'which-allowance': '(pergunta sobre o vale, sem dizer qual, omitida)',
 } as const;

@@ -32,6 +32,25 @@ export const benefitRow = (changes: Record<string, unknown> = {}) => ({
   ...changes,
 });
 
+/** Cadastro de mensalista com a folha de novembro de 2026: a única linha da consulta de pagamento */
+export const paymentRow = (changes: Record<string, unknown> = {}) => ({
+  DATA_ADMISSAO: sqlDate('2021-12-01'),
+  SALARIO: 2134.5,
+  CODTIPO: 'N',
+  CODRECEBIMENTO: 'M',
+  BANCO: 'Banco Fictício de Teste',
+  ANOCOMP: 2026,
+  MESCOMP: 11,
+  DATA_PAGAMENTO: sqlDate('2026-11-30'),
+  PROVENTOS: 2347.95,
+  DESCONTOS: 274.65,
+  LIQUIDO: 2073.3,
+  INSS: 187,
+  IRRF: 0,
+  BASEFGTS: 2134.5,
+  ...changes,
+});
+
 /** Conferência de acesso com todas as respostas negativas, menos a trocada */
 export const accessRows = (changedIndex?: number, result: unknown = 1) =>
   Array.from({ length: ACCESS_CHECK_ROWS }, (_, index) => ({

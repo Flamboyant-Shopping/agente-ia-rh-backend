@@ -29,6 +29,12 @@ const rowSchema = z.object({
 /** Uma folha com mais meses que isso, em relação ao mês atual, não é mostrada */
 export const MAX_PAYROLL_AGE_MONTHS = 2;
 
+/** today: YYYY-MM-DD */
+export function isStalePayroll(payrollYear: number, payrollMonth: number, today: string): boolean {
+  const [year, month] = today.split('-').map(Number) as [number, number];
+  return (year - payrollYear) * 12 + month - payrollMonth > MAX_PAYROLL_AGE_MONTHS;
+}
+
 /**
  * Traduz as linhas da consulta, todas da mesma folha; undefined se algo estiver fora do formato. O erro do zod não sai
  * daqui: pode citar dados. today: YYYY-MM-DD.
@@ -42,9 +48,7 @@ export function toPayrollBenefits(rows: readonly unknown[], today: string): Payr
   const amounts = new Map(parsed.data.map((row) => [row.CODEVENTO, row.VALOR]));
   if (!isSamePayroll || amounts.size < parsed.data.length) return undefined;
 
-  const [year, month] = today.split('-').map(Number) as [number, number];
-  const ageInMonths = (year - payrollYear) * 12 + month - payrollMonth;
-  if (ageInMonths > MAX_PAYROLL_AGE_MONTHS) return { payrollStatus: 'stale', payrollYear, payrollMonth };
+  if (isStalePayroll(payrollYear, payrollMonth, today)) return { payrollStatus: 'stale', payrollYear, payrollMonth };
 
   const amountOf = (code: (typeof EVENT)[keyof typeof EVENT]) => amounts.get(code) ?? null;
   const attendanceBonus = amountOf(EVENT.attendanceBonus);

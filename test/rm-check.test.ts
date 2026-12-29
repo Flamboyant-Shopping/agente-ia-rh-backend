@@ -4,7 +4,7 @@ import { RmConnectionError, type SqlServerSettings } from '../src/rm/rm-connecti
 import { NoRmSource, type RmSource } from '../src/rm/rm-source.js';
 import { SimulatedRmSource } from '../src/rm/simulated-source.js';
 import { SqlServerRmSource } from '../src/rm/sqlserver-source.js';
-import { accessRows, vacationRow } from './helpers/rm-rows.js';
+import { accessRows, paymentRow, vacationRow } from './helpers/rm-rows.js';
 
 // Comando rm:check, com a mesma fonte da API e uma conexão falsa
 
@@ -104,6 +104,45 @@ describe('rm:check', () => {
     const { source, queries } = sqlServer({ access: accessRows(0) });
     expect((await check(['99', '00101', 'benefits'], source)).exitCode).toBe(1);
     expect(queries).toEqual(['accessCheck']);
+  });
+
+  it('com payment, mostra o cadastro e a folha', async () => {
+    const { exitCode, text } = await check(['99', '00101', 'payment'], new SimulatedRmSource());
+    expect(exitCode).toBe(0);
+    expect(text).toContain('Admissão: 01/12/2021\nSalário do cadastro: R$ 2.134,50\nBanco: Banco Fictício de Teste');
+    expect(text).toContain('Folha de 11/2026\n  Data de pagamento: 30/11/2026\n  Total de créditos: R$ 2.347,95');
+    expect(text).toContain('Valor líquido: R$ 2.073,30\n  INSS: R$ 187,00\n  Imposto de Renda: R$ 0,00');
+    expect(text).toContain('Depósito do FGTS: R$ 170,76');
+  });
+
+  it('payment: o que não pode ser mostrado nunca aparece como zero', async () => {
+    // A fonte confere a idade da folha pelo dia de hoje: a folha é a do mês atual
+    const now = new Date();
+    const row = paymentRow({
+      ANOCOMP: now.getUTCFullYear(), MESCOMP: now.getUTCMonth() + 1,
+      CODRECEBIMENTO: 'H', CODTIPO: 'Z', LIQUIDO: 1, INSS: null, BANCO: null,
+    });
+    const { text } = await check(['99', '00101', 'payment'], sqlServer({ vacation: [row] }).source);
+    expect(text).toContain('Salário do cadastro: não mostrado');
+    expect(text).toContain('Banco: não informado');
+    expect(text).toContain('Totais: não mostrados');
+    expect(text).toContain('  INSS: não mostrado');
+    expect(text).toContain('Depósito do FGTS: não mostrado');
+  });
+
+  it('payment: folha antiga, sem folha, não encontrado e RM fora do ar', async () => {
+    const payment = (changes: Record<string, unknown>) =>
+      check(['99', '00101', 'payment'], sqlServer({ vacation: [paymentRow(changes)] }).source);
+    const stale = await payment({ ANOCOMP: 2020 });
+    expect(stale.text).toContain('Folha de 11/2020: antiga demais');
+    expect(stale.text).not.toContain('Total de créditos');
+    expect((await payment({ ANOCOMP: null, MESCOMP: null, DATA_PAGAMENTO: null })).text).toContain('nenhuma folha paga');
+    const simulated = (employeeNumber: string) => check(['99', employeeNumber, 'payment'], new SimulatedRmSource());
+    expect(await simulated('00103')).toMatchObject({ exitCode: 0, text: expect.stringContaining('nenhum registro encontrado') });
+    expect(await simulated('00208')).toMatchObject({
+      exitCode: 1,
+      text: expect.stringContaining('FALHA na consulta de pagamento e cadastro'),
+    });
   });
 
   it('o terceiro argumento vacation é o mesmo que nenhum', async () => {

@@ -82,6 +82,39 @@ describe('resposta de benefícios', () => {
     expect(reply(employeeNumber, benefits)).toEqual({ text: text + CLOSING, hasData: true });
   });
 
+  describe('todos os benefícios', () => {
+    const NOTICE = 'O plano de saúde e outros benefícios podem não aparecer aqui.';
+    const allOf = (benefits: RmResult<PayrollBenefits>) => toBenefitReply(benefits, 'all', 'Ana');
+
+    it('só o que aparece na folha, sem somar créditos e descontos', () => {
+      expect(allOf(benefitsOf('00102'))).toEqual({
+        text: `Ana, estes benefícios aparecem na sua folha de novembro de 2026:\n- Vale alimentação (mercado): R$ 855,40\n- Vale refeição (restaurante): R$ 366,60\n- Vale transporte: R$ 387,20 entregues e R$ 173,28 de desconto\n- Plano odontológico: R$ 262,95 de desconto\n${NOTICE}${CLOSING}`,
+        hasData: true,
+      });
+      expect(allOf(benefitsOf('00101'))).toEqual({
+        text: `Ana, estes benefícios aparecem na sua folha de novembro de 2026:\n- Vale alimentação (mercado): R$ 1.222,00\n- Plano odontológico: R$ 87,65 de desconto\n- Assiduidade: R$ 213,45\n- Seguro de vida\n${NOTICE}${CLOSING}`,
+        hasData: true,
+      });
+    });
+
+    it('vale transporte só com a entrega ou só com o desconto', () => {
+      expect(allOf(changedPayroll({ transportDeduction: null })).text).toContain('- Vale transporte: R$ 387,20 entregues\n');
+      expect(allOf(changedPayroll({ transportAllowance: 0 })).text).toContain('- Vale transporte: R$ 173,28 de desconto\n');
+    });
+
+    it.each([
+      ['00302', `Ana, não encontrei benefícios na sua folha de novembro de 2026.${CLOSING}`],
+      ['00103', `Ana, não encontrei benefícios em uma folha recente.${CLOSING}`],
+      ['00301', `Não encontrei uma folha recente para consultar.${CLOSING}`],
+      [
+        '00208',
+        'Não consegui consultar os seus benefícios agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
+      ],
+    ])('sem dados (%s)', (employeeNumber, text) => {
+      expect(allOf(benefitsOf(employeeNumber))).toEqual({ text, hasData: false });
+    });
+  });
+
   it('não tem o que pediu, mas tem o outro: diz qual aparece, sem o valor', () => {
     expect(reply('00101', ['meal'])).toEqual({
       text: `Ana, não encontrei vale refeição na sua folha de novembro de 2026, mas aparece vale alimentação. Para ver, pergunte: "quanto é o meu vale alimentação?"${CLOSING}`,

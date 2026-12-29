@@ -175,7 +175,7 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | fonte com log e situação | `MonitoredRmSource` / `RmStatus` | campo `rm` do `GET /api/health`: `source` e `lastQueryOk` |
 | comando de conferência | `runRmCheck` | comando `rm:check` |
 | chapa fictícia | `SimulatedRegistration` | `isPrimary` marca a principal do perfil, que `simulatedEmployeeKey` devolve |
-| acesso do chat ao RM | `findOwnVacation` / `findOwnBenefits` | em `chat-source.ts`, com a trava dos dados reais: só a fonte simulada |
+| acesso do chat ao RM | `findOwnVacation` / `findOwnBenefits` / `findOwnPayment` | em `chat-source.ts`, com a trava dos dados reais: só a fonte simulada |
 | pergunta sobre as próprias férias | `isOwnVacationQuestion` | em `src/pipeline/vacation-question.ts` |
 | pedido para marcar férias | `isVacationBooking` | em `src/pipeline/vacation-booking.ts`; texto fixo `messages.vacationBooking`, sem consultar o RM |
 | resposta de férias | `toVacationReply` / `VacationReply` | textos em `messages.vacation`; `hasData`: há ao menos um período calculado |
@@ -188,6 +188,7 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | dias acumulados / saldo / dias a marcar | `accruedDays` / `balanceDays` / `daysToSchedule` | `DIAS_ACUMULADOS`, `SALDO`, `DIAS_A_MARCAR`; `null` quando não calculados |
 | dias usados / marcados / pedidos | `usedDays` / `scheduledDays` / `requestedDays` | `DIAS_USADOS`, `DIAS_MARCADOS`, `DIAS_PEDIDOS` |
 | pergunta sobre os próprios benefícios | `findOwnBenefitQuestion` / `BenefitQuestion` | em `src/pipeline/benefit-question.ts`; benefícios (`Benefit`) `food` (vale alimentação), `meal` (vale refeição), `transport`, `dental`, `attendance` e `life-insurance`; os três primeiros são `Allowance` |
+| benefícios pedidos / todos | `RequestedBenefits` / `all` | uma lista de `Benefit` ou todos os que aparecem na folha |
 | qual vale | `which-allowance` / `whichAllowance` / `findAllowanceChoice` | a pergunta a quem escreveu só "vale" e a resposta curta a ela, que só vale na mensagem seguinte |
 | pode consultar os dados | `canQueryOwnData` | em `src/rm/chat-source.ts`; confere a trava do chat sem consultar o RM |
 | resposta de benefícios | `toBenefitReply` / `BenefitReply` | textos em `messages.benefits`; `hasData`: o assunto perguntado está na folha |
@@ -199,6 +200,20 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | odontológico do titular / de dependentes | `dentalPlanOwn` / `dentalPlanDependents` | eventos 0257 e 0386 |
 | assiduidade | `attendanceBonus` | evento 0399; `isSalaryLinked`: ligada ao salário, para uma trava futura |
 | seguro de vida na folha | `hasLifeInsurance` | eventos 0441 e 0442; o valor não sai da tradução |
+| pagamento e cadastro | `PaymentData` / assunto `payment` | `findPayment`, traduzido por `toPaymentData`; `null` é "não dá para mostrar com segurança", nunca zero |
+| pergunta sobre o próprio pagamento | `findOwnPaymentQuestion` / `PaymentQuestion` | em `src/pipeline/payment-question.ts`; com consulta (`QueriedPayment`) e com texto fixo (`FixedPayment`) |
+| salário do cadastro | `salary` | `SALARIO`, só com `CODRECEBIMENTO` M (mensalista) |
+| último pagamento | `last-payment` / `RecentPaymentPayroll` | a última folha paga |
+| total de créditos / de descontos / valor líquido | `credits` / `deductions` / `net`, em `PayrollTotals` | `PROVENTOS`, `DESCONTOS`, `LIQUIDO`; só quando a conta fecha |
+| INSS / Imposto de Renda | `inss` / `incomeTax`, assunto `income-tax` | `INSS`, `IRRF`: o desconto da folha |
+| FGTS do mês | `fgtsDeposit`, assunto `fgts` | 8% de `BASEFGTS`, só com `CODTIPO` N ou R |
+| saldo do FGTS | `fgts-balance` | texto fixo, sem consulta: não está no RM |
+| dia do pagamento | `payment-date` | a data da última folha, e não a da próxima |
+| banco / agência ou conta | `bank` / `bank-account` | a agência e a conta nunca são consultadas nem mostradas |
+| data de admissão / tempo de trabalho | `admissionDate` / `tenure` | `DATAADMISSAO`; anos e meses completos em `tenureBetween` |
+| ligado ao salário | `isSalaryLinked` / `SalaryLinkedAmount` | mostra o salário ou permite calculá-lo; para uma trava futura |
+| só os próprios dados | `ownDataOnly` / `findUnrecognizedPayment` | cita salário, pagamento, INSS, Imposto de Renda ou FGTS e não foi reconhecida; responde com um exemplo |
+| dado pessoal ainda sem consulta | `personalDataNotCovered` | texto para 13º, holerite e outros, só com a fonte que o chat pode usar |
 
 ## Base de conhecimento
 

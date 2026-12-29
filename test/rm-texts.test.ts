@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Benefit } from '../src/pipeline/benefit-question.js';
+import type { RequestedBenefits } from '../src/pipeline/benefit-question.js';
 import { messages } from '../src/pipeline/messages.js';
 import { toBenefitReply } from '../src/rm/benefit-reply.js';
 import { runRmCheck } from '../src/rm/rm-check.js';
@@ -9,7 +9,8 @@ import { SIMULATED_REGISTRATIONS, SimulatedRmSource } from '../src/rm/simulated-
 
 const UNNAMED_VALE = /\bvales?\b(?! (alimentação|refeição|transporte))/i;
 
-const ASKED: Benefit[][] = [
+const ASKED: RequestedBenefits[] = [
+  'all',
   ['food'], ['meal'], ['transport'], ['dental'], ['attendance'], ['life-insurance'],
   ['food', 'meal'], ['food', 'transport'], ['meal', 'transport'], ['food', 'meal', 'transport'],
 ];
@@ -31,12 +32,12 @@ describe('nomes dos benefícios nas frases do RM', () => {
     }
   });
 
-  it('nenhum texto das férias, dos benefícios e da condução da conversa usa só "vale"', () => {
-    const { vacation, vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer } = messages;
+  it('nenhum texto das férias, dos benefícios, do pagamento e da condução da conversa usa só "vale"', () => {
+    const { vacation, payment, vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer } = messages;
     // A única exceção, que pergunta justamente qual vale
     const { whichAllowance, ...benefits } = messages.benefits;
     expect(whichAllowance('Ana')).toBe('Ana, qual vale você quer consultar: alimentação, refeição ou transporte?');
-    const texts = [vacation, benefits, { vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer }].flatMap(textsOf);
+    const texts = [vacation, benefits, payment, { vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer }].flatMap(textsOf);
     expect(texts.join('\n')).toContain('vale alimentação nem vale refeição');
     for (const text of texts) expect(text).not.toMatch(UNNAMED_VALE);
   });
@@ -52,7 +53,7 @@ describe('nomes dos benefícios nas frases do RM', () => {
     const print = (line: string) => void lines.push(line);
     await runRmCheck(['x'], new SimulatedRmSource(), print);
     for (const { employeeNumber } of SIMULATED_REGISTRATIONS) {
-      for (const subject of ['vacation', 'benefits']) {
+      for (const subject of ['vacation', 'benefits', 'payment']) {
         await runRmCheck(['99', employeeNumber, subject], new SimulatedRmSource(), print);
       }
     }

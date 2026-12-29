@@ -1,7 +1,8 @@
 // Todos os textos fixos do bot ficam aqui. O tom é provisório: quando o RH enviar o documento
 // de tom de voz, a troca é feita só neste arquivo.
 
-import type { Allowance, Benefit } from './benefit-question.js';
+import type { Allowance, Benefit, RequestedBenefits } from './benefit-question.js';
+import type { QueriedPayment } from './payment-question.js';
 
 // São três benefícios diferentes: vale alimentação, vale refeição e vale transporte. Nas respostas com dados do RM, nunca só
 // "vale" (test/rm-texts.test.ts confere)
@@ -18,19 +19,45 @@ const BENEFIT_NAMES: Record<Benefit, string> = {
 const joinNames = (names: string[], conjunction: 'e' | 'nem') =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}` : names.join('');
 /** Depois de "não encontrei" */
-const missingNames = (benefits: readonly Benefit[]) =>
-  joinNames(
-    benefits.map((benefit) => BENEFIT_NAMES[benefit]),
-    'nem',
-  );
+const missingNames = (benefits: RequestedBenefits) =>
+  benefits === 'all'
+    ? 'benefícios'
+    : joinNames(
+        benefits.map((benefit) => BENEFIT_NAMES[benefit]),
+        'nem',
+      );
 /** Depois de "não consegui consultar" */
-const ownNames = (benefits: readonly Benefit[]) =>
-  joinNames(
-    benefits.map((benefit) => `${benefit === 'attendance' ? 'a sua' : 'o seu'} ${BENEFIT_NAMES[benefit]}`),
-    'e',
-  );
+const ownNames = (benefits: RequestedBenefits) =>
+  benefits === 'all'
+    ? 'os seus benefícios'
+    : joinNames(
+        benefits.map((benefit) => `${benefit === 'attendance' ? 'a sua' : 'o seu'} ${BENEFIT_NAMES[benefit]}`),
+        'e',
+      );
 /** Pergunta que o chat reconhece (benefit-question.ts) */
 const howToSee = (allowance: Benefit) => `Para ver, pergunte: "quanto é o meu ${BENEFIT_NAMES[allowance]}?"`;
+
+const DEDUCTION_NAMES = { inss: 'INSS', 'income-tax': 'Imposto de Renda' } as const;
+/** O que a pessoa pode ver e a pergunta que o chat reconhece (payment-question.ts) */
+const PAYMENT_EXAMPLES: Record<Exclude<QueriedPayment, 'tenure'>, [subject: string, question: string]> = {
+  salary: ['o seu salário', 'qual é o meu salário?'],
+  'last-payment': ['o seu último pagamento', 'quanto eu recebi no último pagamento?'],
+  inss: ['o seu desconto de INSS', 'quanto desconta de INSS do meu salário?'],
+  'income-tax': ['o seu desconto de Imposto de Renda', 'qual é o valor do meu imposto de renda?'],
+  fgts: ['o depósito do seu FGTS', 'qual é o valor do meu FGTS mensal?'],
+  'payment-date': ['o dia do seu último pagamento', 'quando cai o meu salário?'],
+  bank: ['o banco do seu salário', 'em qual banco eu recebo?'],
+};
+/** Depois de "não consigo mostrar" */
+const UNSAFE_NAMES = {
+  salary: 'o seu salário',
+  totals: 'os totais da sua folha',
+  inss: 'o seu desconto de INSS',
+  'income-tax': 'o seu desconto de Imposto de Renda',
+  fgts: 'o depósito do seu FGTS',
+  tenure: 'a sua data de admissão',
+} as const;
+export type UnsafePayment = keyof typeof UNSAFE_NAMES;
 
 export const SUPPORT_HOURS = 'de segunda a sexta, das 8h às 18h';
 
@@ -76,6 +103,14 @@ export const messages = {
   acknowledgment: 'Que bom! Se precisar de mais alguma coisa, é só escrever.',
   personalData: (name?: string) =>
     withName(name, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
+  // As duas seguintes, só quando o chat pode consultar os dados da pessoa (rm/chat-source.ts): o texto acima estaria errado
+  personalDataNotCovered: (name?: string) =>
+    withName(name, 'eu ainda não consulto 13º, holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
+  // Cita salário, pagamento, INSS, Imposto de Renda ou FGTS e não foi reconhecida como pergunta da própria pessoa
+  ownDataOnly: (subject: keyof typeof PAYMENT_EXAMPLES, name?: string) => {
+    const [shown, question] = PAYMENT_EXAMPLES[subject];
+    return withName(name, `por segurança, eu só mostro os seus próprios dados. Para ver ${shown}, pergunte: "${question}"`);
+  },
   // "Quero falar" e "não entendi": não chama o atendente sem a pessoa pedir
   talkOrAsk: (name?: string) =>
     withName(name, 'se você quer falar com uma pessoa da equipe de Pessoas, escreva "atendente". Se preferir, mande a sua dúvida por aqui.'),
@@ -138,17 +173,84 @@ export const messages = {
       withName(name, `você recebeu ${amount} de assiduidade na folha de ${month}.`),
     lifeInsurance: (month: string, name?: string) =>
       withName(name, `o seguro de vida consta na sua folha de ${month}.`),
-    notInPayroll: (benefits: readonly Benefit[], month: string, name?: string) =>
+    // Todos os benefícios da folha. Sem total: há créditos e descontos misturados
+    allOpening: (month: string, name?: string) =>
+      withName(name, `estes benefícios aparecem na sua folha de ${month}:`),
+    transportSummary: (delivered?: string, deducted?: string) =>
+      `- Vale transporte: ${joinNames([...(delivered ? [`${delivered} entregues`] : []), ...(deducted ? [`${deducted} de desconto`] : [])], 'e')}`,
+    dentalSummary: (deducted: string) => `- Plano odontológico: ${deducted} de desconto`,
+    attendanceSummary: (amount: string) => `- Assiduidade: ${amount}`,
+    lifeInsuranceSummary: '- Seguro de vida',
+    allNotice: 'O plano de saúde e outros benefícios podem não aparecer aqui.',
+    notInPayroll: (benefits: RequestedBenefits, month: string, name?: string) =>
       withName(name, `não encontrei ${missingNames(benefits)} na sua folha de ${month}.`),
     // A consulta não diferencia "nenhuma folha" de "folha sem nenhum dos benefícios"
-    notFound: (benefits: readonly Benefit[], name?: string) =>
+    notFound: (benefits: RequestedBenefits, name?: string) =>
       withName(name, `não encontrei ${missingNames(benefits)} em uma folha recente.`),
     stalePayroll: 'Não encontrei uma folha recente para consultar.',
     closing: 'Para confirmar ou tirar dúvidas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
-    unavailable: (benefits: readonly Benefit[]) =>
+    unavailable: (benefits: RequestedBenefits) =>
       `Não consegui consultar ${ownNames(benefits)} agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.`,
     // Gravado no lugar da resposta
     stored: 'Informações de benefícios consultadas no RM. Por segurança, os valores não ficam gravados.',
+  },
+  // Pagamento e cadastro da própria pessoa, com os dados do RM (rm/payment-reply.ts). Os valores já vêm com "R$" e as datas,
+  // em DD/MM/AAAA. Nenhum texto mostra agência nem conta
+  payment: {
+    salary: (amount: string, name?: string) =>
+      withName(
+        name,
+        `o seu salário no cadastro é de ${amount}. Para ver o que caiu na conta, pergunte: "${PAYMENT_EXAMPLES['last-payment'][1]}"`,
+      ),
+    lastPaymentOpening: (month: string, paymentDate: string, name?: string) =>
+      withName(name, `esta é a sua folha de ${month}, paga em ${paymentDate}:`),
+    totalCredits: (amount: string) => `- Total de créditos: ${amount}`,
+    totalDeductions: (amount: string) => `- Total de descontos: ${amount}`,
+    netAmount: (amount: string) => `- Valor líquido: ${amount}`,
+    deduction: (deduction: keyof typeof DEDUCTION_NAMES, amount: string, month: string, name?: string) =>
+      withName(name, `o desconto de ${DEDUCTION_NAMES[deduction]} na sua folha de ${month} foi de ${amount}.`),
+    noDeduction: (deduction: keyof typeof DEDUCTION_NAMES, month: string, name?: string) =>
+      withName(
+        name,
+        `consultei a sua folha de ${month}: não houve desconto de ${DEDUCTION_NAMES[deduction]} nessa folha.`,
+      ),
+    fgtsDeposit: (amount: string, month: string, name?: string) =>
+      withName(
+        name,
+        `o depósito do seu FGTS sobre a folha de ${month} é de ${amount}. Quem paga é a empresa, ele não sai do seu salário. O saldo total aparece no aplicativo FGTS, da Caixa.`,
+      ),
+    // O saldo não está no RM
+    fgtsBalance: (name?: string) =>
+      withName(name, 'o saldo do seu FGTS aparece no aplicativo FGTS, da Caixa. Por aqui, eu mostro só o depósito do mês.'),
+    paymentDate: (month: string, paymentDate: string, name?: string) =>
+      withName(
+        name,
+        `a sua última folha, de ${month}, foi paga em ${paymentDate}. A data do próximo pagamento, a equipe de Pessoas confirma.`,
+      ),
+    // place: "banco X" ou, se o nome já começar por "Banco", só o nome
+    bank: (place: string, name?: string) => withName(name, `o seu salário é depositado no ${place}.`),
+    bankMissing: (name?: string) => withName(name, 'não encontrei o banco no seu cadastro.'),
+    bankAccount: (name?: string) => withName(name, 'por segurança, eu não mostro agência nem conta.'),
+    // Anos e meses completos
+    tenure: (admissionDate: string, years: number, months: number, name?: string) => {
+      const parts = [
+        ...(years > 0 ? [`${years} ${years === 1 ? 'ano' : 'anos'}`] : []),
+        ...(months > 0 ? [`${months} ${months === 1 ? 'mês' : 'meses'}`] : []),
+      ];
+      const duration = parts.length > 0 ? joinNames(parts, 'e') : 'menos de 1 mês';
+      return withName(name, `a sua admissão foi em ${admissionDate}. Você trabalha aqui há ${duration}.`);
+    },
+    // Dado ausente, contrato fora da regra ou totais que não fecham. Sem dizer qual
+    unsafe: (item: UnsafePayment, name?: string) =>
+      withName(name, `eu não consigo mostrar ${UNSAFE_NAMES[item]} com segurança por aqui.`),
+    // Folha antiga ou nenhuma folha
+    noRecentPayroll: 'Não encontrei uma folha recente para consultar.',
+    notFound: (name?: string) => withName(name, 'não encontrei os seus dados de pagamento e cadastro.'),
+    closing: 'Para confirmar ou tirar dúvidas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    unavailable:
+      'Não consegui consultar os seus dados de pagamento e cadastro agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
+    // Gravado no lugar da resposta
+    stored: 'Informações de pagamento e cadastro consultadas no RM. Por segurança, os valores não ficam gravados.',
   },
 
   // Camada 5
@@ -170,7 +272,7 @@ export const messages = {
   // Camada 7
   generatedOpening: (name?: string) =>
     withName(name, 'não achei uma resposta exata para a sua pergunta, mas estas informações devem ajudar:'),
-  benefitsListOpening: (name?: string) => withName(name, 'na base eu tenho informações sobre estes benefícios para você:'),
+  benefitsListOpening: (name?: string) => withName(name, 'tenho informações sobre estes benefícios para você:'),
   benefitsListClosing: 'A lista completa dos seus benefícios é confirmada com o Departamento Pessoal.',
   // Admissão até o dia 15: texto provisório, até o RH confirmar a regra (admission-rule.ts, pendência L-16)
   earlyAdmission:

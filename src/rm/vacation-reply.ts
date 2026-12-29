@@ -6,7 +6,7 @@ import type { RmResult, VacationPeriod } from './rm-source.js';
 const texts = messages.vacation;
 
 /** YYYY-MM-DD para DD/MM/AAAA, sem passar por Date: o dia não muda com o fuso */
-const formatDate = (day: string) => day.split('-').reverse().join('/');
+export const formatDate = (day: string) => day.split('-').reverse().join('/');
 /** "0 dias", "1 dia", "1,5 dia", "2 dias": em português, o plural começa em 2 */
 function formatDays(days: number): string {
   const rounded = Math.round(days * 100) / 100;

@@ -87,11 +87,11 @@ function oneItemPerTopic({ items, topics }: KnowledgeBase, employee: Employee): 
 }
 
 /** Respostas fixas dos temas sem lacuna: o texto do Claude não é usado, porque não vem da base */
-const FIXED_REPLIES: Record<string, (name?: string) => string> = {
+const fixedReplies = (canQueryOwnData = false): Record<string, (name?: string) => string> => ({
   [CONVERSATION_FLOW_TOPIC]: messages.inviteQuestion,
   [OUT_OF_SCOPE_TOPIC]: messages.outOfScope,
-  [PERSONAL_DATA_TOPIC]: messages.personalData,
-};
+  [PERSONAL_DATA_TOPIC]: canQueryOwnData ? messages.personalDataNotCovered : messages.personalData,
+});
 
 // Camada 7: resposta gerada a partir dos itens mais próximos (Claude, ou roteirizada sem chave).
 // Só gera com itens da base: sem item relevante, o gerador não é chamado.
@@ -145,7 +145,7 @@ export const layer7Generated: Layer = async (context) => {
 
   // Condução, fora de escopo e dado pessoal não contam para o transbordo, nem para um lado nem para o outro
   if (generated.topic && INTERNAL_TOPICS.has(generated.topic)) {
-    const reply = FIXED_REPLIES[generated.topic](name);
+    const reply = fixedReplies(context.canQueryOwnData)[generated.topic](name);
     return { replies: [reply], confidence: generated.confidence, usedItems: [], topic: generated.topic };
   }
 
