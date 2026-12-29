@@ -34,9 +34,14 @@ const VOCABULARY = new Set(
 
 /** Palavras aceitas com um erro de digitação: uma letra a mais, a menos, trocada ou fora de ordem */
 const CORRECTABLE = ['ferias', 'quantos', 'quando', 'saldo', 'tenho', 'minhas', 'vencem', 'marcadas', 'acumulei'];
-/** A uma letra de uma palavra corrigida, aqui ou em vacation-booking.ts, mas com outro sentido: sobrenomes, venda, "ele quer" */
-const NOT_TYPOS = new Set(['farias', 'vendem', 'marcal', 'quer']);
+/**
+ * A uma letra de uma palavra corrigida, aqui, em vacation-booking.ts ou em benefit-question.ts, mas com outro sentido:
+ * sobrenomes, venda, "ele quer" e "quando" no lugar de "quanto". Só valem se estiverem na lista de quem chama
+ */
+const NOT_TYPOS = new Set(['farias', 'vendem', 'marcal', 'quer', 'quando', 'quantos']);
 const ABBREVIATIONS: ReadonlyMap<string, string> = new Map([
+  ['qto', 'quanto'],
+  ['qnto', 'quanto'],
   ['qtos', 'quantos'],
   ['qts', 'quantos'],
   ['qnts', 'quantos'],

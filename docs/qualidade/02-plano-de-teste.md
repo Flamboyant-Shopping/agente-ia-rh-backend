@@ -373,6 +373,10 @@ Gerais
 - **CT-228** O pedido para marcar ou mudar as próprias férias, com ou sem data, recebe um texto fixo com qualquer `RM_SOURCE`. Não consulta o RM, não gera lacuna, não muda a contagem e não cita a data. "Quero marcar", sem citar férias, só vale logo depois de uma resposta sobre elas.
 - **CT-229** "Quero falar" e "não entendi", como frase inteira, explicam como chamar o atendente, sem lacuna e sem transferir.
 - **CT-230** Da segunda mensagem seguida não entendida em diante, a resposta também oferece o atendente, sem transferir, mesmo depois de reiniciar a API. "Quero saber", sem dizer o quê, não chama o Claude.
+- **CT-231** As linhas de benefícios são traduzidas pelo código do evento, nunca pela descrição. A assiduidade vem marcada como ligada ao salário, e do seguro de vida só sai se consta. Folha com mais de 2 meses vem sem valores. Código desconhecido ou repetido, folhas misturadas e valor negativo tornam a resposta indisponível.
+- **CT-232** A pergunta da pessoa sobre o próprio vale alimentação, vale refeição, vale transporte, odontológico, assiduidade ou seguro de vida é reconhecida sem IA. Regra geral, data do depósito, saldo do cartão, plano de saúde e outra pessoa não são reconhecidos. Quem escreve só "vale" recebe a pergunta "qual vale?", sem consulta, sem lacuna e sem contar para o transbordo; a resposta curta só vale na mensagem seguinte, mesmo depois de reiniciar a API.
+- **CT-233** A resposta de benefícios é um texto fixo, só do assunto perguntado, com o mês da folha. Nenhuma frase do RM diz só "vale": sempre vale alimentação, vale refeição ou vale transporte. Quem pergunta do vale alimentação ou do vale refeição recebe só ele, com o aviso de que o outro aparece na folha, se aparecer. O total só vem quando a pessoa pede os dois ou a divisão. O valor do seguro nunca aparece. Sem lançamento, sem folha, folha antiga e indisponível têm texto próprio, e nenhum diz que a pessoa não tem direito.
+- **CT-234** O chat só consulta os benefícios com `RM_SOURCE=simulated`; com `none` ou `sqlserver`, a pergunta segue o caminho de antes. A pergunta e a resposta não vão para o Claude, o log nem as listas, nem depois de reiniciar a API. No banco, a resposta vira o texto substituto, a pergunta fica mascarada na tabela de mensagens, e o estado da conversa só tem a marca. O log não diz qual benefício foi perguntado. Só a resposta com dados zera a contagem de perguntas sem resposta. "Quero marcar", logo depois, não é tratado como férias.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -407,7 +411,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 | --- | --- | --- |
 | R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199 a CT-207, CT-209, CT-211 a CT-215 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
-| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208, CT-216, CT-218, CT-220, CT-221, CT-223, CT-224, CT-226 | Alta |
+| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208, CT-216, CT-218, CT-220, CT-221, CT-223, CT-224, CT-226, CT-231, CT-232, CT-234 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |
 | R-07 Dependência da Anthropic | CT-45, CT-50, CT-51, CT-95 | Alta |
 | R-08 Política da Meta | CT-77, CT-78, CT-96 (um balão por resposta, custo) | Média |

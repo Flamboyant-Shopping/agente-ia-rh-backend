@@ -69,7 +69,7 @@ function toMssqlConfig(settings: SqlServerSettings): MssqlConfig {
     options: {
       encrypt: settings.encrypt,
       trustServerCertificate: settings.trustServerCertificate,
-      // As datas chegam como meia-noite em UTC: vacation-rows.ts depende disto
+      // As datas chegam como meia-noite em UTC: sql-day.ts depende disto
       useUTC: true,
     },
   };

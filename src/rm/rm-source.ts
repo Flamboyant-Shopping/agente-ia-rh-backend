@@ -5,7 +5,7 @@
 export type RmSourceKind = 'none' | 'simulated' | 'sqlserver';
 
 /** Assuntos consultados, para o log */
-export type RmSubject = 'vacation';
+export type RmSubject = 'vacation' | 'benefits';
 
 /** Motivo da falha, sem nenhum dado: pode ir para o log */
 export type RmUnavailableReason =
@@ -54,6 +54,38 @@ export interface VacationPeriod {
   requestedDays: number;
 }
 
+/** Folha antiga demais para responder: sem nenhum valor */
+export interface StalePayroll {
+  payrollStatus: 'stale';
+  payrollYear: number;
+  payrollMonth: number;
+}
+
+/** Benefícios da última folha paga. Valores em reais; null quando não há lançamento do benefício nela */
+export interface RecentPayroll {
+  payrollStatus: 'recent';
+  payrollYear: number;
+  /** 1 a 12 */
+  payrollMonth: number;
+  /** YYYY-MM-DD */
+  paymentDate: string;
+  /** Vale alimentação (mercado) */
+  foodAllowance: number | null;
+  /** Vale refeição (restaurante) */
+  mealAllowance: number | null;
+  /** Vale transporte entregue */
+  transportAllowance: number | null;
+  transportDeduction: number | null;
+  dentalPlanOwn: number | null;
+  dentalPlanDependents: number | null;
+  /** Assiduidade. isSalaryLinked: o valor permite calcular o salário, e uma trava futura pode precisar separá-lo */
+  attendanceBonus: { amount: number; isSalaryLinked: true } | null;
+  /** Só se consta na folha: o valor não sai da tradução das linhas */
+  hasLifeInsurance: boolean;
+}
+
+export type PayrollBenefits = RecentPayroll | StalePayroll;
+
 export interface EmployeeKey {
   /** Coligada */
   companyCode: number;
@@ -73,6 +105,8 @@ export interface RmSource {
   readonly kind: RmSourceKind;
   /** Períodos do mais antigo para o mais novo */
   findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>>;
+  /** not-found: não há folha, ou a última não tem nenhum dos benefícios consultados. A consulta não diferencia os dois */
+  findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>>;
   checkAccess(): Promise<RmAccess>;
   close(): Promise<void>;
 }
@@ -82,6 +116,10 @@ export class NoRmSource implements RmSource {
   readonly kind = 'none';
 
   async findVacationPeriods(): Promise<RmResult<VacationPeriod[]>> {
+    return { status: 'unavailable', reason: 'not-configured' };
+  }
+
+  async findBenefits(): Promise<RmResult<PayrollBenefits>> {
     return { status: 'unavailable', reason: 'not-configured' };
   }
 

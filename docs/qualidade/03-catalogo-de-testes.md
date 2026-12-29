@@ -406,6 +406,11 @@ Convenções:
 | TC-195 | Pedido para marcar férias | Com e sem data, nos dois sentidos | CT-228 | Média | 1. Frases de pedido, com e sem acento, com data e com erros. Esperado: reconhecidas.<br>2. Outra pessoa, regra geral e outro assunto. Esperado: não reconhecidas.<br>3. Enviar com `none`, `sqlserver` e `simulated`. Esperado: o texto fixo, sem consulta nem lacuna. | Automatizado | `vacation-booking.test.ts`, `routes/chat-vacation.test.ts` |
 | TC-196 | Quero falar e não entendi | Oferta do atendente sem transferir | CT-229, CT-230 | Média | 1. Enviar "falar", "quero falar", "não entendo" e "não entendi". Esperado: camada 4, como chamar o atendente.<br>2. Enviar "quero saber" três vezes. Esperado: "não entendi" e, da segunda em diante, a oferta.<br>3. Outra pergunta no meio. Esperado: a contagem recomeça. | Automatizado | `routes/chat-pipeline.test.ts` |
 | TC-197 | Conversas do teste no simulador | Ana, Bruno, Carla e Diego | CT-225, CT-228 a CT-230 | Alta | Enviar as mensagens de cada perfil, na ordem. Esperado: o texto exato de cada resposta; só a Ana é transferida, quando pede. | Automatizado | `routes/chat-vacation.test.ts` |
+| TC-198 | Linhas de benefícios | Códigos, folha antiga e formato | CT-231 | Alta | 1. Traduzir cada código, com descrições diferentes. Esperado: o mesmo resultado, sem o valor do seguro.<br>2. Folha de novembro lida em janeiro e em fevereiro. Esperado: recente e antiga, esta sem valores.<br>3. Linhas fora do formato. Esperado: recusadas. | Automatizado | `rm-benefit-rows.test.ts`, `rm-sqlserver-source.test.ts` › "consulta de benefícios" |
+| TC-199 | Reconhecer a pergunta de benefícios | Nos dois sentidos | CT-232 | Alta | 1. Frases sobre os próprios benefícios, com cortesias, sem acento e com erros. Esperado: o assunto certo.<br>2. Regra geral, saldo, data, plano de saúde e outra pessoa. Esperado: não reconhecidas.<br>3. Escrever só "vale" e, em seguida, cada resposta curta, "vale" de novo ou outro assunto; repetir fora de hora, depois de reiniciar e com `none` e `sqlserver`. Esperado: a pergunta "qual vale?" e a resposta curta só na mensagem seguinte, só com `simulated`. | Automatizado | `benefit-question.test.ts`, `routes/chat-benefits.test.ts` |
+| TC-200 | Texto da resposta de benefícios | Cada assunto e situação | CT-233 | Alta | 1. Montar o texto de cada assunto. Esperado: o texto exato.<br>2. Zerado, sem lançamento, sem folha, folha antiga e indisponível. Esperado: o texto próprio de cada um.<br>3. Pedir um vale, os dois e os três. Esperado: só o que foi pedido, com o aviso do outro ou do que não aparece.<br>4. Percorrer as frases do RM e o `rm:check`. Esperado: nenhuma diz "vale" sem dizer qual. | Automatizado | `rm-benefit-reply.test.ts`, `rm-texts.test.ts` |
+| TC-201 | Benefícios no chat | Trava, privacidade e contagem | CT-234 | Alta | 1. Perguntar com `none`, `sqlserver` e `simulated`, incluindo a P08 da avaliação. Esperado: só `simulated` consulta.<br>2. Perguntar tudo com os quatro perfis. Esperado: nenhum valor no banco, nas listas e no log.<br>3. Seguir a conversa até a reescrita e o resumo, sem e com um reinício no meio, em férias e benefícios. Esperado: nem a pergunta nem a resposta nas chamadas ao Claude.<br>4. Enviar "quero marcar" logo depois. Esperado: não é pedido de férias. | Automatizado | `rm-chat-source.test.ts`, `rm-monitoring.test.ts`, `routes/chat-benefits.test.ts` |
+| TC-202 | Benefícios no simulador e no servidor | Roteiro por perfil e `rm:check` | CT-231 a CT-234 | Alta | Seguir os passos 3 e 6 da seção 13 de `docs/publicacao.md`. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 13 |
 
 ## 2. Matriz de rastreabilidade CT × TC
 
@@ -468,7 +473,8 @@ Convenções:
 | CT-217 | TC-183, TC-189 | CT-218 | TC-184, TC-185, TC-189 | CT-219 | TC-185, TC-189 | CT-220 | TC-186, TC-189 |
 | CT-221 | TC-187, TC-189 | CT-222 | TC-188, TC-189 | CT-223 | TC-190, TC-194 | CT-224 | TC-191, TC-194 |
 | CT-225 | TC-192, TC-194, TC-197 | CT-226 | TC-193, TC-194 | CT-227 | TC-193, TC-194 | CT-228 | TC-195, TC-194, TC-197 |
-| CT-229 | TC-196, TC-194, TC-197 | CT-230 | TC-196, TC-194, TC-197 | | | | |
+| CT-229 | TC-196, TC-194, TC-197 | CT-230 | TC-196, TC-194, TC-197 | CT-231 | TC-198, TC-202 | CT-232 | TC-199, TC-202 |
+| CT-233 | TC-200, TC-202 | CT-234 | TC-201, TC-202 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -478,9 +484,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 230 |
-| Casos de teste | 197 |
-| Automatizados | 164 |
-| Manuais | 33 |
-| Prioridade Alta | 147 |
+| Condições de teste | 234 |
+| Casos de teste | 202 |
+| Automatizados | 168 |
+| Manuais | 34 |
+| Prioridade Alta | 152 |
 | Condições sem caso | 0 |

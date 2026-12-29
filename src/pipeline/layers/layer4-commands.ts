@@ -1,11 +1,13 @@
-import { findOwnVacation } from '../../rm/chat-source.js';
+import { toBenefitReply } from '../../rm/benefit-reply.js';
+import { canQueryOwnData, findOwnBenefits, findOwnVacation } from '../../rm/chat-source.js';
 import { toVacationReply } from '../../rm/vacation-reply.js';
+import { findAllowanceChoice, findOwnBenefitQuestion } from '../benefit-question.js';
 import type { Context, Layer, LayerResult } from '../context.js';
 import { mentionsTopic, PERSONAL_DATA_TOPIC } from '../conversation.js';
 import { matchesAny, PERSONAL_DATA } from '../safety-lists.js';
 import { messages } from '../messages.js';
 import { tokenize } from '../normalize.js';
-import { deleteSession, previousQuestion, PRIVATE_QUESTION } from '../sessions.js';
+import { deleteSession, previousPrivateSubject, type PrivateSubject } from '../sessions.js';
 import { isVacationBooking } from '../vacation-booking.js';
 import { isOwnVacationQuestion, withoutCourtesy } from '../vacation-question.js';
 
@@ -84,24 +86,58 @@ export function isStandardMessage(text: string): boolean {
 }
 
 /**
- * Férias da própria pessoa, com os dados do RM. Null quando a pergunta não é essa ou quando o chat não pode usar a fonte
- * (rm/chat-source.ts): a mensagem segue a esteira. As camadas 2 e 3 já pararam quem não se identificou, quem está
- * bloqueado e quem está com o atendente.
+ * Resposta com dados do RM: a pergunta fica reservada, e o histórico e o banco guardam só o texto substituto. "Não
+ * encontrado" também diz algo sobre a pessoa; só "indisponível" é guardado como saiu.
+ */
+function toRmLayerResult(
+  subject: Exclude<PrivateSubject, 'which-allowance'>,
+  reply: string,
+  status: 'ok' | 'not-found' | 'unavailable',
+): LayerResult {
+  return {
+    replies: [reply],
+    topic: PERSONAL_DATA_TOPIC,
+    privateQuestion: subject,
+    ...(status !== 'unavailable' && { storedReply: messages[subject].stored }),
+  };
+}
+
+/**
+ * Férias da própria pessoa, com os dados do RM. Só uma resposta com dados zera a contagem do transbordo; as outras não a
+ * mudam. Null quando a pergunta não é essa ou quando o chat não pode usar a fonte (rm/chat-source.ts): a mensagem segue a
+ * esteira. As camadas 2 e 3 já pararam quem não se identificou, quem está bloqueado e quem está com o atendente.
  */
 async function answerOwnVacation({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
   if (!isOwnVacationQuestion(text)) return null;
   const result = await findOwnVacation(employee.id);
   if (!result) return null;
-  const { text: reply, hasData } = toVacationReply(result, name);
-  // Indisponível e não encontrado não contam para o transbordo, nem para um lado nem para o outro
-  if (hasData) session.consecutiveUncertain = 0;
-  return {
-    replies: [reply],
-    topic: PERSONAL_DATA_TOPIC,
-    privateQuestion: true,
-    // "Nenhum período encontrado" também diz algo sobre a pessoa
-    ...(result.status !== 'unavailable' && { storedReply: messages.vacation.stored }),
-  };
+  const reply = toVacationReply(result, name);
+  if (reply.hasData) session.consecutiveUncertain = 0;
+  return toRmLayerResult('vacation', reply.text, result.status);
+}
+
+/**
+ * Benefícios da própria pessoa, com os dados do RM. As mesmas regras das férias. Quem escreve só "vale" recebe a pergunta
+ * "qual vale?", sem consulta, e a mensagem seguinte pode ser só "alimentação". A espera fica na marca do histórico, que
+ * volta do banco depois de um reinício
+ */
+async function answerOwnBenefit({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
+  const choice = previousPrivateSubject(session) === 'which-allowance' ? findAllowanceChoice(text) : undefined;
+  const question = choice ?? findOwnBenefitQuestion(text);
+  if (!question) return null;
+  if (question === 'which-allowance') {
+    if (!canQueryOwnData(employee.id)) return null;
+    return {
+      replies: [messages.benefits.whichAllowance(name)],
+      topic: PERSONAL_DATA_TOPIC,
+      privateQuestion: 'which-allowance',
+    };
+  }
+  const result = await findOwnBenefits(employee.id);
+  if (!result) return null;
+  const reply = toBenefitReply(result, question, name);
+  if (reply.hasData) session.consecutiveUncertain = 0;
+  return toRmLayerResult('benefits', reply.text, result.status);
 }
 
 // Camada 4: comandos e mensagens padrão
@@ -133,11 +169,12 @@ export const layer4Commands: Layer = async (context) => {
   if (isTalkOrConfused(text)) return { replies: [messages.talkOrAsk(nameUnlessOmitted)] };
   // Não usa dados, então vale com qualquer RM_SOURCE. A pergunta fica reservada para uma continuação não herdar o assunto
   // anterior e para "marcar agora" valer logo depois dela
-  if (isVacationBooking(text, previousQuestion(session) === PRIVATE_QUESTION)) {
-    return { replies: [messages.vacationBooking(nameUnlessOmitted)], privateQuestion: true };
+  if (isVacationBooking(text, previousPrivateSubject(session) === 'vacation')) {
+    return { replies: [messages.vacationBooking(nameUnlessOmitted)], privateQuestion: 'vacation' };
   }
-  const vacation = await answerOwnVacation(context, nameUnlessOmitted);
-  if (vacation) return vacation;
+  const ownData =
+    (await answerOwnVacation(context, nameUnlessOmitted)) ?? (await answerOwnBenefit(context, nameUnlessOmitted));
+  if (ownData) return ownData;
   // Não vira lacuna nem conta para o transbordo: a resposta é sempre a mesma.
   // Regra explícita, antes das camadas 6 e 7: a única exceção é a pergunta citar um tema da base
   // ("o vale é descontado no contracheque?", "quanto desconta o plano do salário?"). Não usa similaridade:

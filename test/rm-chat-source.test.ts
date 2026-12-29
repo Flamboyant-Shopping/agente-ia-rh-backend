@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { findOwnVacation } from '../src/rm/chat-source.js';
+import { canQueryOwnData, findOwnBenefits, findOwnVacation } from '../src/rm/chat-source.js';
 import { MonitoredRmSource, setRmSource } from '../src/rm/monitored-source.js';
 import type { EmployeeKey, RmSource, RmSourceKind } from '../src/rm/rm-source.js';
 import { SimulatedRmSource } from '../src/rm/simulated-source.js';
@@ -15,6 +15,10 @@ function useSource(kind: RmSourceKind) {
       keys.push(key);
       return simulated.findVacationPeriods(key);
     },
+    findBenefits: (key) => {
+      keys.push(key);
+      return simulated.findBenefits(key);
+    },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
   };
@@ -24,15 +28,28 @@ function useSource(kind: RmSourceKind) {
 
 afterEach(() => setRmSource(undefined));
 
-describe('acesso do chat ao RM', () => {
+it('só pode consultar com simulated e um perfil com chapa fictícia, e a conferência não consulta nada', () => {
+  expect(canQueryOwnData('ana')).toBe(false);
+  for (const [kind, allowed] of [['none', false], ['sqlserver', false], ['simulated', true]] as const) {
+    const keys = useSource(kind);
+    expect(canQueryOwnData('ana')).toBe(allowed);
+    expect(canQueryOwnData('nao-cadastrado')).toBe(false);
+    expect(keys).toEqual([]);
+  }
+});
+
+describe.each([
+  ['férias', findOwnVacation],
+  ['benefícios', findOwnBenefits],
+])('acesso do chat ao RM: %s', (_name, findOwn) => {
   it.each(['none', 'sqlserver'] as const)('com %s, não consulta nada', async (kind) => {
     const keys = useSource(kind);
-    expect(await findOwnVacation('ana')).toBeUndefined();
+    expect(await findOwn('ana')).toBeUndefined();
     expect(keys).toEqual([]);
   });
 
   it('sem fonte definida, não consulta nada', async () => {
-    expect(await findOwnVacation('ana')).toBeUndefined();
+    expect(await findOwn('ana')).toBeUndefined();
   });
 
   it.each([
@@ -42,13 +59,13 @@ describe('acesso do chat ao RM', () => {
     ['diego', '00208', 'unavailable'],
   ])('com simulated, %s usa a chapa principal %s: %s', async (employeeId, employeeNumber, status) => {
     const keys = useSource('simulated');
-    expect(await findOwnVacation(employeeId)).toMatchObject({ status });
+    expect(await findOwn(employeeId)).toMatchObject({ status });
     expect(keys).toEqual([{ companyCode: 99, employeeNumber }]);
   });
 
   it('perfil sem chapa fictícia não consulta nada', async () => {
     const keys = useSource('simulated');
-    expect(await findOwnVacation('nao-cadastrado')).toBeUndefined();
+    expect(await findOwn('nao-cadastrado')).toBeUndefined();
     expect(keys).toEqual([]);
   });
 });

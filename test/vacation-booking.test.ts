@@ -25,6 +25,10 @@ describe('pedido para marcar férias', () => {
     'marcar férias de 10/03/2027 a 30/03/2027',
     'quero marcar 20 dias de férias no mês que vem',
     'quero agendar minhas férias para a próxima semana',
+    'quero tirar férias em janeiro',
+    'gostaria de tirar minhas férias em julho',
+    'pode marcar minhas férias?',
+    'posso marcar férias?',
     // Com cortesias e erros simples
     'Oi, bom dia! Queria saber como marco minhas férias, por favor',
     'quero macar minhas feiras',
@@ -51,6 +55,10 @@ describe('pedido para marcar férias', () => {
     'quero marcar as férias da minha equipe',
     'posso marcar férias no aviso prévio?',
     'quando posso marcar férias?',
+    'posso tirar férias em janeiro?',
+    'pode marcar férias em dezembro?',
+    'quantos dias de férias posso marcar?',
+    'pode marcar as férias do João?',
     'não quero marcar férias',
     'quero marcar férias e saber do vale',
     'quero trocar as férias por dinheiro',
@@ -64,7 +72,7 @@ describe('pedido para marcar férias', () => {
     expect(recognizes(message, true)).toBe(false);
   });
 
-  it.each(['tenho férias pra marcar?', 'minhas férias já estão marcadas?'])('"%s" continua sendo pergunta', (message) => {
+  it.each(['tenho férias pra marcar?', 'tenho férias pra tirar?', 'minhas férias já estão marcadas?'])('"%s" continua sendo pergunta', (message) => {
     expect(recognizes(message, true)).toBe(false);
     expect(isOwnVacationQuestion(normalizeText(message))).toBe(true);
   });

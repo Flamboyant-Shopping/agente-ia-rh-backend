@@ -2,7 +2,7 @@
 // e os valores vão sempre como parâmetros com tipo. test/rm-query-catalog.test.ts confere que todas só leem, e só das
 // tabelas de RM_TABLES. Tabela nova entra na lista e na conferência de acesso (accessCheck).
 
-export const RM_TABLES = ['PFUFERIAS', 'PFUFERIASPER', 'PFFINANC', 'PFMOVTEMP', 'PPARAM'] as const;
+export const RM_TABLES = ['PFUFERIAS', 'PFUFERIASPER', 'PFFINANC', 'PFMOVTEMP', 'PPARAM', 'PEVENTO'] as const;
 
 /** Permissões que o usuário do RM não pode ter. Vão como parâmetros da conferência de acesso, na ordem */
 export const WRITE_PERMISSIONS = ['INSERT', 'UPDATE', 'DELETE', 'ALTER', 'CONTROL'] as const;
@@ -29,7 +29,7 @@ FROM (
     SELECT 'permission', HAS_PERMS_BY_NAME(S.SECURABLE, S.SECURABLE_CLASS, P.PERMISSION_NAME)
     FROM (VALUES (QUOTENAME(DB_NAME()), 'DATABASE'),
                  ('dbo.PFUFERIAS', 'OBJECT'), ('dbo.PFUFERIASPER', 'OBJECT'), ('dbo.PFFINANC', 'OBJECT'),
-                 ('dbo.PFMOVTEMP', 'OBJECT'), ('dbo.PPARAM', 'OBJECT')) S (SECURABLE, SECURABLE_CLASS)
+                 ('dbo.PFMOVTEMP', 'OBJECT'), ('dbo.PPARAM', 'OBJECT'), ('dbo.PEVENTO', 'OBJECT')) S (SECURABLE, SECURABLE_CLASS)
     CROSS JOIN (VALUES (@permission1), (@permission2), (@permission3), (@permission4), (@permission5)) P (PERMISSION_NAME)
 ) R`;
 
@@ -100,6 +100,25 @@ FROM (
 ) Z
 ORDER BY Z.INICIO_PERIODO`;
 
+// Última folha paga (NROPERIODO 2), só com os eventos de benefícios. Entregue pronta: não alterar sem repetir a conferência
+const BENEFITS = `SELECT M.CODEVENTO, E.DESCRICAO, E.PROVDESCBASE, M.ANOCOMP, M.MESCOMP,
+       CAST(MAX(M.DTPAGTO) AS DATE) AS DATA_PAGAMENTO,
+       SUM(COALESCE(M.VALOR, 0)) AS VALOR
+FROM dbo.PFFINANC M
+INNER JOIN (
+    SELECT U.CODCOLIGADA, U.CHAPA, MAX(U.ANOCOMP * 12 + U.MESCOMP) AS COMPETENCIA
+    FROM dbo.PFFINANC U
+    WHERE U.CODCOLIGADA = @companyCode AND U.CHAPA = @employeeNumber
+      AND U.NROPERIODO = 2 AND U.DTPAGTO <= GETDATE()
+    GROUP BY U.CODCOLIGADA, U.CHAPA
+) C ON C.CODCOLIGADA = M.CODCOLIGADA AND C.CHAPA = M.CHAPA
+   AND C.COMPETENCIA = M.ANOCOMP * 12 + M.MESCOMP
+INNER JOIN dbo.PEVENTO E ON E.CODCOLIGADA = M.CODCOLIGADA AND E.CODIGO = M.CODEVENTO
+WHERE M.NROPERIODO = 2
+  AND M.CODEVENTO IN ('0277', '0329', '0006', '0032', '0257', '0386', '0399', '0441', '0442')
+GROUP BY M.CODEVENTO, E.DESCRICAO, E.PROVDESCBASE, M.ANOCOMP, M.MESCOMP
+ORDER BY M.CODEVENTO`;
+
 export const RM_QUERIES = {
   accessCheck: {
     text: ACCESS_CHECK,
@@ -113,6 +132,10 @@ export const RM_QUERIES = {
   },
   vacationPeriods: {
     text: VACATION_PERIODS,
+    parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
+  },
+  benefits: {
+    text: BENEFITS,
     parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
   },
 } as const satisfies Record<string, CatalogQuery>;

@@ -5,7 +5,7 @@ import { clearEmployeeControl } from '../../src/pipeline/employee-control.js';
 import { messages } from '../../src/pipeline/messages.js';
 import type { ChatOutput } from '../../src/pipeline/pipeline.js';
 import { clearRecords, listAlerts, listGaps } from '../../src/pipeline/records.js';
-import { clearSessions, getSession, PRIVATE_QUESTION } from '../../src/pipeline/sessions.js';
+import { clearSessions, getSession, PRIVATE_QUESTIONS } from '../../src/pipeline/sessions.js';
 import type { RmSource, RmSourceKind } from '../../src/rm/rm-source.js';
 import { SimulatedRmSource } from '../../src/rm/simulated-source.js';
 import { MemoryStateStorage } from '../../src/storage/memory-storage.js';
@@ -81,6 +81,10 @@ async function start(kind: RmSourceKind = 'simulated') {
     findVacationPeriods: (key) => {
       queries += 1;
       return simulated.findVacationPeriods(key);
+    },
+    findBenefits: (key) => {
+      queries += 1;
+      return simulated.findBenefits(key);
     },
     checkAccess: () => simulated.checkAccess(),
     close: async () => {},
@@ -248,7 +252,14 @@ describe('pedido para marcar férias', () => {
   it.each(['none', 'sqlserver', 'simulated'] as const)('com %s, texto fixo, sem consulta, dúvida nem Claude', async (kind) => {
     await restart(kind);
     const sessaoId = await identify('ana');
-    for (const message of [BOOK, 'quero marcar minhas férias para 10/03/2027', 'marcar agora']) {
+    for (const message of [
+      BOOK,
+      'quero marcar minhas férias para 10/03/2027',
+      'marcar agora',
+      'quero tirar férias em janeiro',
+      'pode marcar minhas férias?',
+      'posso marcar férias?',
+    ]) {
       expect(await send('ana', message, sessaoId)).toMatchObject({
         camada: 4,
         respostas: [bookingReply('Ana')],
@@ -396,7 +407,7 @@ describe('privacidade', () => {
 
     expect(sentToClaude()).not.toContain('quantos dias de férias');
     expect(sentToClaude()).not.toContain(STORED);
-    expect(sentToClaude()).not.toContain(PRIVATE_QUESTION);
+    expect(sentToClaude()).not.toContain(PRIVATE_QUESTIONS.vacation);
     expectNoPrivateData(sentToClaude());
   });
 
@@ -421,7 +432,7 @@ describe('privacidade', () => {
     expect(output).toMatchObject({ sessaoId, estadoSessao: 'identificado' });
     expect(output.perguntaReescrita).toBeUndefined();
     expect(texto).not.toHaveBeenCalled();
-    expect(getSession(sessaoId)?.history.at(-2)).toMatchObject({ question: PRIVATE_QUESTION, replies: [STORED] });
+    expect(getSession(sessaoId)?.history.at(-2)).toMatchObject({ question: PRIVATE_QUESTIONS.vacation, replies: [STORED] });
     expect(repository.messagesOf(sessaoId).map(({ text }) => text)).toContain(STORED);
     expectNoPrivateData(getSession(sessaoId));
   });

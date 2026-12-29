@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_CHECK_ROWS } from '../src/rm/query-catalog.js';
+import { ACCESS_CHECK_ROWS, type RmQueryName } from '../src/rm/query-catalog.js';
 import { RmConnectionError, type RmConnection, type SqlServerSettings } from '../src/rm/rm-connection.js';
 import { RETRY_DELAY_MS, SqlServerRmSource } from '../src/rm/sqlserver-source.js';
-import { accessRows, vacationRow } from './helpers/rm-rows.js';
+import { accessRows, benefitRow, vacationRow } from './helpers/rm-rows.js';
 
 // Fonte do SQL Server com uma conexão falsa: sem rede e sem banco
 
@@ -26,6 +26,7 @@ function fakeRm() {
     connectError: undefined as Error | undefined,
     access: accessRows() as Rows,
     vacation: [vacationRow()] as Rows,
+    benefits: [benefitRow()] as Rows,
     opened: 0,
     closed: 0,
     queries: [] as { name: string; values: unknown }[],
@@ -36,7 +37,12 @@ function fakeRm() {
     return {
       run: async (name, values) => {
         state.queries.push({ name, values });
-        const rows = name === 'accessCheck' ? state.access : state.vacation;
+        const answers: Record<RmQueryName, Rows> = {
+          accessCheck: state.access,
+          vacationPeriods: state.vacation,
+          benefits: state.benefits,
+        };
+        const rows: Rows = answers[name];
         if (rows instanceof Error) throw rows;
         return rows;
       },
@@ -101,6 +107,44 @@ describe('consulta de férias', () => {
     state.vacation = [vacationRow()];
     expect(await source.findVacationPeriods(KEY)).toMatchObject({ status: 'ok' });
     expect(state.opened).toBe(1);
+  });
+});
+
+describe('consulta de benefícios', () => {
+  it('confere o acesso antes e passa só a coligada e a chapa', async () => {
+    vi.setSystemTime(new Date('2026-12-15T12:00:00.000Z'));
+    const { state, names, source } = fakeRm();
+    expect(await source.findBenefits(KEY)).toMatchObject({
+      status: 'ok',
+      data: { payrollStatus: 'recent', payrollMonth: 11, foodAllowance: 855.4 },
+    });
+    expect(names()).toEqual(['accessCheck', 'benefits']);
+    expect(state.queries[1]!.values).toEqual(KEY);
+  });
+
+  it('a idade da folha usa o mês de Brasília', async () => {
+    const { source } = fakeRm();
+    // Ainda é 31 de janeiro em Brasília
+    vi.setSystemTime(new Date('2027-02-01T02:00:00.000Z'));
+    expect(await source.findBenefits(KEY)).toMatchObject({ data: { payrollStatus: 'recent' } });
+    vi.setSystemTime(new Date('2027-02-01T03:00:00.000Z'));
+    expect(await source.findBenefits(KEY)).toMatchObject({ data: { payrollStatus: 'stale' } });
+  });
+
+  it('sem linhas, fora do formato, com falha, com chapa inválida e com usuário que pode gravar', async () => {
+    const { state, source } = fakeRm();
+    state.benefits = [];
+    expect(await source.findBenefits(KEY)).toEqual({ status: 'not-found' });
+    state.benefits = [benefitRow({ VALOR: '1' })];
+    expect(await source.findBenefits(KEY)).toEqual({ status: 'unavailable', reason: 'unexpected-format' });
+    state.benefits = new RmConnectionError('timeout');
+    expect(await source.findBenefits(KEY)).toEqual({ status: 'unavailable', reason: 'timeout' });
+    expect(await source.findBenefits({ ...KEY, employeeNumber: ' ' })).toEqual({ status: 'not-found' });
+
+    const writable = fakeRm();
+    writable.state.access = accessRows(0);
+    expect(await writable.source.findBenefits(KEY)).toEqual({ status: 'unavailable', reason: 'can-write' });
+    expect(writable.names()).toEqual(['accessCheck']);
   });
 });
 

@@ -23,8 +23,9 @@ import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
 import {
   OMITTED_MESSAGE,
+  previousPrivateSubject,
   previousQuestion,
-  PRIVATE_QUESTION,
+  PRIVATE_QUESTIONS,
   recordTurn,
   type ItemVersions,
   type SessionState,
@@ -186,10 +187,10 @@ async function runLayers(
     const direct = await searchItems(knowledge, message, employee);
     const directHasTopic = passesGenerated(direct[0], thresholds);
     const { memory } = context;
-    // Logo depois de uma resposta sobre as férias da pessoa não há o que herdar: "e quando vence?" fala das férias, que não
-    // estão na memória, e não do assunto anterior a elas
+    // Logo depois de uma resposta com dados da pessoa não há o que herdar: "e quando vence?" fala das férias, que não estão
+    // na memória, e não do assunto anterior a elas
     const previous = previousQuestion(session);
-    const afterPrivateQuestion = previous === PRIVATE_QUESTION;
+    const afterPrivateQuestion = previousPrivateSubject(session) !== undefined;
     const turns = afterPrivateQuestion ? [] : await memory.turns();
 
     // Admissão até o dia da compra ou depois dela: a resposta já está escrita, então a reescrita também não chama o Claude
@@ -367,11 +368,12 @@ export async function processMessage(input: {
   const received = withoutVerificationData(input.mensagem, employee);
   const question = isVerification || received.onlyData ? OMITTED_MESSAGE : received.text;
   const storableQuestion = isVerification ? undefined : toStorableText(input.mensagem, employee);
+  const privateMark = privateQuestion && PRIVATE_QUESTIONS[privateQuestion];
   recordTurn(session, {
-    question: privateQuestion ? PRIVATE_QUESTION : question,
+    question: privateMark ?? question,
     replies: storedReply === undefined ? replies : storableReplies,
     stored: {
-      question: privateQuestion ? PRIVATE_QUESTION : (storableQuestion ?? OMITTED_MESSAGE),
+      question: privateMark ?? storableQuestion ?? OMITTED_MESSAGE,
       replies: storableReplies,
     },
   });

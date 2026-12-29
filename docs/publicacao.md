@@ -596,19 +596,21 @@ O histórico guarda as versões do teste para sempre. A partir daí, a carga da 
 
 ## 13. Fonte do TOTVS RM
 
-A API pode consultar o RM no SQL Server, só para leitura. Hoje há um assunto, férias. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
+A API pode consultar o RM no SQL Server, só para leitura. Hoje há dois assuntos, férias e benefícios. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
 
 | `RM_SOURCE` | O que faz | No chat |
 | --- | --- | --- |
 | `none` (padrão) | Desligada | Como sempre: orienta a procurar o DP ou diz que não tem a informação |
-| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Responde sobre as próprias férias (passo 6) |
+| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Responde sobre as próprias férias e os próprios benefícios (passo 6) |
 | `sqlserver` | Banco do RM | Igual a `none`: nenhuma consulta |
 
 **Antes de ligar**, peça a quem administra o SQL Server:
 
-- um usuário só para este sistema, com `SELECT` apenas em `dbo.PFUFERIAS`, `dbo.PFUFERIASPER`, `dbo.PFFINANC`, `dbo.PFMOVTEMP` e `dbo.PPARAM`, sem nenhum papel de escrita;
+- um usuário só para este sistema, com `SELECT` apenas em `dbo.PFUFERIAS`, `dbo.PFUFERIASPER`, `dbo.PFFINANC`, `dbo.PFMOVTEMP`, `dbo.PPARAM` e `dbo.PEVENTO`, sem nenhum papel de escrita;
 - a liberação da porta do banco para o servidor da API;
 - a informação sobre o certificado do SQL Server: se ele é reconhecido ou foi gerado pelo próprio servidor.
+
+**Se o usuário foi criado antes da consulta de benefícios**, peça também o `SELECT` em `dbo.PEVENTO` antes de publicar esta versão. A conferência de acesso cobre todas as tabelas de uma vez: sem essa leitura, ela falha com `access-check-failed`, e a consulta de férias também para. Depois da liberação, repita o passo 2.
 
 **1. Preencher o `.env`** do servidor, ainda com `RM_SOURCE=none`:
 
@@ -634,8 +636,12 @@ Esperado: `Conexão com o RM: ok`, o nome do banco, `Usuário: só lê` e saída
 docker compose run --rm --no-deps -T -e RM_SOURCE=sqlserver agente-rh-api node dist/scripts/check-rm.js COLIGADA CHAPA; echo "saída: $?"
 ```
 
+Sem mais nada, mostra as férias. Para os benefícios da última folha paga, acrescente `benefits` depois da chapa. O seguro de vida aparece só como "consta" ou "não consta".
+
 - **`nenhum período encontrado`:** a consulta deu certo e não trouxe linhas. A chapa pode não existir ou não ter período de férias a mostrar: o comando não diferencia os dois.
 - **`não calculado`:** a consulta não garante o valor naquela situação, e o motivo aparece ao lado. Não quer dizer zero.
+- **`nenhum lançamento encontrado`:** pode não haver folha paga, ou a última não ter nenhum dos benefícios consultados.
+- **`antiga demais`:** a última folha paga tem mais de 2 meses em relação ao mês atual. Os valores não são mostrados, nem no comando.
 
 **4. Ligar.** Ponha `RM_SOURCE=sqlserver` no `.env`:
 
@@ -645,11 +651,11 @@ docker compose exec -T agente-rh-api node dist/scripts/check-rm.js; echo "saída
 curl http://SERVIDOR:5080/api/health      # rm: source "sqlserver", lastQueryOk null
 ```
 
-O `lastQueryOk` mostra se a última consulta **da API** deu certo. Fica `null` até a primeira, e o comando não conta, porque roda em outro processo. Com `sqlserver`, continua `null`, porque o chat não consulta. Com `simulated`, muda a cada pergunta de férias.
+O `lastQueryOk` mostra se a última consulta **da API** deu certo. Fica `null` até a primeira, e o comando não conta, porque roda em outro processo. Com `sqlserver`, continua `null`, porque o chat não consulta. Com `simulated`, muda a cada pergunta de férias ou de benefícios.
 
 **5. Desligar.** Ponha `RM_SOURCE=none` no `.env` e rode `docker compose up -d --no-deps agente-rh-api`. Os outros dados podem ficar. Para tirar o acesso de vez, apague a senha do `.env` e peça a remoção do usuário no SQL Server.
 
-**6. Testar as férias no simulador.** Ponha `RM_SOURCE=simulated` no `.env` e suba a API de novo. Na sua máquina, sem mexer no `.env`, pare o `npm run dev` e rode:
+**6. Testar as férias e os benefícios no simulador.** Ponha `RM_SOURCE=simulated` no `.env` e suba a API de novo. Na sua máquina, sem mexer no `.env`, pare o `npm run dev` e rode:
 
 ```powershell
 $env:RM_SOURCE = 'simulated'; npm run dev
@@ -687,13 +693,43 @@ Por fim, confira a condução da conversa. Reinicie a conversa de cada perfil, i
 
 O período não calculado, por exemplo por faltas a conferir, não aparece em nenhum perfil: está só nos testes.
 
-Com o banco ligado, confira o que ficou gravado. Esperado: "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados.", sem nenhum valor:
+**Benefícios.** Reinicie a conversa de cada perfil, identifique-se e envie as perguntas. As respostas são da camada 4, sem IA. Fora o RM fora do ar, todas terminam oferecendo o atendente:
+
+| Pergunta | Ana | Bruno |
+| --- | --- | --- |
+| "quanto é o meu vale alimentação?" | Só o vale alimentação, R$ 1.222,00 | Vale alimentação R$ 855,40 e "Você também tem vale refeição" |
+| "quanto é o meu vale refeição?" | "não encontrei vale refeição", "mas aparece vale alimentação" | Vale refeição R$ 366,60 e "Você também tem vale alimentação" |
+| "como está dividido o meu vale?" | Vale alimentação R$ 1.222,00 e "Nessa folha, não aparece vale refeição" | Os dois e o total, R$ 1.222,00 |
+| "quanto é o meu vale?" | "qual vale você quer consultar: alimentação, refeição ou transporte?" | A mesma pergunta |
+| Em seguida, "vale" | A mesma pergunta | A mesma pergunta |
+| Em seguida, "os três" | Vale alimentação e "não aparece vale refeição nem vale transporte" | Os três, na mesma resposta |
+| Em seguida, "transporte" | O caminho de sempre, sem consultar o RM: a pergunta já foi respondida | O mesmo |
+| "quanto desconta do meu vale transporte?" | "não encontrei vale transporte na sua folha de novembro de 2026" | Entregue R$ 387,20 e desconto R$ 173,28 |
+| "quanto eu pago no plano odontológico?" | Seu plano, R$ 87,65 | Seu plano, R$ 87,65, e dependentes, R$ 175,30 |
+| "quanto recebi de assiduidade?" | R$ 213,45 | "não encontrei assiduidade na sua folha" |
+| "eu tenho seguro de vida?" | "consta na sua folha", sem valor | "não encontrei seguro de vida na sua folha" |
+
+Com a Carla, qualquer uma responde "não encontrei … em uma folha recente". Com o Diego, "Não consegui consultar … agora".
+
+Depois, com a Ana, confira o que não consulta o RM:
+
+| Mensagem | Esperado |
+| --- | --- |
+| "qual o valor do vale?" | A resposta de sempre, da base |
+| "quando cai o meu vale?" | A resposta de sempre, da base |
+| "tenho direito a plano odontológico?" | "Ainda não tenho essa informação" |
+| "quanto é o meu vale?" e, em seguida, "quero marcar" | A pergunta "qual vale" e, depois, "não entendi", sem falar de férias |
+| "quero tirar férias em janeiro" | "eu ainda não marco férias por aqui" |
+
+A folha antiga e os lançamentos zerados não aparecem em nenhum perfil. Para ver esses casos: `npm run rm:check -- 99 00301 benefits` e `npm run rm:check -- 99 00302 benefits`, com `$env:RM_SOURCE = 'simulated'`.
+
+Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem como ela escreveu, com CPF, telefone e datas mascarados. No lugar das respostas, o esperado é "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados." e o texto igual de benefícios, sem nenhum valor:
 
 ```bash
 docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh -c "SELECT author, text FROM messages ORDER BY created_at DESC LIMIT 10;"
 ```
 
-**Limite conhecido:** a pergunta de férias e a resposta nunca vão para o Claude. Mas, se a pessoa digitar os próprios números em outra pergunta ("tenho 20 dias, recebo o vale?"), esse texto é dela, segue o caminho normal, pode ir para o Claude e é gravado como qualquer mensagem. O mesmo vale para a pergunta que mistura as férias com outro assunto.
+**Limite conhecido:** a pergunta de férias ou de benefícios e a resposta nunca vão para o Claude. Mas, se a pessoa digitar os próprios números em outra pergunta ("tenho 20 dias, recebo o vale?"), esse texto é dela, segue o caminho normal, pode ir para o Claude e é gravado como qualquer mensagem. O mesmo vale para a pergunta que mistura as férias ou os benefícios com outro assunto.
 
 **Se algo der errado:**
 

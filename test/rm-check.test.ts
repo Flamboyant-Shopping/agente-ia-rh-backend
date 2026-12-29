@@ -79,6 +79,38 @@ describe('rm:check', () => {
     expect((await check(['99', '00208'], new SimulatedRmSource())).exitCode).toBe(1);
   });
 
+  it('com benefits, mostra os benefícios; o seguro de vida só como "consta"', async () => {
+    const { exitCode, text } = await check(['99', '00101', 'benefits'], new SimulatedRmSource());
+    expect(exitCode).toBe(0);
+    expect(text).toContain('Folha de 11/2026\n  Data de pagamento: 30/11/2026');
+    expect(text).toContain('Vale alimentação (mercado): R$ 1.222,00');
+    expect(text).toContain('Vale refeição (restaurante): sem lançamento');
+    expect(text).toContain('Assiduidade: R$ 213,45');
+    expect(text).toMatch(/Seguro de vida: consta$/m);
+    expect(text).not.toContain('Período de');
+  });
+
+  it('benefícios: folha antiga, zerados, nenhum lançamento e RM fora do ar', async () => {
+    const benefits = (employeeNumber: string) => check(['99', employeeNumber, 'benefits'], new SimulatedRmSource());
+    expect((await benefits('00301')).text).toContain('Folha de 06/2026: antiga demais');
+    const zeroed = await benefits('00302');
+    expect(zeroed.text).toContain('Assiduidade: R$ 0,00');
+    expect(zeroed.text).toContain('Seguro de vida: não consta');
+    expect(await benefits('00103')).toMatchObject({ exitCode: 0, text: expect.stringContaining('nenhum lançamento encontrado') });
+    expect(await benefits('00208')).toMatchObject({ exitCode: 1, text: expect.stringContaining('FALHA na consulta de benefícios') });
+  });
+
+  it('benefícios: usuário que pode gravar não consulta nada', async () => {
+    const { source, queries } = sqlServer({ access: accessRows(0) });
+    expect((await check(['99', '00101', 'benefits'], source)).exitCode).toBe(1);
+    expect(queries).toEqual(['accessCheck']);
+  });
+
+  it('o terceiro argumento vacation é o mesmo que nenhum', async () => {
+    const source = new SimulatedRmSource();
+    expect(await check(['99', '00101', 'vacation'], source)).toEqual(await check(['99', '00101'], source));
+  });
+
   it('desligada sai com 1; simulada avisa que não há conexão', async () => {
     expect((await check([], new NoRmSource())).exitCode).toBe(1);
     const { exitCode, text } = await check(['99', '00101'], new SimulatedRmSource());
@@ -86,7 +118,7 @@ describe('rm:check', () => {
     expect(text).toContain('pessoas fictícias, sem conexão');
   });
 
-  it.each([[['99']], [['x', '00101']], [['99', '0'.repeat(17)]], [['99', '00101', 'x']]])(
+  it.each([[['99']], [['x', '00101']], [['99', '0'.repeat(17)]], [['99', '00101', 'x']], [['99', '00101', 'benefits', 'x']]])(
     'argumentos inválidos não consultam: %j',
     async (args) => {
       const { source, queries } = sqlServer();

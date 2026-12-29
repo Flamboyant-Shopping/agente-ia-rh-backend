@@ -1,6 +1,37 @@
 // Todos os textos fixos do bot ficam aqui. O tom é provisório: quando o RH enviar o documento
 // de tom de voz, a troca é feita só neste arquivo.
 
+import type { Allowance, Benefit } from './benefit-question.js';
+
+// São três benefícios diferentes: vale alimentação, vale refeição e vale transporte. Nas respostas com dados do RM, nunca só
+// "vale" (test/rm-texts.test.ts confere)
+const BENEFIT_NAMES: Record<Benefit, string> = {
+  food: 'vale alimentação',
+  meal: 'vale refeição',
+  transport: 'vale transporte',
+  dental: 'plano odontológico',
+  attendance: 'assiduidade',
+  'life-insurance': 'seguro de vida',
+};
+
+/** "a, b e c" ou, com "nem", "a, b nem c" */
+const joinNames = (names: string[], conjunction: 'e' | 'nem') =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}` : names.join('');
+/** Depois de "não encontrei" */
+const missingNames = (benefits: readonly Benefit[]) =>
+  joinNames(
+    benefits.map((benefit) => BENEFIT_NAMES[benefit]),
+    'nem',
+  );
+/** Depois de "não consegui consultar" */
+const ownNames = (benefits: readonly Benefit[]) =>
+  joinNames(
+    benefits.map((benefit) => `${benefit === 'attendance' ? 'a sua' : 'o seu'} ${BENEFIT_NAMES[benefit]}`),
+    'e',
+  );
+/** Pergunta que o chat reconhece (benefit-question.ts) */
+const howToSee = (allowance: Benefit) => `Para ver, pergunte: "quanto é o meu ${BENEFIT_NAMES[allowance]}?"`;
+
 export const SUPPORT_HOURS = 'de segunda a sexta, das 8h às 18h';
 
 // Sem nome quando a resposta vai no mesmo balão de "Obrigado, Bruno! Dados confirmados."
@@ -74,6 +105,50 @@ export const messages = {
       'Não consegui consultar as suas férias agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
     // Gravado no lugar da resposta
     stored: 'Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados.',
+  },
+  // Benefícios da própria pessoa, com os dados do RM (rm/benefit-reply.ts). month: "novembro de 2026"; os valores já vêm
+  // com "R$". Nenhum texto diz que a pessoa não tem direito, e nenhum mostra o valor do seguro de vida
+  benefits: {
+    // Para quem escreveu só "vale"
+    whichAllowance: (name?: string) =>
+      withName(name, 'qual vale você quer consultar: alimentação, refeição ou transporte?'),
+    allowanceOpening: (allowance: Allowance, month: string, name?: string) =>
+      withName(name, `este é o seu ${BENEFIT_NAMES[allowance]} na folha de ${month}:`),
+    foodAndMealOpening: (month: string, name?: string) =>
+      withName(name, `estes são ${ownNames(['food', 'meal'])} na folha de ${month}:`),
+    foodAllowance: (amount: string) => `- Vale alimentação (mercado): ${amount}`,
+    mealAllowance: (amount: string) => `- Vale refeição (restaurante): ${amount}`,
+    foodAndMealTotal: (amount: string) => `- Total dos dois: ${amount}`,
+    // A pessoa perguntou de um só, e o outro também está na folha
+    alsoInPayroll: (other: Benefit) => `Você também tem ${BENEFIT_NAMES[other]}. ${howToSee(other)}`,
+    onlyOtherInPayroll: (missing: Benefit, other: Benefit, month: string, name?: string) =>
+      withName(
+        name,
+        `não encontrei ${BENEFIT_NAMES[missing]} na sua folha de ${month}, mas aparece ${BENEFIT_NAMES[other]}. ${howToSee(other)}`,
+      ),
+    // A pessoa pediu mais de um, e só parte está na folha
+    missingInPayroll: (benefits: readonly Benefit[]) => `Nessa folha, não aparece ${missingNames(benefits)}.`,
+    transportAllowance: (amount: string) => `- Valor entregue: ${amount}`,
+    transportDeduction: (amount: string) => `- Desconto na folha: ${amount}`,
+    dentalOpening: (month: string, name?: string) =>
+      withName(name, `estes são os descontos do plano odontológico na folha de ${month}:`),
+    dentalPlanOwn: (amount: string) => `- Seu plano: ${amount}`,
+    dentalPlanDependents: (amount: string) => `- Dependentes: ${amount}`,
+    attendance: (amount: string, month: string, name?: string) =>
+      withName(name, `você recebeu ${amount} de assiduidade na folha de ${month}.`),
+    lifeInsurance: (month: string, name?: string) =>
+      withName(name, `o seguro de vida consta na sua folha de ${month}.`),
+    notInPayroll: (benefits: readonly Benefit[], month: string, name?: string) =>
+      withName(name, `não encontrei ${missingNames(benefits)} na sua folha de ${month}.`),
+    // A consulta não diferencia "nenhuma folha" de "folha sem nenhum dos benefícios"
+    notFound: (benefits: readonly Benefit[], name?: string) =>
+      withName(name, `não encontrei ${missingNames(benefits)} em uma folha recente.`),
+    stalePayroll: 'Não encontrei uma folha recente para consultar.',
+    closing: 'Para confirmar ou tirar dúvidas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    unavailable: (benefits: readonly Benefit[]) =>
+      `Não consegui consultar ${ownNames(benefits)} agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.`,
+    // Gravado no lugar da resposta
+    stored: 'Informações de benefícios consultadas no RM. Por segurança, os valores não ficam gravados.',
   },
 
   // Camada 5
