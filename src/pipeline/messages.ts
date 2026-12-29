@@ -45,6 +45,36 @@ export const messages = {
   acknowledgment: 'Que bom! Se precisar de mais alguma coisa, é só escrever.',
   personalData: (name?: string) =>
     withName(name, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
+  // "Quero falar" e "não entendi": não chama o atendente sem a pessoa pedir
+  talkOrAsk: (name?: string) =>
+    withName(name, 'se você quer falar com uma pessoa da equipe de Pessoas, escreva "atendente". Se preferir, mande a sua dúvida por aqui.'),
+  // Pedido para marcar férias. Não cita a data que a pessoa escreveu
+  vacationBooking: (name?: string) =>
+    withName(name, 'eu ainda não marco férias por aqui. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para ver isso com você.'),
+  // Férias da própria pessoa, com os dados do RM (rm/vacation-reply.ts). Os dias já vêm com a unidade
+  vacation: {
+    opening: (name?: string) => withName(name, 'estas são as suas férias:'),
+    period: (start: string, end: string, isComplete: boolean) =>
+      `Período de ${start} a ${end} (${isComplete ? 'completo' : 'em andamento'})`,
+    daysToSchedule: (days: string) => `- Para marcar: ${days}`,
+    accruedDays: (referenceDate: string, days: string) => `- Acumulados até ${referenceDate}: ${days}`,
+    scheduledDays: (days: string) => `- Já marcados: ${days}`,
+    usedDays: (days: string) => `- Já usados ou pagos: ${days}`,
+    requestedDays: (days: string) => `- Pedidos ainda não aprovados: ${days}`,
+    // Sem dizer o motivo, que pode envolver faltas
+    notCalculated: 'Não consegui calcular este período com segurança. O Departamento Pessoal confirma para você.',
+    nextPeriodMissing: 'O período seguinte ainda não aparece no sistema.',
+    closing:
+      'Para marcar, alterar ou confirmar datas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    // Nenhum período calculado
+    closingWithoutData: 'Para confirmar, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    notFound:
+      'Não encontrei nenhum período de férias para mostrar a você. Para confirmar, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+    unavailable:
+      'Não consegui consultar as suas férias agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
+    // Gravado no lugar da resposta
+    stored: 'Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados.',
+  },
 
   // Camada 5
   misconductRefusal:
@@ -81,6 +111,9 @@ export const messages = {
     withName(name, `ainda não tenho essa informação. Anotei a sua dúvida para a equipe de Pessoas. Se quiser, escreva "atendente" que eu chamo uma pessoa para falar com você.`),
   notUnderstood: (name?: string) =>
     withName(name, 'não entendi bem a sua dúvida. Pode escrever com mais detalhes, por exemplo: "como funciona o vale alimentação nas férias?"'),
+  // Depois de notUnderstood, a partir da segunda vez seguida
+  notUnderstoodOffer:
+    'Se preferir, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para falar com você.',
   autoHandoff: (name?: string) =>
     withName(name, `como não consegui ajudar nas últimas perguntas, vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`),
 };

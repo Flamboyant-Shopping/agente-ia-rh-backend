@@ -1,9 +1,13 @@
-import type { Layer } from '../context.js';
+import { findOwnVacation } from '../../rm/chat-source.js';
+import { toVacationReply } from '../../rm/vacation-reply.js';
+import type { Context, Layer, LayerResult } from '../context.js';
 import { mentionsTopic, PERSONAL_DATA_TOPIC } from '../conversation.js';
 import { matchesAny, PERSONAL_DATA } from '../safety-lists.js';
 import { messages } from '../messages.js';
 import { tokenize } from '../normalize.js';
-import { deleteSession } from '../sessions.js';
+import { deleteSession, previousQuestion, PRIVATE_QUESTION } from '../sessions.js';
+import { isVacationBooking } from '../vacation-booking.js';
+import { isOwnVacationQuestion, withoutCourtesy } from '../vacation-question.js';
 
 const GREETING = /^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite)( tudo bem| tudo bom)?$/;
 // Cortesia, com ou sem saudação antes: "tudo bem?", "bom dia, tudo bem?", "como vai?"
@@ -62,15 +66,50 @@ function isRequestToAsk(text: string): boolean {
   );
 }
 
+/** "Quero falar", sem dizer com quem, e "não entendi", sem dizer o quê: só a frase inteira, com ou sem cortesias */
+const TALK_OR_CONFUSED =
+  /^(((eu )?(quero|queria|gostaria de|preciso) )?falar( agora)?|(eu )?nao (entendo|entendi)( nada)?)$/;
+const isTalkOrConfused = (text: string) => TALK_OR_CONFUSED.test(withoutCourtesy(text));
+
 /** Saudação, agradecimento ou condução da conversa: não é uma dúvida */
 export function isStandardMessage(text: string): boolean {
-  return isGreeting(text) || isCourtesy(text) || isThanks(text) || isAcknowledgment(text) || isRequestToAsk(text);
+  return (
+    isGreeting(text) ||
+    isCourtesy(text) ||
+    isThanks(text) ||
+    isAcknowledgment(text) ||
+    isRequestToAsk(text) ||
+    isTalkOrConfused(text)
+  );
+}
+
+/**
+ * Férias da própria pessoa, com os dados do RM. Null quando a pergunta não é essa ou quando o chat não pode usar a fonte
+ * (rm/chat-source.ts): a mensagem segue a esteira. As camadas 2 e 3 já pararam quem não se identificou, quem está
+ * bloqueado e quem está com o atendente.
+ */
+async function answerOwnVacation({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
+  if (!isOwnVacationQuestion(text)) return null;
+  const result = await findOwnVacation(employee.id);
+  if (!result) return null;
+  const { text: reply, hasData } = toVacationReply(result, name);
+  // Indisponível e não encontrado não contam para o transbordo, nem para um lado nem para o outro
+  if (hasData) session.consecutiveUncertain = 0;
+  return {
+    replies: [reply],
+    topic: PERSONAL_DATA_TOPIC,
+    privateQuestion: true,
+    // "Nenhum período encontrado" também diz algo sobre a pessoa
+    ...(result.status !== 'unavailable' && { storedReply: messages.vacation.stored }),
+  };
 }
 
 // Camada 4: comandos e mensagens padrão
-export const layer4Commands: Layer = async ({ employee, session, text, onlyVerificationData, knowledge }) => {
+export const layer4Commands: Layer = async (context) => {
+  const { employee, session, text, onlyVerificationData, knowledge, omitName } = context;
   if (!employee.cadastrado) return null;
   const name = employee.primeiroNome;
+  const nameUnlessOmitted = omitName ? undefined : name;
 
   // Dados de confirmação repetidos depois da identificação: não há pergunta para buscar nem para o Claude
   if (onlyVerificationData) return { replies: [messages.alreadyVerified] };
@@ -91,6 +130,14 @@ export const layer4Commands: Layer = async ({ employee, session, text, onlyVerif
   }
   if (isAcknowledgment(text)) return { replies: [messages.acknowledgment] };
   if (isRequestToAsk(text)) return { replies: [messages.inviteQuestion(name)] };
+  if (isTalkOrConfused(text)) return { replies: [messages.talkOrAsk(nameUnlessOmitted)] };
+  // Não usa dados, então vale com qualquer RM_SOURCE. A pergunta fica reservada para uma continuação não herdar o assunto
+  // anterior e para "marcar agora" valer logo depois dela
+  if (isVacationBooking(text, previousQuestion(session) === PRIVATE_QUESTION)) {
+    return { replies: [messages.vacationBooking(nameUnlessOmitted)], privateQuestion: true };
+  }
+  const vacation = await answerOwnVacation(context, nameUnlessOmitted);
+  if (vacation) return vacation;
   // Não vira lacuna nem conta para o transbordo: a resposta é sempre a mesma.
   // Regra explícita, antes das camadas 6 e 7: a única exceção é a pergunta citar um tema da base
   // ("o vale é descontado no contracheque?", "quanto desconta o plano do salário?"). Não usa similaridade:

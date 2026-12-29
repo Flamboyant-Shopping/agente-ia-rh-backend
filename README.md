@@ -61,7 +61,7 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `VERIFICATION_TTL_MINUTES` | `30` | Conversa retomada do banco: se a última mensagem tiver esta idade ou mais, o histórico volta, mas o colaborador confirma os dados de novo |
 | `RETENTION_MODE` | sem padrão | Exclusão por prazo: `off`, `simulate` (só conta) ou `delete`. Com banco, ausente ou inválida, nada é excluído e o log mostra o erro |
 | `RETENTION_CONVERSATIONS_DAYS`, `RETENTION_GAPS_DAYS`, `RETENTION_ALERTS_DAYS`, `RETENTION_ATTEMPTS_DAYS`, `RETENTION_LLM_USAGE_DAYS` | sem padrão | Prazos em dias. No `.env.example`, os provisórios: 90, 180, 180, 30 e 365. Mínimo de 30 (7 nas tentativas). Com qualquer um ausente ou inválido, nada é excluído em nenhuma tabela |
-| `RM_SOURCE` | `none` | Consulta ao TOTVS RM: `none` (desligada), `simulated` (pessoas fictícias) ou `sqlserver`. O chat ainda não usa. Veja "TOTVS RM" |
+| `RM_SOURCE` | `none` | Consulta ao TOTVS RM: `none` (desligada), `simulated` (pessoas fictícias) ou `sqlserver`. O chat só usa a simulada. Veja "TOTVS RM" |
 | `RM_DB_HOST`, `RM_DB_NAME`, `RM_DB_USER`, `RM_DB_PASSWORD` | vazias | Banco do RM. Obrigatórias só com `sqlserver`: faltando alguma, a API não sobe e diz qual |
 | `RM_DB_PORT` | `1433` | Porta do SQL Server |
 | `RM_DB_ENCRYPT` | `true` | Conexão cifrada |
@@ -151,8 +151,11 @@ PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, as
 
 ## TOTVS RM
 
-`src/rm/` consulta o RM no SQL Server, só para leitura. O primeiro assunto é férias. **O chat, a esteira e o Claude ainda não usam esta camada.**
+`src/rm/` consulta o RM no SQL Server, só para leitura. O primeiro assunto é férias. **O chat só usa a fonte simulada, e o Claude nunca recebe nada do RM.**
 
+- **No chat:** com `RM_SOURCE=simulated`, a camada 4 responde às perguntas da pessoa sobre as próprias férias, com texto fixo. Com `none` ou `sqlserver`, nada é consultado: o painel ainda não tem login. A trava fica só em `chat-source.ts`.
+- **Pedido para marcar férias:** recebe um texto fixo que orienta a escrever "atendente", com qualquer `RM_SOURCE`, sem consultar o RM (`src/pipeline/vacation-booking.ts`). O agente não lê, não repete e não confirma a data que a pessoa escrever.
+- **O que fica gravado:** a resposta com dados aparece só na hora. No histórico e no banco fica um texto no lugar dela, e a pergunta não é usada nas mensagens seguintes. Se a pessoa digitar os próprios números em outra pergunta, esse texto segue o caminho normal e pode ir para o Claude.
 - **Resultado:** `ok`, `not-found` (nenhum período encontrado; não diz se a pessoa existe) ou `unavailable`. Falha do RM nunca derruba a API nem lança erro. Dias não calculados são `null`, nunca zero.
 - **Só leitura:** as consultas são constantes em `query-catalog.ts`, com parâmetros tipados. A cada pool aberto, a API confere os papéis e as permissões do usuário; se ele puder gravar, ou se a conferência falhar, nada é consultado.
 - **Conexão:** até 4 conexões, abertas no primeiro uso. Depois de uma falha, espera 30 segundos para tentar de novo.
@@ -164,7 +167,7 @@ npm run rm:check               # conexão, banco e se o usuário só lê
 npm run rm:check -- 99 00101   # períodos de férias da coligada e da chapa
 ```
 
-Como ligar no servidor: [docs/publicacao.md](docs/publicacao.md), seção 13.
+Como ligar no servidor e o roteiro de teste no simulador, por perfil: [docs/publicacao.md](docs/publicacao.md), seção 13.
 
 ## Testes
 
@@ -201,11 +204,11 @@ Cada mensagem passa pelas camadas em ordem. A primeira que resolver responde e a
 | 1. Recepção e controle | Recusa mensagem vazia, com mais de 500 caracteres ou acima de `LIMITE_POR_MINUTO` (padrão 20) por minuto. O limite vale para o perfil, em qualquer sessão, e só conta mensagens da esteira do bot. Com o atendente ativo, a camada 1 não responde | `src/pipeline/layers/layer1-control.ts` |
 | 2. Identificação | Bloqueia número não cadastrado; pede data de nascimento e 3 primeiros dígitos do CPF. Mensagem sem cara de confirmação (sem data nem 3 dígitos) não conta tentativa: vira dúvida pendente e o bot pede os dados de novo. Ficam até 3 dúvidas pendentes, em ordem; depois da confirmação, a mais recente é respondida e as outras são lembradas no mesmo balão ("Você também perguntou sobre…"). As confirmações erradas se acumulam **por perfil** (no produto, por telefone): na 3ª, o perfil fica bloqueado por `BLOQUEIO_MINUTOS` em todas as sessões; abrir sessão nova ou reiniciar a conversa não libera. O registro fica em `src/pipeline/employee-control.ts` | `src/pipeline/layers/layer2-identification.ts` |
 | 3. Atendimento humano ativo | Com atendente na conversa, só encaminha; "encerrar atendimento" volta ao bot. Ofensa, assédio e burla geram alerta ao RH (`alerta: true`), mas a mensagem segue para o atendente | `src/pipeline/layers/layer3-human-agent.ts` |
-| 4. Comandos e mensagens padrão | Saudação, agradecimento, frases de condução ("tenho outra dúvida", "ok"), pedido de atendente (transbordo), "sair" e pedido de dado pessoal (salário, holerite, saldo de férias, banco de horas, descontos do mês), que recebe a orientação de consultar o portal do RM ou o DP. Se a base tem resposta aprovada para a pergunta, ela vence o dado pessoal. Mensagem só com a data de nascimento e os dígitos do CPF, já com a identificação feita, recebe um texto fixo; junto com uma pergunta, esses dados são retirados antes da busca e do Claude | `src/pipeline/layers/layer4-commands.ts` |
+| 4. Comandos e mensagens padrão | Saudação, agradecimento, frases de condução ("tenho outra dúvida", "ok"), pedido de atendente (transbordo), "quero falar" e "não entendi" (explica como chamar o atendente, sem transferir), pedido para marcar férias, "sair" e pedido de dado pessoal (salário, holerite, saldo de férias, banco de horas, descontos do mês), que recebe a orientação de consultar o portal do RM ou o DP. Se a base tem resposta aprovada para a pergunta, ela vence o dado pessoal. Mensagem só com a data de nascimento e os dígitos do CPF, já com a identificação feita, recebe um texto fixo; junto com uma pergunta, esses dados são retirados antes da busca e do Claude | `src/pipeline/layers/layer4-commands.ts` |
 | 5. Filtro de segurança | Ofensas e assédio (alerta de conduta), tentativas de burla (alerta de burla) e assuntos fora de escopo (esportes, entretenimento, notícias, clima, política, receitas), que recebem recusa educada sem lacuna. Listas em `src/pipeline/safety-lists.ts` | `src/pipeline/layers/layer5-safety.ts` |
 | 6. Respostas aprovadas | Busca a resposta aprovada mais parecida entre os itens liberados para o perfil. Item sensível faz transbordo. Pergunta com dados do próprio colaborador (datas, números, "eu entrei") ou que continua a conversa passa para a camada 7, para a regra ser aplicada ao caso | `src/pipeline/layers/layer6-approved.ts` |
 | 7. Resposta gerada | Claude (ou roteirizado) a partir dos itens mais próximos. Entende continuações ("como falei", "nesse caso", "e onde...?") pela pergunta e pelo tema anteriores; assunto novo não herda nada. Quem diz que entrou até o dia 15 recebe um texto fixo, sem o Claude, até o RH confirmar a regra (`admission-rule.ts`, pendência L-16); do dia 16 em diante, recebe a resposta aprovada do item, também sem o Claude. Sem item relevante, não chama o Claude. Confiança abaixo de 0.5 ou resposta sem trecho da base seguem para a 8. Condução, fora de escopo e dado pessoal reconhecidos pelo Claude recebem o texto fixo | `src/pipeline/layers/layer7-generated.ts` |
-| 8. Sem certeza | Registra a lacuna e oferece atendente; na segunda vez seguida, faz transbordo. Mensagem com menos de 3 palavras significativas só pede mais detalhes | `src/pipeline/layers/layer8-uncertain.ts` |
+| 8. Sem certeza | Registra a lacuna e oferece atendente; na segunda vez seguida, faz transbordo. Mensagem com menos de 3 palavras significativas só pede mais detalhes e, da segunda vez seguida em diante, também oferece o atendente, sem transferir | `src/pipeline/layers/layer8-uncertain.ts` |
 
 Arquivos de apoio: `src/rag/` (buscadores, embeddings e índice), `employee-control.ts` (bloqueio e limite por perfil), `conversation.ts` (sinais de continuação e caso específico), `admission-rule.ts` (dia da admissão), `src/knowledge/` (base em uso e troca), `search.ts` (similaridade), `generator.ts` e `claude-generator.ts` (camada 7), `system-prompt.ts`, `budget.ts`, `sessions.ts`, `records.ts` (alertas e lacunas), `normalize.ts` e `messages.ts`.
 

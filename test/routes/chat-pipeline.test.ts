@@ -209,6 +209,58 @@ describe('camada 4: condução da conversa', () => {
     expect(lacunas.some((lacuna) => lacuna.pergunta === frase)).toBe(false);
   });
 
+  it.each([
+    'falar',
+    'quero falar',
+    'Quero falar agora!',
+    'oi, quero falar por favor',
+    'não entendo',
+    'nao entendo',
+    'Não entendi',
+    'nao entendi',
+    'não entendi nada',
+  ])('"%s" explica como chamar o atendente, sem lacuna nem transbordo', async (frase) => {
+    const saida = await perguntar('bruno', frase);
+    expect(saida).toMatchObject({ camada: 4, transbordo: false, estadoSessao: 'identificado' });
+    expect(saida.respostas).toEqual([
+      'Bruno, se você quer falar com uma pessoa da equipe de Pessoas, escreva "atendente". Se preferir, mande a sua dúvida por aqui.',
+    ]);
+    expect(await listar('/api/lacunas')).toEqual([]);
+  });
+
+  it('com assunto, "quero falar" e "não entendi" seguem para a busca', async () => {
+    expect((await perguntar('bruno', 'quero falar sobre o valor do vale')).camada).not.toBe(4);
+    expect((await perguntar('bruno', 'não entendi o valor do vale')).camada).not.toBe(4);
+  });
+
+  it('"quero falar agora" antes da identificação não fica guardada como dúvida', async () => {
+    const { sessaoId } = await enviar('bruno', 'quero falar agora');
+    expect((await enviar('bruno', confirmacaoCerta('bruno'), sessaoId)).respostas).toEqual([
+      'Obrigado, Bruno! Dados confirmados. Como posso ajudar?',
+    ]);
+  });
+
+  it.each(['quero saber', 'eu quero saber agora', 'quero entender', 'hmm'])(
+    '"%s" repetida oferece o atendente da segunda vez em diante, sem transferir',
+    async (frase) => {
+      const oferta = 'Se preferir, escreva "atendente"';
+      const sessaoId = await identificar('bruno');
+      const primeira = await enviar('bruno', frase, sessaoId);
+      expect(primeira.camada).toBe(8);
+      expect(primeira.respostas[0]).toContain('não entendi bem a sua dúvida');
+      expect(primeira.respostas[0]).not.toContain(oferta);
+      for (let i = 0; i < 2; i++) {
+        const saida = await enviar('bruno', frase, sessaoId);
+        expect(saida.respostas[0]).toContain(oferta);
+        expect(saida).toMatchObject({ transbordo: false, estadoSessao: 'identificado' });
+      }
+      // Outra resposta no meio recomeça
+      await enviar('bruno', 'qual o valor do vale?', sessaoId);
+      expect((await enviar('bruno', frase, sessaoId)).respostas[0]).not.toContain(oferta);
+      expect(await listar('/api/lacunas')).toEqual([]);
+    },
+  );
+
   it('duas frases de condução seguidas não disparam transbordo', async () => {
     const sessaoId = await identificar('carla');
     expect((await enviar('carla', 'tenho outra dúvida', sessaoId)).transbordo).toBe(false);

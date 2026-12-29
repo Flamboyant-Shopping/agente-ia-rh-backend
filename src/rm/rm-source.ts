@@ -1,4 +1,4 @@
-// Contrato da fonte do TOTVS RM, só para leitura. Ainda não é usada pelo chat, pela esteira nem pelo Claude.
+// Contrato da fonte do TOTVS RM, só para leitura. O chat só a usa por chat-source.ts, e o Claude nunca recebe nada dela.
 // Um assunto novo entra com um método em RmSource, uma consulta em query-catalog.ts e a tradução das linhas dele.
 
 /** none: desligada; simulated: pessoas fictícias; sqlserver: banco do RM */

@@ -43,7 +43,10 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | mensagem padrão | `standardMessage` | saudação, cortesia, agradecimento, "ok" |
 | saudação / cortesia / agradecimento / ciente | `greeting` / `courtesy` / `thanks` / `acknowledgment` | |
 | abertura | `opening` | |
-| não entendi / sem informação | `notUnderstood` / `noInformation` | |
+| não entendi / sem informação | `notUnderstood` / `noInformation` | `notUnderstoodOffer`: a oferta do atendente, da segunda vez seguida em diante |
+| quero falar / a pessoa não entendeu | `talkOrAsk` | `isTalkOrConfused`, na camada 4: explica como chamar o atendente, sem transferir |
+| pedido incompleto | `isIncompleteRequest` | "quero saber", sem dizer o quê: recebe `notUnderstood`, sem chamar o Claude |
+| pergunta anterior | `previousQuestion` | a última do histórico, sem contar a identificação |
 | mensagem vazia / longa | `emptyMessage` / `longMessage` | |
 | excesso de mensagens | `tooManyMessages` | |
 | contexto / resultado (da camada) | `context` / `layerResult` | |
@@ -171,7 +174,13 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | espera para tentar de novo | `RETRY_DELAY_MS` | 30 segundos |
 | fonte com log e situação | `MonitoredRmSource` / `RmStatus` | campo `rm` do `GET /api/health`: `source` e `lastQueryOk` |
 | comando de conferência | `runRmCheck` | comando `rm:check` |
-| chapa fictícia | `SimulatedRegistration` | `isPrimary` marca a principal do perfil |
+| chapa fictícia | `SimulatedRegistration` | `isPrimary` marca a principal do perfil, que `simulatedEmployeeKey` devolve |
+| acesso do chat ao RM | `findOwnVacation` | em `chat-source.ts`, com a trava dos dados reais: só a fonte simulada |
+| pergunta sobre as próprias férias | `isOwnVacationQuestion` | em `src/pipeline/vacation-question.ts` |
+| pedido para marcar férias | `isVacationBooking` | em `src/pipeline/vacation-booking.ts`; texto fixo `messages.vacationBooking`, sem consultar o RM |
+| resposta de férias | `toVacationReply` / `VacationReply` | textos em `messages.vacation`; `hasData`: há ao menos um período calculado |
+| texto substituto | `storedReply` | gravado no lugar da resposta, que só aparece na hora |
+| pergunta reservada | `privateQuestion` / `PRIVATE_QUESTION` | no histórico, a marca que fica no lugar da pergunta: ela não é usada nas mensagens seguintes |
 | período de férias (aquisitivo) | `VacationPeriod` | `findVacationPeriods`, traduzido por `toVacationPeriods` |
 | início / fim / período completo | `startDate` / `endDate` / `isComplete` | `INICIO_PERIODO`, `FIM_PERIODO`, `PERIODO_COMPLETO` |
 | data de referência | `referenceDate` | `DATA_REFERENCIA`: fim da competência da folha |

@@ -59,6 +59,7 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - Embeddings locais em `TransformersEmbeddings` (`src/rag/transformers-embeddings.ts`), classe própria que substituiu o adaptador do `@langchain/community` (descontinuado; não voltar a usar). Lote de 512, pooling "mean", normalização e troca de quebra de linha por espaço são os mesmos do adaptador: mudar qualquer um pode mudar os vetores, e a busca está congelada.
 - O projeto não usa mais `legacy-peer-deps`: a opção existia por causa das dependências opcionais do `@langchain/community`, já removido. Se o `npm install` acusar conflito de versões, resolva o conflito em vez de voltar com a opção.
 - Condução da conversa, fora de escopo e dado pessoal não geram lacuna nem contam para o transbordo automático.
+- "Quero falar" e "não entendi" (só a frase inteira) e a segunda mensagem seguida não entendida só oferecem o atendente: nunca transferem sozinhas. A segunda é reconhecida pelo texto da última resposta no histórico: mudar o começo de `messages.notUnderstood` só afeta as conversas já abertas. "Quero saber", sem dizer o quê (`isIncompleteRequest`), nunca chama o Claude.
 
 ## Mapa do código
 
@@ -72,7 +73,7 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - `src/rag/`: interface `Retriever` com `TfidfRetriever` e `EmbeddingsRetriever` (LangChain, `MemoryVectorStore`, modelo e5 local), índice e embeddings. `RETRIEVER` escolhe o buscador; cada um tem os próprios limiares.
 - `src/pipeline/generator.ts`, `claude-generator.ts`, `system-prompt.ts`: camada 7 (resposta, reescrita e resumo).
 - Testes do Claude usam `test/helpers/fake-chat.ts` (modelo de chat falso no formato do LangChain), nunca a rede.
-- `src/rm/`: consulta ao TOTVS RM: contrato (`rm-source.ts`), SQL (`query-catalog.ts`), conexão (`rm-connection.ts`), fontes (`sqlserver-source.ts` e `simulated-source.ts`), tradução das linhas (`vacation-rows.ts`), log e health (`monitored-source.ts`) e comando `rm:check` (`rm-check.ts`).
+- `src/rm/`: consulta ao TOTVS RM: contrato (`rm-source.ts`), SQL (`query-catalog.ts`), conexão (`rm-connection.ts`), fontes (`sqlserver-source.ts` e `simulated-source.ts`), tradução das linhas (`vacation-rows.ts`), acesso do chat (`chat-source.ts`), resposta de férias (`vacation-reply.ts`), log e health (`monitored-source.ts`) e comando `rm:check` (`rm-check.ts`).
 - `src/routes/`: rotas HTTP. `src/data/`: base, perfis e temas (validados ao subir).
 
 ## Banco de dados e Docker
@@ -117,7 +118,12 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 
 ## TOTVS RM
 
-- Só leitura, e ainda sem ligação com o chat, a esteira ou o Claude: `test/rm-query-catalog.test.ts` confere quem importa `src/rm/`.
+- Só leitura. Da esteira, só a camada 4 usa `src/rm/`: `test/rm-query-catalog.test.ts` confere quem importa.
+- **O chat só usa a fonte simulada.** A trava fica só em `findOwnVacation` (`chat-source.ts`): com `none` ou `sqlserver`, nenhuma consulta e o comportamento de antes. Não liberar `sqlserver` enquanto o painel não tiver login.
+- Férias no chat: o reconhecimento (`src/pipeline/vacation-question.ts`) é uma lista fechada de palavras, sem IA. Na dúvida, não consulta. Palavra nova entra com teste nos dois sentidos, e nunca palavra que possa indicar outra pessoa, regra geral ou outro assunto.
+- Pedido para marcar férias (`src/pipeline/vacation-booking.ts`): também é lista fechada, com qualquer `RM_SOURCE`, sem consultar o RM, sem lacuna e sem contar para o transbordo. O texto nunca cita nem confirma a data que a pessoa escreveu. "Quero marcar", sem citar férias, só vale logo depois de uma resposta sobre elas (`PRIVATE_QUESTION` no histórico).
+- A pergunta de férias e a resposta nunca vão para o Claude, a memória, a reescrita ou o resumo. A resposta com dados só sai no retorno do `/api/chat`: no histórico e no banco fica `messages.vacation.stored` (`storedReply`), e a pergunta vira `PRIVATE_QUESTION` no histórico (`privateQuestion`). Assunto novo do RM usa os dois campos.
+- Período não calculado aparece sem número, data nem motivo: pode envolver faltas.
 - SQL do RM só em `query-catalog.ts`, como constante e com parâmetros tipados. Nenhuma função aceita SQL livre. O SQL de férias foi conferido com a tela do RM: não alterar sem pedido. Tabela nova entra em `RM_TABLES` e na conferência de acesso.
 - Nunca consultar sem a conferência de acesso do pool em uso. Usuário que pode gravar, ou conferência que falha, é `unavailable`. O `rm:check` usa a mesma fonte, sem caminho alternativo.
 - Falha do RM é resultado (`unavailable`), nunca erro lançado. `not-found` é "nenhum período encontrado", e não "a pessoa não existe". Dia não calculado é `null`: nunca trocar por zero.

@@ -29,7 +29,7 @@ O Grupo Flamboyant avalia um agente de IA para atender cerca de 510 colaboradore
 | --- | --- |
 | Portabilidade | Demonstração local em Windows; implantação ainda não definida |
 | Manutenibilidade | Avaliada na revisão de código, não neste plano |
-| Compatibilidade com outros sistemas | WhatsApp ainda não integrado. A consulta ao RM existe, sem ligação com o chat, e tem condições próprias (5.20) |
+| Compatibilidade com outros sistemas | WhatsApp ainda não integrado. A consulta ao RM tem condições próprias (5.20), e o chat só usa a fonte simulada |
 | Usabilidade da interface de demonstração | O simulador não é o produto final. Os casos manuais do simulador no Catálogo servem só para garantir a demonstração, não para avaliar usabilidade |
 
 ## 3. Objetivos do Teste
@@ -360,11 +360,19 @@ Gerais
 
 - **CT-216** O RM fica desligado por padrão. Com `RM_SOURCE=sqlserver`, a API não sobe se faltar o servidor, o banco, o usuário ou a senha, e o erro diz o nome da variável, sem valores.
 - **CT-217** As linhas de férias são traduzidas sem mudar o dia das datas. Quando a situação do cálculo não é ok, os dias calculados são `null`, nunca zero; situação desconhecida vira `unsupported-status`. Linha fora do formato torna a resposta indisponível.
-- **CT-218** As consultas são constantes, só leem, usam só as tabelas permitidas com `dbo` e recebem parâmetros tipados. Nada da esteira usa o RM.
+- **CT-218** As consultas são constantes, só leem, usam só as tabelas permitidas com `dbo` e recebem parâmetros tipados. Da esteira, só a camada 4 usa o RM.
 - **CT-219** O pool tem até 4 conexões, abre no primeiro uso e fecha com a API. Falha do RM nunca lança erro. Depois de uma falha de conexão, a próxima tentativa espera 30 segundos, e consultas simultâneas esperam a mesma conexão. Sem linhas, o resultado é "nenhum período encontrado".
 - **CT-220** Cada pool novo só atende depois de a conferência mostrar que o usuário não pode gravar. Usuário que pode gravar ou conferência que falha impedem a consulta, e o motivo vai para o log.
 - **CT-221** O log das consultas só tem assunto, resultado, motivo e duração. O `/api/health` mostra a fonte e se a última consulta deu certo, sem consultar o RM.
 - **CT-222** A fonte simulada só tem pessoas fictícias, na coligada 99, e cobre todas as situações. O `rm:check` usa a mesma fonte da API, não mostra férias se o usuário puder gravar e sai com código 1 em caso de falha.
+- **CT-223** A pergunta da pessoa sobre as próprias férias é reconhecida sem IA, com cortesias, sem acento e com erros simples. Regra geral, outro assunto, pergunta mista e férias de outra pessoa não são reconhecidas.
+- **CT-224** O chat só consulta o RM com `RM_SOURCE=simulated` e com a pessoa identificada, fora do bloqueio e do atendimento humano. Com `none` ou `sqlserver`, nada muda e nada é consultado.
+- **CT-225** A resposta de férias é um texto fixo, num balão só, com todos os períodos. Período não calculado aparece sem número, data nem motivo. Não encontrado e indisponível têm texto próprio.
+- **CT-226** A pergunta e a resposta de férias não vão para o Claude, nem nas mensagens seguintes. No banco e na conversa retomada fica o texto substituto. Log, alertas e lacunas não têm valores, datas de período nem chapa.
+- **CT-227** A resposta de férias com dados zera a contagem de perguntas seguidas sem resposta. Não encontrado e indisponível não mudam a contagem.
+- **CT-228** O pedido para marcar ou mudar as próprias férias, com ou sem data, recebe um texto fixo com qualquer `RM_SOURCE`. Não consulta o RM, não gera lacuna, não muda a contagem e não cita a data. "Quero marcar", sem citar férias, só vale logo depois de uma resposta sobre elas.
+- **CT-229** "Quero falar" e "não entendi", como frase inteira, explicam como chamar o atendente, sem lacuna e sem transferir.
+- **CT-230** Da segunda mensagem seguida não entendida em diante, a resposta também oferece o atendente, sem transferir, mesmo depois de reiniciar a API. "Quero saber", sem dizer o quê, não chama o Claude.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -399,7 +407,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 | --- | --- | --- |
 | R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199 a CT-207, CT-209, CT-211 a CT-215 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104 | Alta |
-| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208, CT-216, CT-218, CT-220, CT-221 | Alta |
+| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208, CT-216, CT-218, CT-220, CT-221, CT-223, CT-224, CT-226 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |
 | R-07 Dependência da Anthropic | CT-45, CT-50, CT-51, CT-95 | Alta |
 | R-08 Política da Meta | CT-77, CT-78, CT-96 (um balão por resposta, custo) | Média |

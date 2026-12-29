@@ -63,7 +63,7 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   ),
   // PJ e estagiário: nenhum período de férias no RM
   registration('carla', '00103', { status: 'not-found' }, true),
-  registration('diego', '00104', { status: 'not-found' }, true),
+  registration('diego', '00104', { status: 'not-found' }),
   // Saldo com férias marcadas e zero a marcar
   registration('ana', '00201', ok(period({ scheduledDays: 30, daysToSchedule: 0 }))),
   // Saldo zerado
@@ -87,9 +87,15 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   registration('bruno', '00205', ok(period({ endDate: '2026-11-15', calculationStatus: 'non-standard-period', ...notCalculated }))),
   registration('ana', '00206', ok(period({ calculationStatus: 'unsupported-status', ...notCalculated }))),
   registration('ana', '00207', ok(period({ calculationStatus: 'absences-to-review', ...notCalculated }))),
-  // RM fora do ar
-  registration('diego', '00208', { status: 'unavailable', reason: 'connection-failed' }),
+  // RM fora do ar. É a principal do Diego, para esta resposta poder ser vista no simulador
+  registration('diego', '00208', { status: 'unavailable', reason: 'connection-failed' }, true),
 ];
+
+/** Chapa principal do perfil de demonstração, a usada no chat */
+export function simulatedEmployeeKey(employeeId: string): EmployeeKey | undefined {
+  const found = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employeeId);
+  return found && { companyCode: found.companyCode, employeeNumber: found.employeeNumber };
+}
 
 export class SimulatedRmSource implements RmSource {
   readonly kind = 'simulated';

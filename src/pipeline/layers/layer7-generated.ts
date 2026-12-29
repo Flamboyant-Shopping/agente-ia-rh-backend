@@ -10,6 +10,7 @@ import {
   isBenefitsList,
   mentionedTopics,
   isFollowUp,
+  isIncompleteRequest,
   removeLeadingGreeting,
   CONVERSATION_FLOW_TOPIC,
   PERSONAL_DATA_TOPIC,
@@ -98,6 +99,9 @@ export const layer7Generated: Layer = async (context) => {
   const { employee, session, message, text, generator, omitName, knowledge } = context;
   if (!employee.cadastrado) return null;
   const name = omitName ? undefined : employee.primeiroNome;
+
+  // Camada 8, com "não entendi": a busca por embeddings poderia achar algum item parecido e chamar o gerador à toa
+  if (isIncompleteRequest(text)) return null;
 
   // "Quais benefícios eu tenho?": sem busca, um trecho por tema liberado para o perfil
   const benefitsList = isBenefitsList(text, knowledge.topicKeywords);

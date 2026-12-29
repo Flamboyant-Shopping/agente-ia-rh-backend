@@ -112,6 +112,17 @@ export function restoreSession(session: Session, memory: ConversationMemory): Se
   return session;
 }
 
+/** No histórico, no lugar de uma mensagem com dados de confirmação */
+export const OMITTED_MESSAGE = '(dados de identificação omitidos)';
+
+/** No histórico, no lugar de uma pergunta que não pode ser usada nas próximas mensagens (LayerResult.privateQuestion) */
+export const PRIVATE_QUESTION = '(pergunta sobre dados do RM, omitida)';
+
+/** Última pergunta do histórico, sem contar as mensagens de identificação */
+export function previousQuestion(session: Session): string | undefined {
+  return session.history.filter(({ question }) => question !== OMITTED_MESSAGE).at(-1)?.question;
+}
+
 export function recordTurn(session: Session, turn: Turn) {
   session.history.push(turn);
   if (session.history.length > MAX_HISTORY) session.history.shift();

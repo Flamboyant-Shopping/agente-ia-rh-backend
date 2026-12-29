@@ -118,8 +118,16 @@ export function isUncoveredSubject(text: string, topicKeywords: TopicKeywords): 
   return mentionedTopics(withoutSubject, false, topicKeywords).length === 0;
 }
 
+const INCOMPLETE_REQUEST = /^(eu )?(quero|queria|gostaria de|preciso) (saber|entender)( agora)?$/;
+
+/** "Quero saber", sem dizer o quê: não há o que procurar na base nem o que perguntar ao Claude */
+export function isIncompleteRequest(text: string): boolean {
+  return INCOMPLETE_REQUEST.test(text);
+}
+
 /** A mensagem tem um sentido identificável: pergunta de conteúdo, tema da base ou assunto de Pessoas */
 export function hasMeaning(message: string, text: string, topicKeywords: TopicKeywords): boolean {
+  if (isIncompleteRequest(text)) return false;
   return (
     looksLikeContent(message) ||
     mentionedTopics(text, false, topicKeywords).length > 0 ||

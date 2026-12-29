@@ -110,7 +110,7 @@ describe('RM no /api/health', () => {
     expect(await health()).toEqual({ source: 'simulated', lastQueryOk: null });
     expect(queries).toBe(0);
 
-    // A mesma ligação do app, com a consulta feita por fora: nenhuma rota consulta o RM ainda
+    // A mesma ligação do app, com a consulta feita por fora, sem passar pelo chat
     const { source } = monitored(rmSource);
     setRmSource(source);
     await source.findVacationPeriods({ ...KEY, employeeNumber: '00208' });

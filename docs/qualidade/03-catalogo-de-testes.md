@@ -392,12 +392,20 @@ Convenções:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TC-182 | Configuração do RM | Padrões e variáveis obrigatórias | CT-216 | Alta | 1. Sem variáveis e com elas vazias. Esperado: `none` e os padrões.<br>2. Com `sqlserver`, tirar uma obrigatória por vez. Esperado: erro só com o nome dela. | Automatizado | `rm-env.test.ts` |
 | TC-183 | Linhas de férias | Colunas, situações, null e datas | CT-217 | Alta | 1. Traduzir cada situação e uma desconhecida. Esperado: dias calculados `null` quando não é ok.<br>2. Traduzir em três fusos. Esperado: o mesmo dia.<br>3. Linhas fora do formato. Esperado: recusadas. | Automatizado | `rm-vacation-rows.test.ts` |
-| TC-184 | Catálogo de consultas | Só leitura e tabelas permitidas | CT-218 | Alta | 1. Percorrer o catálogo. Esperado: começa com SELECT ou WITH, sem palavra de escrita, só tabelas permitidas com `dbo`.<br>2. Procurar quem usa o RM. Esperado: só o app, o health e o comando. | Automatizado | `rm-query-catalog.test.ts` |
+| TC-184 | Catálogo de consultas | Só leitura e tabelas permitidas | CT-218 | Alta | 1. Percorrer o catálogo. Esperado: começa com SELECT ou WITH, sem palavra de escrita, só tabelas permitidas com `dbo`.<br>2. Procurar quem usa o RM. Esperado: só o app, a camada 4, o health e o comando. | Automatizado | `rm-query-catalog.test.ts` |
 | TC-185 | Conexão com o RM | Pool, tipos, falhas e espera | CT-218, CT-219 | Alta | 1. Abrir com a biblioteca falsa. Esperado: até 4 conexões, tempos limite, Int e VarChar(16).<br>2. Falhar ao conectar e no meio da consulta. Esperado: indisponível, 30 segundos de espera e um pool novo.<br>3. Três consultas juntas. Esperado: uma conexão e uma conferência.<br>4. Fechar durante a abertura. Esperado: o pool é fechado. | Automatizado | `rm-connection.test.ts`, `rm-sqlserver-source.test.ts` |
 | TC-186 | Conferência de acesso | Usuário que pode gravar e conferência que falha | CT-220 | Alta | 1. Cada papel ou permissão positivo, um por vez. Esperado: nada consultado.<br>2. Erro, linha a menos e resposta nula. Esperado: nada consultado.<br>3. Recriar o pool. Esperado: conferência refeita. | Automatizado | `rm-sqlserver-source.test.ts` › "conferência de acesso", "falha de conexão" |
 | TC-187 | Log e health do RM | Sem dados pessoais | CT-221 | Alta | 1. Consultar com sucesso e com cada falha. Esperado: só assunto, resultado, motivo e duração.<br>2. Abrir o `/api/health` antes e depois de consultas. Esperado: `null`, `false` e `true`, sem consultar o RM. | Automatizado | `rm-monitoring.test.ts`, `routes/health.test.ts` |
 | TC-188 | Fonte simulada e comando | Situações fictícias e textos | CT-222 | Alta | 1. Consultar as chapas fictícias. Esperado: todas as situações.<br>2. Rodar o comando com cada situação. Esperado: textos em português, código de saída certo e nenhuma consulta se o usuário puder gravar. | Automatizado | `rm-simulated-source.test.ts`, `rm-check.test.ts` |
 | TC-189 | RM no servidor | Conexão, permissões e valores de verdade | CT-216 a CT-222 | Alta | Seguir a seção 13 de `docs/publicacao.md` e comparar com a tela do RM. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 13 |
+| TC-190 | Reconhecer a pergunta de férias | Nos dois sentidos | CT-223 | Alta | 1. Frases sobre as próprias férias, com cortesias, sem acento e com erros. Esperado: reconhecidas.<br>2. Regra geral, vale, venda, pergunta mista e outra pessoa. Esperado: não reconhecidas. | Automatizado | `vacation-question.test.ts` |
+| TC-191 | Quem pode consultar | Trava de dados reais e estado da conversa | CT-224 | Alta | 1. Com `none` e `sqlserver`. Esperado: respostas de antes e nenhuma consulta.<br>2. Não identificado, bloqueado, não cadastrado e com atendente. Esperado: nenhuma consulta.<br>3. Dúvida escrita antes da identificação. Esperado: consulta só depois dela. | Automatizado | `rm-chat-source.test.ts`, `routes/chat-vacation.test.ts` |
+| TC-192 | Texto da resposta de férias | Cada situação | CT-225 | Alta | 1. Montar o texto de cada chapa fictícia, de números quebrados e de zeros. Esperado: o texto exato.<br>2. Período não calculado. Esperado: sem número, data nem motivo. | Automatizado | `rm-vacation-reply.test.ts` |
+| TC-193 | Privacidade das férias | Banco, log, Claude e retomada | CT-226, CT-227 | Alta | 1. Perguntar com os quatro perfis. Esperado: nenhum valor, data ou chapa no banco, nas listas e no log.<br>2. Seguir a conversa até a reescrita e o resumo. Esperado: nada das férias nas chamadas ao Claude.<br>3. Reiniciar e continuar. Esperado: texto substituto no histórico.<br>4. Perguntar entre duas dúvidas sem resposta. Esperado: só a resposta com dados zera a contagem. | Automatizado | `routes/chat-vacation.test.ts` |
+| TC-194 | Férias no simulador | Roteiro por perfil | CT-223 a CT-230 | Alta | Seguir o passo 6 da seção 13 de `docs/publicacao.md`. Esperado: o descrito para cada perfil. | Manual | `docs/publicacao.md`, seção 13 |
+| TC-195 | Pedido para marcar férias | Com e sem data, nos dois sentidos | CT-228 | Média | 1. Frases de pedido, com e sem acento, com data e com erros. Esperado: reconhecidas.<br>2. Outra pessoa, regra geral e outro assunto. Esperado: não reconhecidas.<br>3. Enviar com `none`, `sqlserver` e `simulated`. Esperado: o texto fixo, sem consulta nem lacuna. | Automatizado | `vacation-booking.test.ts`, `routes/chat-vacation.test.ts` |
+| TC-196 | Quero falar e não entendi | Oferta do atendente sem transferir | CT-229, CT-230 | Média | 1. Enviar "falar", "quero falar", "não entendo" e "não entendi". Esperado: camada 4, como chamar o atendente.<br>2. Enviar "quero saber" três vezes. Esperado: "não entendi" e, da segunda em diante, a oferta.<br>3. Outra pergunta no meio. Esperado: a contagem recomeça. | Automatizado | `routes/chat-pipeline.test.ts` |
+| TC-197 | Conversas do teste no simulador | Ana, Bruno, Carla e Diego | CT-225, CT-228 a CT-230 | Alta | Enviar as mensagens de cada perfil, na ordem. Esperado: o texto exato de cada resposta; só a Ana é transferida, quando pede. | Automatizado | `routes/chat-vacation.test.ts` |
 
 ## 2. Matriz de rastreabilidade CT × TC
 
@@ -458,7 +466,9 @@ Convenções:
 | CT-209 | TC-176, TC-178 | CT-210 | TC-177 | CT-211 | TC-179, TC-178 | CT-212 | TC-179, TC-178 |
 | CT-213 | TC-180, TC-178 | CT-214 | TC-181, TC-178 | CT-215 | TC-181, TC-178 | CT-216 | TC-182, TC-189 |
 | CT-217 | TC-183, TC-189 | CT-218 | TC-184, TC-185, TC-189 | CT-219 | TC-185, TC-189 | CT-220 | TC-186, TC-189 |
-| CT-221 | TC-187, TC-189 | CT-222 | TC-188, TC-189 | | | | |
+| CT-221 | TC-187, TC-189 | CT-222 | TC-188, TC-189 | CT-223 | TC-190, TC-194 | CT-224 | TC-191, TC-194 |
+| CT-225 | TC-192, TC-194, TC-197 | CT-226 | TC-193, TC-194 | CT-227 | TC-193, TC-194 | CT-228 | TC-195, TC-194, TC-197 |
+| CT-229 | TC-196, TC-194, TC-197 | CT-230 | TC-196, TC-194, TC-197 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -468,9 +478,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 222 |
-| Casos de teste | 189 |
-| Automatizados | 157 |
-| Manuais | 32 |
-| Prioridade Alta | 141 |
+| Condições de teste | 230 |
+| Casos de teste | 197 |
+| Automatizados | 164 |
+| Manuais | 33 |
+| Prioridade Alta | 147 |
 | Condições sem caso | 0 |

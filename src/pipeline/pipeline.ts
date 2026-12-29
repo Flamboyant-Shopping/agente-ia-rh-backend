@@ -21,7 +21,16 @@ import { countMessages, isLocked, recordMessage } from './employee-control.js';
 import { createGenerator, type LlmCall, type AnswerGenerator, type LlmInfo } from './generator.js';
 import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
-import { recordTurn, type ItemVersions, type SessionState, type Session, type Turn } from './sessions.js';
+import {
+  OMITTED_MESSAGE,
+  previousQuestion,
+  PRIVATE_QUESTION,
+  recordTurn,
+  type ItemVersions,
+  type SessionState,
+  type Session,
+  type Turn,
+} from './sessions.js';
 import { openSession, recordExchange } from './conversation-persistence.js';
 import { recordLlmUsage } from './records.js';
 import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
@@ -65,8 +74,6 @@ export interface ChatOutput {
 }
 
 export class EmployeeNotFoundError extends Error {}
-
-export const OMITTED_MESSAGE = '(dados de identificação omitidos)';
 
 // Claude quando houver ANTHROPIC_API_KEY; senão, o roteirizado
 let generator: AnswerGenerator = createGenerator();
@@ -179,7 +186,11 @@ async function runLayers(
     const direct = await searchItems(knowledge, message, employee);
     const directHasTopic = passesGenerated(direct[0], thresholds);
     const { memory } = context;
-    const turns = await memory.turns();
+    // Logo depois de uma resposta sobre as férias da pessoa não há o que herdar: "e quando vence?" fala das férias, que não
+    // estão na memória, e não do assunto anterior a elas
+    const previous = previousQuestion(session);
+    const afterPrivateQuestion = previous === PRIVATE_QUESTION;
+    const turns = afterPrivateQuestion ? [] : await memory.turns();
 
     // Admissão até o dia da compra ou depois dela: a resposta já está escrita, então a reescrita também não chama o Claude
     const admission = findAdmission(
@@ -197,7 +208,7 @@ async function runLayers(
     }
 
     // Continuação, com chave: o Claude reescreve a pergunta a partir da memória e a busca usa a reescrita
-    if (!context.admission && needsRewrite(message, directHasTopic, topicKeywords)) {
+    if (!afterPrivateQuestion && !context.admission && needsRewrite(message, directHasTopic, topicKeywords)) {
       const rewritten = await rewriteQuestion(generator, message, turns, memory.summary);
       if (rewritten) {
         context.llmCostUsd += rewritten.costUsd;
@@ -216,8 +227,7 @@ async function runLayers(
     }
 
     // Sem chave (ou se a reescrita falhar): continuação com similaridade baixa tenta de novo com a pergunta anterior
-    if (directHasTopic || !isFollowUp(message, directHasTopic, topicKeywords)) return direct;
-    const previous = session.history.filter((turn) => turn.question !== OMITTED_MESSAGE).at(-1)?.question;
+    if (directHasTopic || afterPrivateQuestion || !isFollowUp(message, directHasTopic, topicKeywords)) return direct;
     return (previous && (await searchJoined(previous))) || direct;
   }
 
@@ -279,7 +289,7 @@ function rememberAnswer(session: Session, layer: number, result: LayerResult) {
       usedItemIds: usedItems.map(({ id }) => id),
       confidence: result.confidence ?? 0,
     };
-  } else if (layer === 8 || result.handoff) {
+  } else if (layer === 8 || result.handoff || result.privateQuestion) {
     session.lastAnswer = undefined;
   }
 }
@@ -318,19 +328,26 @@ export async function processMessage(input: {
 
   // Dúvida guardada antes da identificação: responde logo depois da confirmação
   const pendingQuestion = round.result.reprocess;
+  const [confirmation] = replies;
   if (pendingQuestion) {
     round = await runLayers(knowledge, today, employee, session, pendingQuestion, messagesInLastMinute, true);
     // A confirmação vai no mesmo balão da resposta: cada balão é uma mensagem cobrada no WhatsApp
     // (sem resposta quando a dúvida é encaminhada ao atendente: fica só a confirmação)
     const [first, ...rest] = round.result.replies;
-    if (first !== undefined) replies = [`${replies[0]} ${first}`, ...rest];
+    // A resposta do RM é uma lista: começa em outro parágrafo
+    const separator = round.result.storedReply === undefined ? ' ' : '\n\n';
+    if (first !== undefined) replies = [`${confirmation}${separator}${first}`, ...rest];
     llm = round.llm ?? llm;
     llmCostUsd += round.llmCostUsd;
     llmCalls.push(...round.llmCalls);
   }
 
   // Cópia para o banco. Só o texto do Claude poderia repetir um dado de confirmação; os outros são fixos ou aprovados
-  const storableReplies = replies
+  // A resposta com dados do RM nunca é copiada: vai o texto que fica no lugar dela
+  const { storedReply, privateQuestion } = round.result;
+  const repliesToStore =
+    storedReply === undefined ? replies : [pendingQuestion ? `${confirmation} ${storedReply}` : storedReply];
+  const storableReplies = repliesToStore
     .filter((reply) => round.layer !== 7 || !hasVerificationData(reply, employee))
     .map(cleanText);
 
@@ -351,9 +368,12 @@ export async function processMessage(input: {
   const question = isVerification || received.onlyData ? OMITTED_MESSAGE : received.text;
   const storableQuestion = isVerification ? undefined : toStorableText(input.mensagem, employee);
   recordTurn(session, {
-    question,
-    replies,
-    stored: { question: storableQuestion ?? OMITTED_MESSAGE, replies: storableReplies },
+    question: privateQuestion ? PRIVATE_QUESTION : question,
+    replies: storedReply === undefined ? replies : storableReplies,
+    stored: {
+      question: privateQuestion ? PRIVATE_QUESTION : (storableQuestion ?? OMITTED_MESSAGE),
+      replies: storableReplies,
+    },
   });
 
   const { result } = round;

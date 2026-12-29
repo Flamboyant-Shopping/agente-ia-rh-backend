@@ -79,6 +79,11 @@ export function setRmSource(source: MonitoredRmSource | undefined) {
   current = source;
 }
 
+/** Só para chat-source.ts, que decide se o chat pode usar a fonte */
+export function currentRmSource(): RmSource | undefined {
+  return current;
+}
+
 /** Não consulta o RM */
 export function rmStatus(): RmStatus {
   return current?.status() ?? { source: 'none', lastQueryOk: null };

@@ -596,13 +596,13 @@ O histórico guarda as versões do teste para sempre. A partir daí, a carga da 
 
 ## 13. Fonte do TOTVS RM
 
-A API pode consultar o RM no SQL Server, só para leitura. Hoje há um assunto, férias, e **o chat ainda não usa esta fonte**: ligar ou desligar não muda nenhuma conversa.
+A API pode consultar o RM no SQL Server, só para leitura. Hoje há um assunto, férias. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
 
-| `RM_SOURCE` | O que faz |
-| --- | --- |
-| `none` (padrão) | Desligada |
-| `simulated` | Pessoas fictícias, na coligada 99, sem conexão |
-| `sqlserver` | Banco do RM |
+| `RM_SOURCE` | O que faz | No chat |
+| --- | --- | --- |
+| `none` (padrão) | Desligada | Como sempre: orienta a procurar o DP ou diz que não tem a informação |
+| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Responde sobre as próprias férias (passo 6) |
+| `sqlserver` | Banco do RM | Igual a `none`: nenhuma consulta |
 
 **Antes de ligar**, peça a quem administra o SQL Server:
 
@@ -645,9 +645,55 @@ docker compose exec -T agente-rh-api node dist/scripts/check-rm.js; echo "saída
 curl http://SERVIDOR:5080/api/health      # rm: source "sqlserver", lastQueryOk null
 ```
 
-O `lastQueryOk` mostra se a última consulta **da API** deu certo. Fica `null` até a primeira, e o comando não conta, porque roda em outro processo. Enquanto o chat não usar o RM, ele continua `null`.
+O `lastQueryOk` mostra se a última consulta **da API** deu certo. Fica `null` até a primeira, e o comando não conta, porque roda em outro processo. Com `sqlserver`, continua `null`, porque o chat não consulta. Com `simulated`, muda a cada pergunta de férias.
 
 **5. Desligar.** Ponha `RM_SOURCE=none` no `.env` e rode `docker compose up -d --no-deps agente-rh-api`. Os outros dados podem ficar. Para tirar o acesso de vez, apague a senha do `.env` e peça a remoção do usuário no SQL Server.
+
+**6. Testar as férias no simulador.** Ponha `RM_SOURCE=simulated` no `.env` e suba a API de novo. Na sua máquina, sem mexer no `.env`, pare o `npm run dev` e rode:
+
+```powershell
+$env:RM_SOURCE = 'simulated'; npm run dev
+# Ao terminar, pare com Ctrl+C e rode: Remove-Item Env:RM_SOURCE
+```
+
+Identifique-se com cada perfil e pergunte "quantos dias de férias eu tenho?". Todas as respostas são da camada 4, sem IA:
+
+| Perfil | Esperado |
+| --- | --- |
+| Ana | "Ana, estas são as suas férias:" e um período completo: "Para marcar: 20 dias" e "Já usados ou pagos: 10 dias" |
+| Bruno | Dois períodos: um completo, "Para marcar: 30 dias", e um em andamento, "Acumulados até 30/11/2026: 10 dias" |
+| Carla | Não encontrou período de férias; orienta a escrever "atendente" |
+| Diego | Não conseguiu consultar agora; sugere tentar de novo ou escrever "atendente" |
+| Não cadastrado | Não passa da identificação: nenhuma consulta |
+
+Depois, com a Ana:
+
+| Mensagem | Esperado |
+| --- | --- |
+| "bom dia, queria saber quando vencem minhas ferias, por favor" | A mesma resposta de férias |
+| "quantos dias de férias o João tem?" | "Ainda não tenho essa informação", sem consulta |
+| "recebo o vale nas férias?" | A resposta de sempre, sobre o vale |
+| "quantos dias de férias a gente tem direito?" | "Ainda não tenho essa informação". Se for a segunda pergunta seguida sem resposta, chama o atendente |
+| "atendente" e, em seguida, "quantos dias de férias eu tenho?" | A mensagem vai para o atendente, sem resposta do bot |
+
+Por fim, confira a condução da conversa. Reinicie a conversa de cada perfil, identifique-se e envie as mensagens na ordem. "Marcar agora", sem citar férias, só é reconhecido logo depois de uma resposta sobre elas. Fora a primeira mensagem de cada perfil, nada aqui depende do `RM_SOURCE`:
+
+| Perfil | Mensagens | Esperado |
+| --- | --- | --- |
+| Ana | "quantos dias de férias eu tenho?", "quero falar agora", "quero marcar as minhas férias", "quero falar com um atendente para marcar as minhas férias" | As férias; como escrever "atendente"; "eu ainda não marco férias por aqui"; chama o atendente |
+| Bruno | "quantos dias de férias eu tenho?", "quero marcar as minhas férias", "marcar agora", "quero marcar minhas férias para janeiro" | As férias e, nas outras, "eu ainda não marco férias por aqui", sem citar a data. Nunca é transferido |
+| Carla | "quantos dias de férias eu tenho?" e "falar", cinco vezes | Não encontrado e, nas outras, como escrever "atendente" |
+| Diego | "quantos dias de férias, eu ainda tenho?", "quero saber", "quero saber", "quero falar", "quero entender", "não entendo" | Indisponível; não entendi; não entendi, com a oferta do atendente; como escrever "atendente"; não entendi; como escrever "atendente" |
+
+O período não calculado, por exemplo por faltas a conferir, não aparece em nenhum perfil: está só nos testes.
+
+Com o banco ligado, confira o que ficou gravado. Esperado: "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados.", sem nenhum valor:
+
+```bash
+docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh -c "SELECT author, text FROM messages ORDER BY created_at DESC LIMIT 10;"
+```
+
+**Limite conhecido:** a pergunta de férias e a resposta nunca vão para o Claude. Mas, se a pessoa digitar os próprios números em outra pergunta ("tenho 20 dias, recebo o vale?"), esse texto é dela, segue o caminho normal, pode ir para o Claude e é gravado como qualquer mensagem. O mesmo vale para a pergunta que mistura as férias com outro assunto.
 
 **Se algo der errado:**
 
