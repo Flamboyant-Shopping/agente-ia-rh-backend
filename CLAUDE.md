@@ -72,6 +72,7 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - `src/rag/`: interface `Retriever` com `TfidfRetriever` e `EmbeddingsRetriever` (LangChain, `MemoryVectorStore`, modelo e5 local), índice e embeddings. `RETRIEVER` escolhe o buscador; cada um tem os próprios limiares.
 - `src/pipeline/generator.ts`, `claude-generator.ts`, `system-prompt.ts`: camada 7 (resposta, reescrita e resumo).
 - Testes do Claude usam `test/helpers/fake-chat.ts` (modelo de chat falso no formato do LangChain), nunca a rede.
+- `src/rm/`: consulta ao TOTVS RM: contrato (`rm-source.ts`), SQL (`query-catalog.ts`), conexão (`rm-connection.ts`), fontes (`sqlserver-source.ts` e `simulated-source.ts`), tradução das linhas (`vacation-rows.ts`), log e health (`monitored-source.ts`) e comando `rm:check` (`rm-check.ts`).
 - `src/routes/`: rotas HTTP. `src/data/`: base, perfis e temas (validados ao subir).
 
 ## Banco de dados e Docker
@@ -113,6 +114,16 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
   - A tabela `alerts` nunca guarda texto, só a ligação com a mensagem. O trecho da rota vem de `messages`; sem ela, é `[MENSAGEM NÃO GRAVADA]`. Alerta de identificação nunca tem ligação.
   - Lacuna com dado de confirmação não é registrada.
   - Avisos de falha do banco levam só o tipo e o código do erro: a mensagem do erro pode conter o texto da conversa.
+
+## TOTVS RM
+
+- Só leitura, e ainda sem ligação com o chat, a esteira ou o Claude: `test/rm-query-catalog.test.ts` confere quem importa `src/rm/`.
+- SQL do RM só em `query-catalog.ts`, como constante e com parâmetros tipados. Nenhuma função aceita SQL livre. O SQL de férias foi conferido com a tela do RM: não alterar sem pedido. Tabela nova entra em `RM_TABLES` e na conferência de acesso.
+- Nunca consultar sem a conferência de acesso do pool em uso. Usuário que pode gravar, ou conferência que falha, é `unavailable`. O `rm:check` usa a mesma fonte, sem caminho alternativo.
+- Falha do RM é resultado (`unavailable`), nunca erro lançado. `not-found` é "nenhum período encontrado", e não "a pessoa não existe". Dia não calculado é `null`: nunca trocar por zero.
+- O log só tem assunto, resultado, motivo e duração. O erro do driver nunca sai de `rm-connection.ts`: ele cita o servidor e o usuário. Nenhuma resposta do RM vai para banco, arquivo ou cache.
+- Nunca escrever IP, servidor, usuário, senha ou chapa real em arquivo. Dados simulados só na coligada fictícia 99.
+- Com `RM_SOURCE=sqlserver` e um dado do banco faltando, a API não sobe.
 
 ## Testes e qualidade
 

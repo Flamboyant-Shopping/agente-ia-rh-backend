@@ -7,7 +7,15 @@ export default defineConfig({
     // DATABASE_URL vazia: nenhum teste acessa o banco do .env
     // RETENTION_MODE off: a exclusão por prazo só roda nos testes que passam a própria configuração
     // KNOWLEDGE_SOURCE file: a base do banco só é usada nos testes que pedem
-    env: { ANTHROPIC_API_KEY: '', RETRIEVER: 'tfidf', DATABASE_URL: '', RETENTION_MODE: 'off', KNOWLEDGE_SOURCE: 'file' },
+    // RM_SOURCE none: nenhum teste acessa o RM do .env
+    env: {
+      ANTHROPIC_API_KEY: '',
+      RETRIEVER: 'tfidf',
+      DATABASE_URL: '',
+      RETENTION_MODE: 'off',
+      KNOWLEDGE_SOURCE: 'file',
+      RM_SOURCE: 'none',
+    },
     // Os testes de embeddings baixam o modelo: rodam só em npm run test:rag
     exclude: [...configDefaults.exclude, 'test/rag/**'],
     coverage: {

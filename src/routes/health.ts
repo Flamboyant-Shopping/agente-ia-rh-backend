@@ -3,6 +3,7 @@ import { env } from '../env.js';
 import { knowledgeStatus } from '../knowledge/knowledge-sync.js';
 import { dailyBudget, llmMonitor } from '../pipeline/generator.js';
 import { retentionStatus } from '../retention/retention-job.js';
+import { rmStatus } from '../rm/monitored-source.js';
 
 // Rota de verificação de saúde da API
 export const healthRoutes: FastifyPluginAsync = async (app) => {
@@ -22,6 +23,8 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     retention: retentionStatus(),
     // Base em uso: origem, quantidade de itens, quando entrou em uso e se a última leitura do banco falhou
     knowledgeBase: knowledgeStatus(),
+    // Fonte do RM e se a última consulta deu certo (null antes da primeira). Não consulta o RM
+    rm: rmStatus(),
     horario: new Date().toISOString(),
   }));
 };

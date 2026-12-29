@@ -99,6 +99,9 @@ const HEALTH_KEYS = [
   'knowledgeBase.items',
   'knowledgeBase.loadedAt',
   'knowledgeBase.lastReadFailed',
+  'rm',
+  'rm.source',
+  'rm.lastQueryOk',
   'horario',
 ];
 

@@ -1,5 +1,5 @@
-// Isolamento das avaliações: nenhuma delas pode ler ou gravar no banco, mesmo com DATABASE_URL no .env, e a base é
-// sempre a do base.json.
+// Isolamento das avaliações: nenhuma delas pode ler ou gravar no banco, mesmo com DATABASE_URL no .env, a base é
+// sempre a do base.json e o RM fica desligado.
 // Este arquivo não importa o env.ts de propósito: precisa rodar antes dele.
 
 /**
@@ -7,7 +7,7 @@
  * valores vencem os do .env. O buscador padrão é o híbrido, o único com limites; o do terminal continua valendo.
  */
 export function isolateEnvironment(target: NodeJS.ProcessEnv, overrides: Record<string, string> = {}) {
-  Object.assign(target, { DATABASE_URL: '', KNOWLEDGE_SOURCE: 'file', RETENTION_MODE: 'off', ...overrides });
+  Object.assign(target, { DATABASE_URL: '', KNOWLEDGE_SOURCE: 'file', RETENTION_MODE: 'off', RM_SOURCE: 'none', ...overrides });
   target.RETRIEVER ??= 'hibrido';
 }
 

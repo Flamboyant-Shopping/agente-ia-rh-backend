@@ -36,6 +36,11 @@ describe('GET /api/health', () => {
     expect(knowledgeBase).toEqual({ source: 'file', items: 16, loadedAt: expect.any(String), lastReadFailed: false });
     expect(Number.isNaN(Date.parse(knowledgeBase.loadedAt))).toBe(false);
   });
+
+  it('com o RM desligado, mostra a fonte none e nenhuma consulta', async () => {
+    const { rm } = (await teste.requisitar({ method: 'GET', url: '/api/health' })).json();
+    expect(rm).toEqual({ source: 'none', lastQueryOk: null });
+  });
 });
 
 describe('log do /api/health', () => {

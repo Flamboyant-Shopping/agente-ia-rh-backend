@@ -41,6 +41,7 @@ nano .env
 | `RETENTION_*` | Exclusão por prazo (seção 9). São seis; se faltar alguma, a API sobe e não exclui nada |
 | `KNOWLEDGE_SOURCE` | `database`: itens aprovados no banco, a fonte oficial (seção 11). `file` (padrão, também se faltar): `base.json` da imagem, só para emergência |
 | `KNOWLEDGE_COPY_MAX_AGE_HOURS` | Horas em que a base vale sem confirmação do banco. Se faltar, 72 |
+| `RM_*` | TOTVS RM, só para leitura (seção 13). Se faltarem, fica desligado |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
 Se o `.env` já existe, só acrescente a senha que faltar, sem mudar a outra. Faça isso antes de qualquer comando do compose: sem as duas, todos param com erro. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
@@ -592,3 +593,69 @@ sleep 40; curl http://10.0.0.93:5080/api/health                                #
 Entre os passos 5 e 6, pergunte "qual a operadora do vale?" no simulador: a resposta tem o `TESTE-56`. Depois do passo 6, na mesma conversa, pergunte de novo: ela volta sem ele.
 
 O histórico guarda as versões do teste para sempre. A partir daí, a carga da seção 10 não mexe mais nesse item.
+
+## 13. Fonte do TOTVS RM
+
+A API pode consultar o RM no SQL Server, só para leitura. Hoje há um assunto, férias, e **o chat ainda não usa esta fonte**: ligar ou desligar não muda nenhuma conversa.
+
+| `RM_SOURCE` | O que faz |
+| --- | --- |
+| `none` (padrão) | Desligada |
+| `simulated` | Pessoas fictícias, na coligada 99, sem conexão |
+| `sqlserver` | Banco do RM |
+
+**Antes de ligar**, peça a quem administra o SQL Server:
+
+- um usuário só para este sistema, com `SELECT` apenas em `dbo.PFUFERIAS`, `dbo.PFUFERIASPER`, `dbo.PFFINANC`, `dbo.PFMOVTEMP` e `dbo.PPARAM`, sem nenhum papel de escrita;
+- a liberação da porta do banco para o servidor da API;
+- a informação sobre o certificado do SQL Server: se ele é reconhecido ou foi gerado pelo próprio servidor.
+
+**1. Preencher o `.env`** do servidor, ainda com `RM_SOURCE=none`:
+
+| Variável | Valor |
+| --- | --- |
+| `RM_DB_HOST`, `RM_DB_NAME`, `RM_DB_USER`, `RM_DB_PASSWORD` | Obrigatórias com `sqlserver`. Senha com `$`, `#` ou espaço vai entre aspas simples |
+| `RM_DB_PORT` | Se faltar, 1433 |
+| `RM_DB_ENCRYPT` | Se faltar, `true`: conexão cifrada |
+| `RM_DB_TRUST_SERVER_CERTIFICATE` | Se faltar, `false`: o certificado precisa ser reconhecido. Com `true`, qualquer um é aceito, e a API não tem como saber se o servidor é o certo. Use só na rede interna |
+| `RM_TIMEOUT_MS` | Se faltar, 5000. Vale para abrir a conexão e para cada consulta |
+
+**2. Conferir antes de ligar.** O comando roda num contêiner à parte, com a fonte ligada só para ele:
+
+```bash
+docker compose run --rm --no-deps -T -e RM_SOURCE=sqlserver agente-rh-api node dist/scripts/check-rm.js; echo "saída: $?"
+```
+
+Esperado: `Conexão com o RM: ok`, o nome do banco, `Usuário: só lê` e saída 0. Com `PODE GRAVAR`, não ligue: peça a correção do usuário.
+
+**3. Comparar com a tela do RM.** Acrescente a coligada e a chapa, com os zeros à esquerda. O resultado tem dados reais: não o copie para chamados, conversas ou arquivos.
+
+```bash
+docker compose run --rm --no-deps -T -e RM_SOURCE=sqlserver agente-rh-api node dist/scripts/check-rm.js COLIGADA CHAPA; echo "saída: $?"
+```
+
+- **`nenhum período encontrado`:** a consulta deu certo e não trouxe linhas. A chapa pode não existir ou não ter período de férias a mostrar: o comando não diferencia os dois.
+- **`não calculado`:** a consulta não garante o valor naquela situação, e o motivo aparece ao lado. Não quer dizer zero.
+
+**4. Ligar.** Ponha `RM_SOURCE=sqlserver` no `.env`:
+
+```bash
+docker compose up -d --no-deps agente-rh-api
+docker compose exec -T agente-rh-api node dist/scripts/check-rm.js; echo "saída: $?"
+curl http://SERVIDOR:5080/api/health      # rm: source "sqlserver", lastQueryOk null
+```
+
+O `lastQueryOk` mostra se a última consulta **da API** deu certo. Fica `null` até a primeira, e o comando não conta, porque roda em outro processo. Enquanto o chat não usar o RM, ele continua `null`.
+
+**5. Desligar.** Ponha `RM_SOURCE=none` no `.env` e rode `docker compose up -d --no-deps agente-rh-api`. Os outros dados podem ficar. Para tirar o acesso de vez, apague a senha do `.env` e peça a remoção do usuário no SQL Server.
+
+**Se algo der errado:**
+
+| Situação | O que acontece |
+| --- | --- |
+| Falta algum dado obrigatório | A API não sobe, e `docker compose logs agente-rh-api` mostra o nome da variável. Preencha ou volte para `none` |
+| RM fora do ar | A API continua. A consulta responde "indisponível" e só tenta conectar de novo depois de 30 segundos |
+| O usuário pode gravar, ou não dá para conferir | Nada é consultado, e o log mostra `can-write` ou `access-check-failed`. Confere de novo depois de 30 segundos, sem reiniciar |
+| Permissão alterada com a API no ar | A conferência é feita a cada conjunto de conexões aberto, e não a cada consulta. Depois de mudar as permissões do usuário, rode `docker compose restart agente-rh-api` |
+
+O log de cada consulta (`docker compose logs agente-rh-api | grep '\[rm\]'`) tem só o assunto, o resultado, o motivo da falha e a duração. Nenhuma resposta do RM é gravada.
