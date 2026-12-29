@@ -704,12 +704,15 @@ O período não calculado, por exemplo por faltas a conferir, não aparece em ne
 | Em seguida, "vale" | A mesma pergunta | A mesma pergunta |
 | Em seguida, "os três" | Vale alimentação e "não aparece vale refeição nem vale transporte" | Os três, na mesma resposta |
 | Em seguida, "transporte" | O caminho de sempre, sem consultar o RM: a pergunta já foi respondida | O mesmo |
+| "meu vale" | "qual vale você quer consultar: alimentação, refeição ou transporte?" | A mesma pergunta |
+| "quais vales eu recebo?" | O mesmo que "os três" | O mesmo que "os três" |
+| "quais são os meus benefícios?" e "qual é o valor total dos meus benefícios?" | Vale alimentação R$ 1.222,00, plano odontológico R$ 87,65 de desconto, assiduidade R$ 213,45 e seguro de vida, sem total | Vale alimentação R$ 855,40, vale refeição R$ 366,60, vale transporte R$ 387,20 entregues e R$ 173,28 de desconto e plano odontológico R$ 262,95 de desconto, sem total |
 | "quanto desconta do meu vale transporte?" | "não encontrei vale transporte na sua folha de novembro de 2026" | Entregue R$ 387,20 e desconto R$ 173,28 |
 | "quanto eu pago no plano odontológico?" | Seu plano, R$ 87,65 | Seu plano, R$ 87,65, e dependentes, R$ 175,30 |
 | "quanto recebi de assiduidade?" | R$ 213,45 | "não encontrei assiduidade na sua folha" |
 | "eu tenho seguro de vida?" | "consta na sua folha", sem valor | "não encontrei seguro de vida na sua folha" |
 
-Com a Carla, qualquer uma responde "não encontrei … em uma folha recente". Com o Diego, "Não consegui consultar … agora".
+Com a Carla, as que consultam respondem "não encontrei … em uma folha recente", e a lista, "não encontrei benefícios em uma folha recente". Com o Diego, "Não consegui consultar … agora". "Meu vale" e "quanto é o meu vale?" recebem a pergunta "qual vale" em todos os perfis.
 
 Depois, com a Ana, confira o que não consulta o RM:
 

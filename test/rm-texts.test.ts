@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Benefit } from '../src/pipeline/benefit-question.js';
+import type { RequestedBenefits } from '../src/pipeline/benefit-question.js';
 import { messages } from '../src/pipeline/messages.js';
 import { toBenefitReply } from '../src/rm/benefit-reply.js';
 import { runRmCheck } from '../src/rm/rm-check.js';
@@ -9,7 +9,8 @@ import { SIMULATED_REGISTRATIONS, SimulatedRmSource } from '../src/rm/simulated-
 
 const UNNAMED_VALE = /\bvales?\b(?! (alimentação|refeição|transporte))/i;
 
-const ASKED: Benefit[][] = [
+const ASKED: RequestedBenefits[] = [
+  'all',
   ['food'], ['meal'], ['transport'], ['dental'], ['attendance'], ['life-insurance'],
   ['food', 'meal'], ['food', 'transport'], ['meal', 'transport'], ['food', 'meal', 'transport'],
 ];

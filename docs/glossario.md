@@ -188,6 +188,7 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | dias acumulados / saldo / dias a marcar | `accruedDays` / `balanceDays` / `daysToSchedule` | `DIAS_ACUMULADOS`, `SALDO`, `DIAS_A_MARCAR`; `null` quando não calculados |
 | dias usados / marcados / pedidos | `usedDays` / `scheduledDays` / `requestedDays` | `DIAS_USADOS`, `DIAS_MARCADOS`, `DIAS_PEDIDOS` |
 | pergunta sobre os próprios benefícios | `findOwnBenefitQuestion` / `BenefitQuestion` | em `src/pipeline/benefit-question.ts`; benefícios (`Benefit`) `food` (vale alimentação), `meal` (vale refeição), `transport`, `dental`, `attendance` e `life-insurance`; os três primeiros são `Allowance` |
+| benefícios pedidos / todos | `RequestedBenefits` / `all` | uma lista de `Benefit` ou todos os que aparecem na folha |
 | qual vale | `which-allowance` / `whichAllowance` / `findAllowanceChoice` | a pergunta a quem escreveu só "vale" e a resposta curta a ela, que só vale na mensagem seguinte |
 | pode consultar os dados | `canQueryOwnData` | em `src/rm/chat-source.ts`; confere a trava do chat sem consultar o RM |
 | resposta de benefícios | `toBenefitReply` / `BenefitReply` | textos em `messages.benefits`; `hasData`: o assunto perguntado está na folha |
