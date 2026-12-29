@@ -61,6 +61,12 @@ Todas são opcionais; sem o `.env`, a API sobe com os valores padrão e sem IA.
 | `VERIFICATION_TTL_MINUTES` | `30` | Conversa retomada do banco: se a última mensagem tiver esta idade ou mais, o histórico volta, mas o colaborador confirma os dados de novo |
 | `RETENTION_MODE` | sem padrão | Exclusão por prazo: `off`, `simulate` (só conta) ou `delete`. Com banco, ausente ou inválida, nada é excluído e o log mostra o erro |
 | `RETENTION_CONVERSATIONS_DAYS`, `RETENTION_GAPS_DAYS`, `RETENTION_ALERTS_DAYS`, `RETENTION_ATTEMPTS_DAYS`, `RETENTION_LLM_USAGE_DAYS` | sem padrão | Prazos em dias. No `.env.example`, os provisórios: 90, 180, 180, 30 e 365. Mínimo de 30 (7 nas tentativas). Com qualquer um ausente ou inválido, nada é excluído em nenhuma tabela |
+| `RM_SOURCE` | `none` | Consulta ao TOTVS RM: `none` (desligada), `simulated` (pessoas fictícias) ou `sqlserver`. O chat ainda não usa. Veja "TOTVS RM" |
+| `RM_DB_HOST`, `RM_DB_NAME`, `RM_DB_USER`, `RM_DB_PASSWORD` | vazias | Banco do RM. Obrigatórias só com `sqlserver`: faltando alguma, a API não sobe e diz qual |
+| `RM_DB_PORT` | `1433` | Porta do SQL Server |
+| `RM_DB_ENCRYPT` | `true` | Conexão cifrada |
+| `RM_DB_TRUST_SERVER_CERTIFICATE` | `false` | Com `true`, aceita qualquer certificado do servidor |
+| `RM_TIMEOUT_MS` | `5000` | Tempo máximo para abrir a conexão e para cada consulta |
 
 Os preços servem só para calcular o custo exibido; atualize-os se trocar de modelo.
 
@@ -143,6 +149,23 @@ PostgreSQL 15 com pgvector, acessado pelo Prisma 6.19.3. Guarda as conversas, as
 - **`prisma/migrations/`:** migrations em SQL. No servidor, o serviço `agente-rh-migrate` aplica as pendentes antes de a API subir. Nunca edite uma migration já aplicada: crie outra.
 - **`overrides` do `package.json`:** `deepmerge-ts` 8.0.3 e `effect` 3.22.6 corrigem falhas altas das versões que o Prisma 6.19.3 fixa. Reveja ao atualizar o Prisma.
 
+## TOTVS RM
+
+`src/rm/` consulta o RM no SQL Server, só para leitura. O primeiro assunto é férias. **O chat, a esteira e o Claude ainda não usam esta camada.**
+
+- **Resultado:** `ok`, `not-found` (nenhum período encontrado; não diz se a pessoa existe) ou `unavailable`. Falha do RM nunca derruba a API nem lança erro. Dias não calculados são `null`, nunca zero.
+- **Só leitura:** as consultas são constantes em `query-catalog.ts`, com parâmetros tipados. A cada pool aberto, a API confere os papéis e as permissões do usuário; se ele puder gravar, ou se a conferência falhar, nada é consultado.
+- **Conexão:** até 4 conexões, abertas no primeiro uso. Depois de uma falha, espera 30 segundos para tentar de novo.
+- **Privacidade:** o log tem só o assunto, o resultado, o motivo da falha e a duração. Nenhuma resposta é gravada. O campo `rm` do `/api/health` mostra a fonte (`source`) e se a última consulta deu certo (`lastQueryOk`).
+- **Fonte simulada:** coligada 99, com chapas ligadas aos perfis de demonstração, em `simulated-source.ts`.
+
+```powershell
+npm run rm:check               # conexão, banco e se o usuário só lê
+npm run rm:check -- 99 00101   # períodos de férias da coligada e da chapa
+```
+
+Como ligar no servidor: [docs/publicacao.md](docs/publicacao.md), seção 13.
+
 ## Testes
 
 ```powershell
@@ -192,7 +215,7 @@ Todos ficam sob o prefixo `/api`. Os erros sempre voltam em JSON, no formato `{ 
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| GET | `/health` | Situação da API, modo da LLM, modelo, gasto do dia, orçamento, se a última chamada ao Claude falhou e situação da exclusão por prazo |
+| GET | `/health` | Situação da API, modo da LLM, modelo, gasto do dia, orçamento, se a última chamada ao Claude falhou, situação da exclusão por prazo, base em uso e fonte do RM |
 | GET | `/perfis` | Perfis de demonstração, sem os dados de confirmação |
 | GET | `/base` | Itens da base e temas; com `?perfilId=`, só os itens liberados para aquele perfil |
 | GET | `/temas` | Os 9 temas, em ordem, com a situação de cada um |

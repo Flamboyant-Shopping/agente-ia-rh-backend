@@ -386,6 +386,19 @@ Convenções:
 | TC-180 | Descartar rascunho | Opção explícita e só rascunho | CT-213 | Alta | 1. Sem `--confirm`. Esperado: mostra e não apaga.<br>2. Com `--confirm`. Esperado: só o rascunho sai; item novo sai da lista.<br>3. Sem rascunho ou com ele trocado no meio. Esperado: recusa. | Automatizado | `knowledge-manage.test.ts` › "descartar um rascunho"; `knowledge-repository.test.ts` |
 | TC-181 | Inativação de emergência | Sem prévia, travas, histórico e medição depois | CT-214, CT-215 | Alta | 1. Sem motivo, motivo vazio ou junto com `--override-limits`. Esperado: recusa.<br>2. Com o modelo quebrado. Esperado: inativa sem usar o modelo, avisa e mostra o comando da medição.<br>3. Último item ou versão trocada no meio. Esperado: nada muda.<br>4. Histórico. Esperado: "SEM PRÉVIA", com o motivo.<br>5. `inactivate` normal com o modelo quebrado. Esperado: erro que cita `--skip-preview`.<br>6. `preview --without-item` do item inativo. Esperado: base atual medida, nada gravado. | Automatizado | `knowledge-manage.test.ts` › "inativar sem prévia, na emergência"; `knowledge-repository.test.ts`; `knowledge-migration.test.ts` |
 
+### 1.39 Consulta ao TOTVS RM
+
+| ID | Resumo | Descrição | CT | Prioridade | Etapas e resultado esperado | Tipo | Referência |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TC-182 | Configuração do RM | Padrões e variáveis obrigatórias | CT-216 | Alta | 1. Sem variáveis e com elas vazias. Esperado: `none` e os padrões.<br>2. Com `sqlserver`, tirar uma obrigatória por vez. Esperado: erro só com o nome dela. | Automatizado | `rm-env.test.ts` |
+| TC-183 | Linhas de férias | Colunas, situações, null e datas | CT-217 | Alta | 1. Traduzir cada situação e uma desconhecida. Esperado: dias calculados `null` quando não é ok.<br>2. Traduzir em três fusos. Esperado: o mesmo dia.<br>3. Linhas fora do formato. Esperado: recusadas. | Automatizado | `rm-vacation-rows.test.ts` |
+| TC-184 | Catálogo de consultas | Só leitura e tabelas permitidas | CT-218 | Alta | 1. Percorrer o catálogo. Esperado: começa com SELECT ou WITH, sem palavra de escrita, só tabelas permitidas com `dbo`.<br>2. Procurar quem usa o RM. Esperado: só o app, o health e o comando. | Automatizado | `rm-query-catalog.test.ts` |
+| TC-185 | Conexão com o RM | Pool, tipos, falhas e espera | CT-218, CT-219 | Alta | 1. Abrir com a biblioteca falsa. Esperado: até 4 conexões, tempos limite, Int e VarChar(16).<br>2. Falhar ao conectar e no meio da consulta. Esperado: indisponível, 30 segundos de espera e um pool novo.<br>3. Três consultas juntas. Esperado: uma conexão e uma conferência.<br>4. Fechar durante a abertura. Esperado: o pool é fechado. | Automatizado | `rm-connection.test.ts`, `rm-sqlserver-source.test.ts` |
+| TC-186 | Conferência de acesso | Usuário que pode gravar e conferência que falha | CT-220 | Alta | 1. Cada papel ou permissão positivo, um por vez. Esperado: nada consultado.<br>2. Erro, linha a menos e resposta nula. Esperado: nada consultado.<br>3. Recriar o pool. Esperado: conferência refeita. | Automatizado | `rm-sqlserver-source.test.ts` › "conferência de acesso", "falha de conexão" |
+| TC-187 | Log e health do RM | Sem dados pessoais | CT-221 | Alta | 1. Consultar com sucesso e com cada falha. Esperado: só assunto, resultado, motivo e duração.<br>2. Abrir o `/api/health` antes e depois de consultas. Esperado: `null`, `false` e `true`, sem consultar o RM. | Automatizado | `rm-monitoring.test.ts`, `routes/health.test.ts` |
+| TC-188 | Fonte simulada e comando | Situações fictícias e textos | CT-222 | Alta | 1. Consultar as chapas fictícias. Esperado: todas as situações.<br>2. Rodar o comando com cada situação. Esperado: textos em português, código de saída certo e nenhuma consulta se o usuário puder gravar. | Automatizado | `rm-simulated-source.test.ts`, `rm-check.test.ts` |
+| TC-189 | RM no servidor | Conexão, permissões e valores de verdade | CT-216 a CT-222 | Alta | Seguir a seção 13 de `docs/publicacao.md` e comparar com a tela do RM. Esperado: o descrito em cada passo. | Manual | `docs/publicacao.md`, seção 13 |
+
 ## 2. Matriz de rastreabilidade CT × TC
 
 | CT | TC | CT | TC | CT | TC | CT | TC |
@@ -443,7 +456,9 @@ Convenções:
 | CT-201 | TC-171, TC-178 | CT-202 | TC-171, TC-178 | CT-203 | TC-172, TC-178 | CT-204 | TC-173, TC-178 |
 | CT-205 | TC-173, TC-178 | CT-206 | TC-174, TC-178 | CT-207 | TC-174, TC-178 | CT-208 | TC-175, TC-178 |
 | CT-209 | TC-176, TC-178 | CT-210 | TC-177 | CT-211 | TC-179, TC-178 | CT-212 | TC-179, TC-178 |
-| CT-213 | TC-180, TC-178 | CT-214 | TC-181, TC-178 | CT-215 | TC-181, TC-178 | | |
+| CT-213 | TC-180, TC-178 | CT-214 | TC-181, TC-178 | CT-215 | TC-181, TC-178 | CT-216 | TC-182, TC-189 |
+| CT-217 | TC-183, TC-189 | CT-218 | TC-184, TC-185, TC-189 | CT-219 | TC-185, TC-189 | CT-220 | TC-186, TC-189 |
+| CT-221 | TC-187, TC-189 | CT-222 | TC-188, TC-189 | | | | |
 
 ## 3. Condições sem caso de teste
 
@@ -453,9 +468,9 @@ Nenhuma. As duas condições apontadas na primeira versão (CT-16 sem caso e CT-
 
 | Item | Quantidade |
 | --- | --- |
-| Condições de teste | 215 |
-| Casos de teste | 181 |
-| Automatizados | 150 |
-| Manuais | 31 |
-| Prioridade Alta | 133 |
+| Condições de teste | 222 |
+| Casos de teste | 189 |
+| Automatizados | 157 |
+| Manuais | 32 |
+| Prioridade Alta | 141 |
 | Condições sem caso | 0 |

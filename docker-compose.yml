@@ -100,6 +100,16 @@ services:
       RETENTION_ALERTS_DAYS: ${RETENTION_ALERTS_DAYS:-}
       RETENTION_ATTEMPTS_DAYS: ${RETENTION_ATTEMPTS_DAYS:-}
       RETENTION_LLM_USAGE_DAYS: ${RETENTION_LLM_USAGE_DAYS:-}
+      # TOTVS RM, só para leitura. Com sqlserver e algum dado do banco faltando, a API não sobe e o log diz qual
+      RM_SOURCE: ${RM_SOURCE:-none}
+      RM_DB_HOST: ${RM_DB_HOST:-}
+      RM_DB_PORT: ${RM_DB_PORT:-1433}
+      RM_DB_NAME: ${RM_DB_NAME:-}
+      RM_DB_USER: ${RM_DB_USER:-}
+      RM_DB_PASSWORD: ${RM_DB_PASSWORD:-}
+      RM_DB_ENCRYPT: ${RM_DB_ENCRYPT:-true}
+      RM_DB_TRUST_SERVER_CERTIFICATE: ${RM_DB_TRUST_SERVER_CERTIFICATE:-false}
+      RM_TIMEOUT_MS: ${RM_TIMEOUT_MS:-5000}
     depends_on:
       agente-rh-migrate:
         condition: service_completed_successfully

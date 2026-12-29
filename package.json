@@ -25,7 +25,8 @@
     "knowledge:load": "tsx src/scripts/load-knowledge-base.ts",
     "knowledge:check": "tsx src/scripts/check-knowledge-base.ts",
     "knowledge:compare": "tsx src/scripts/compare-knowledge-base.ts",
-    "knowledge:manage": "tsx src/scripts/manage-knowledge-base.ts"
+    "knowledge:manage": "tsx src/scripts/manage-knowledge-base.ts",
+    "rm:check": "tsx src/scripts/check-rm.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",
@@ -37,10 +38,12 @@
     "@prisma/client": "6.19.3",
     "dotenv": "^18.0.8",
     "fastify": "^5.12.7",
+    "mssql": "^12.8.9",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@types/mssql": "^12.3.2",
     "@types/node": "^24.19.5",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",

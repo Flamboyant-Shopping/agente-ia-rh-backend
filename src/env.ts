@@ -1,6 +1,23 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+/** Vazia ou só com espaços vale como ausente */
+const blankAsMissing = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
+
+const optionalText = z.preprocess(blankAsMissing, z.string().optional());
+
+const booleanText = (defaultValue: 'true' | 'false') =>
+  z.preprocess(
+    blankAsMissing,
+    z
+      .enum(['true', 'false'])
+      .default(defaultValue)
+      .transform((value) => value === 'true'),
+  );
+
+/** Obrigatórias só com RM_SOURCE=sqlserver */
+const RM_DATABASE_VARIABLES = ['RM_DB_HOST', 'RM_DB_NAME', 'RM_DB_USER', 'RM_DB_PASSWORD'] as const;
+
 // Esquema das variáveis de ambiente aceitas pela API (exportado para o teste que compara com o .env.example)
 export const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3333),
@@ -76,7 +93,26 @@ export const envSchema = z.object({
   RETENTION_ALERTS_DAYS: z.string().optional(),
   RETENTION_ATTEMPTS_DAYS: z.string().optional(),
   RETENTION_LLM_USAGE_DAYS: z.string().optional(),
+  // TOTVS RM, só para leitura (src/rm/): none (desligado), simulated (pessoas fictícias) ou sqlserver
+  RM_SOURCE: z.preprocess(blankAsMissing, z.enum(['none', 'simulated', 'sqlserver']).default('none')),
+  RM_DB_HOST: optionalText,
+  RM_DB_PORT: z.preprocess(blankAsMissing, z.coerce.number().int().min(1).max(65535).default(1433)),
+  RM_DB_NAME: optionalText,
+  RM_DB_USER: optionalText,
+  RM_DB_PASSWORD: optionalText,
+  RM_DB_ENCRYPT: booleanText('true'),
+  // true aceita qualquer certificado: a conexão é cifrada, mas não confirma que o servidor é o certo
+  RM_DB_TRUST_SERVER_CERTIFICATE: booleanText('false'),
+  // Tempo máximo para abrir a conexão e para cada consulta
+  RM_TIMEOUT_MS: z.preprocess(blankAsMissing, z.coerce.number().int().positive().default(5000)),
   NODE_ENV: z.string().default('development'),
+}).superRefine((values, context) => {
+  if (values.RM_SOURCE !== 'sqlserver') return;
+  for (const name of RM_DATABASE_VARIABLES) {
+    if (values[name] === undefined) {
+      context.addIssue({ code: 'custom', path: [name], message: 'obrigatória com RM_SOURCE=sqlserver' });
+    }
+  }
 });
 
 const resultado = envSchema.safeParse(process.env);

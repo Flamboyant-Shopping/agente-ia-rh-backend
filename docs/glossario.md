@@ -150,11 +150,34 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | contrato | `contractType` | valores em "Valores" |
 | área (do colaborador) | `department` | |
 | unidade | `unit` | |
-| coligada | `company` / `companyCode` | ainda não existe; virá da sincronização com o RM (`CODCOLIGADA`) |
+| coligada | `company` / `companyCode` | número; no RM, `CODCOLIGADA`. A fictícia é a 99 |
+| chapa | `employeeNumber` | texto, com os zeros à esquerda; no RM, `CHAPA`. Com a coligada, `EmployeeKey` |
 | público do item | `audience` | |
 | buscar perfil | `findEmployee` | |
 | itens para o perfil / filtro de público | `itemsForEmployee` / `audienceFilter` | |
 | controle por perfil | `employeeControl` | tentativas, bloqueio e limite por minuto |
+
+## TOTVS RM
+
+Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-catalog.ts`) e na tradução das linhas (`vacation-rows.ts`).
+
+| Português | Código | Observação |
+|---|---|---|
+| fonte do RM | `RmSource` | `NoRmSource`, `SimulatedRmSource` e `SqlServerRmSource`; a escolha é a variável `RM_SOURCE`, em `createRmSource` |
+| resultado da consulta | `RmResult` | `ok`, `not-found` (nenhum registro encontrado) ou `unavailable`, com o motivo em `RmUnavailableReason` |
+| catálogo de consultas | `RM_QUERIES` / `CatalogQuery` | tabelas permitidas em `RM_TABLES` |
+| conexão com o RM | `RmConnection` / `connectSqlServer` | único lugar que usa a biblioteca `mssql` |
+| conferência de acesso | `accessCheck` / `checkAccess` | `read-only` ou `can-write` |
+| espera para tentar de novo | `RETRY_DELAY_MS` | 30 segundos |
+| fonte com log e situação | `MonitoredRmSource` / `RmStatus` | campo `rm` do `GET /api/health`: `source` e `lastQueryOk` |
+| comando de conferência | `runRmCheck` | comando `rm:check` |
+| chapa fictícia | `SimulatedRegistration` | `isPrimary` marca a principal do perfil |
+| período de férias (aquisitivo) | `VacationPeriod` | `findVacationPeriods`, traduzido por `toVacationPeriods` |
+| início / fim / período completo | `startDate` / `endDate` / `isComplete` | `INICIO_PERIODO`, `FIM_PERIODO`, `PERIODO_COMPLETO` |
+| data de referência | `referenceDate` | `DATA_REFERENCIA`: fim da competência da folha |
+| situação do cálculo | `calculationStatus` | `SITUACAO_CALCULO`; valores em "Valores" |
+| dias acumulados / saldo / dias a marcar | `accruedDays` / `balanceDays` / `daysToSchedule` | `DIAS_ACUMULADOS`, `SALDO`, `DIAS_A_MARCAR`; `null` quando não calculados |
+| dias usados / marcados / pedidos | `usedDays` / `scheduledDays` / `requestedDays` | `DIAS_USADOS`, `DIAS_MARCADOS`, `DIAS_PEDIDOS` |
 
 ## Base de conhecimento
 
@@ -277,6 +300,7 @@ Outros termos para itens futuros: Vale Alimentação sozinho `food-allowance`, V
 | situação da versão do item (banco) | rascunho, aprovada, inativa | `draft`, `approved`, `inactive` |
 | origem da versão do item (banco) | carga do base.json, alteração por fora dela | `base_json`, `manual` |
 | resultado da carga por item | novo, versão nova, igual, conflito, fora do arquivo | `create`, `update`, `unchanged`, `conflict`, `missing` |
+| situação do cálculo de férias (RM) | `OK`, `COMPETENCIA_ATRASADA`, `PERIODO_FORA_DO_PADRAO`, `SITUACAO_NAO_TESTADA`, `FALTAS_A_CONFERIR` | `ok`, `stale-payroll-period`, `non-standard-period`, `unsupported-status`, `absences-to-review` |
 | temas internos | `conducao`, `fora-de-escopo`, `dado-pessoal` | `conversation-flow`, `out-of-scope`, `personal-data` |
 | situação do tema | `piloto`, `a-preencher`, `aguarda-definicoes` | `pilot`, `pending-content`, `awaiting-decisions` |
 | nível | `auxiliar`, `assistente`, `encarregado`, `lider`, `analista`, `coordenador`, `gerente`, `estagiario` | `aide`, `assistant`, `supervisor`, `team-lead`, `analyst`, `coordinator`, `manager`, `intern` |
@@ -364,7 +388,7 @@ O `message` é o texto em português de hoje.
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `KNOWLEDGE_COPY_MAX_AGE_HOURS`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `KNOWLEDGE_COPY_MAX_AGE_HOURS`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `RM_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|
@@ -393,7 +417,7 @@ O valor `hibrido` de `RETRIEVER` passa a ser `hybrid`. Na etapa das variáveis, 
 | `avaliar:busca` | `eval:search` |
 | `avaliar:ponta-a-ponta` | `eval:e2e` |
 
-Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`, `knowledge:load`, `knowledge:check`, `knowledge:compare`.
+Ficam: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:rag`, `eval:search-reference`, `knowledge:load`, `knowledge:check`, `knowledge:compare`, `rm:check`.
 
 ## Pastas e arquivos
 

@@ -19,6 +19,9 @@ import { KnowledgeSync, setKnowledgeSync } from './knowledge/knowledge-sync.js';
 import { setGenerator } from './pipeline/pipeline.js';
 import { isConversationExpired, parseRetentionPolicy, type RetentionEnv } from './retention/policy.js';
 import { RetentionJob, setRetentionJob } from './retention/retention-job.js';
+import { createRmSource } from './rm/create-rm-source.js';
+import { MonitoredRmSource, setRmSource } from './rm/monitored-source.js';
+import type { RmSource } from './rm/rm-source.js';
 import { healthRoutes } from './routes/health.js';
 import { knowledgeBaseRoutes } from './routes/knowledge-base.js';
 import { chatRoutes } from './routes/chat.js';
@@ -38,6 +41,8 @@ interface OpcoesApp {
   database?: { url: string; createClient: DatabaseClientFactory };
   /** Configuração da exclusão por prazo, para os testes; sem ela, as variáveis RETENTION_* */
   retention?: RetentionEnv;
+  /** Fonte do RM, para os testes; sem ela, a de RM_SOURCE */
+  rmSource?: RmSource;
 }
 
 /** Espera máxima pelo banco antes de atender: depois disso, a conciliação termina em segundo plano */
@@ -166,6 +171,14 @@ export async function buildApp(opcoes: OpcoesApp = {}) {
     estado.shutdown();
     await estado.waitForWrites();
   });
+
+  // RM, só para leitura. Nada aqui conecta: o pool abre na primeira consulta. O chat ainda não usa esta fonte
+  const rmSource = new MonitoredRmSource(opcoes.rmSource ?? createRmSource(env), {
+    info: (fields, message) => app.log.info(fields, message),
+    warn: (fields, message) => app.log.warn(fields, message),
+  });
+  setRmSource(rmSource);
+  app.addHook('onClose', () => rmSource.close());
 
   registerErrorHandlers(app);
   await app.register(cors, { origin: env.CORS_ORIGIN });

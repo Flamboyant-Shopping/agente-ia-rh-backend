@@ -1,0 +1,85 @@
+import type {
+  EmployeeKey,
+  RmAccess,
+  RmResult,
+  RmSource,
+  RmSourceKind,
+  RmSubject,
+  RmUnavailableReason,
+  VacationPeriod,
+} from './rm-source.js';
+
+/** O que o log de uma consulta pode ter: nunca chapa, nome, datas, saldos, SQL, servidor, usuário ou senha */
+export interface RmLogFields {
+  subject: RmSubject;
+  outcome: RmResult<unknown>['status'];
+  reason?: RmUnavailableReason;
+  durationMs: number;
+}
+
+export interface RmLogger {
+  info(fields: RmLogFields, message: string): void;
+  warn(fields: RmLogFields, message: string): void;
+}
+
+/** Situação para o /api/health */
+export interface RmStatus {
+  source: RmSourceKind;
+  /** null antes da primeira consulta. "Nenhum registro encontrado" é consulta que deu certo */
+  lastQueryOk: boolean | null;
+}
+
+/** Fonte usada pela API: registra cada consulta no log e guarda só se a última deu certo, nunca a resposta */
+export class MonitoredRmSource implements RmSource {
+  readonly kind: RmSourceKind;
+  private lastQueryOk: boolean | null = null;
+
+  constructor(
+    private readonly source: RmSource,
+    private readonly logger: RmLogger,
+  ) {
+    this.kind = source.kind;
+  }
+
+  status(): RmStatus {
+    return { source: this.kind, lastQueryOk: this.lastQueryOk };
+  }
+
+  findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
+    return this.monitor('vacation', () => this.source.findVacationPeriods(key));
+  }
+
+  checkAccess(): Promise<RmAccess> {
+    return this.source.checkAccess();
+  }
+
+  close(): Promise<void> {
+    return this.source.close();
+  }
+
+  private async monitor<T>(subject: RmSubject, run: () => Promise<RmResult<T>>): Promise<RmResult<T>> {
+    const startedAt = performance.now();
+    // As fontes não lançam erro. Se uma lançar, por defeito, quem chamou não recebe, e o erro não vai para o log
+    const result = await run().catch((): RmResult<T> => ({ status: 'unavailable', reason: 'query-failed' }));
+    const durationMs = Math.round(performance.now() - startedAt);
+    this.lastQueryOk = result.status !== 'unavailable';
+    if (result.status === 'unavailable') {
+      this.logger.warn({ subject, outcome: result.status, reason: result.reason, durationMs }, '[rm] query failed');
+    } else {
+      this.logger.info({ subject, outcome: result.status, durationMs }, '[rm] query finished');
+    }
+    return result;
+  }
+}
+
+let current: MonitoredRmSource | undefined;
+
+/** Define a fonte usada pela API */
+export function setRmSource(source: MonitoredRmSource | undefined) {
+  current = source;
+}
+
+/** Não consulta o RM */
+export function rmStatus(): RmStatus {
+  return current?.status() ?? { source: 'none', lastQueryOk: null };
+}

@@ -274,13 +274,18 @@ describe('avaliação com o Claude', () => {
 
 describe('isolamento das avaliações', () => {
   it('tira o banco e usa a busca híbrida, mas respeita o RETRIEVER do terminal', () => {
-    const target: NodeJS.ProcessEnv = { DATABASE_URL: 'postgresql://exemplo', KNOWLEDGE_SOURCE: 'database' };
+    const target: NodeJS.ProcessEnv = {
+      DATABASE_URL: 'postgresql://exemplo',
+      KNOWLEDGE_SOURCE: 'database',
+      RM_SOURCE: 'sqlserver',
+    };
     isolateEnvironment(target, { ANTHROPIC_API_KEY: '' });
     expect(target).toMatchObject({
       DATABASE_URL: '',
       KNOWLEDGE_SOURCE: 'file',
       ANTHROPIC_API_KEY: '',
       RETENTION_MODE: 'off',
+      RM_SOURCE: 'none',
       RETRIEVER: 'hibrido',
     });
 

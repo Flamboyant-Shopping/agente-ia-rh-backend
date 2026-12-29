@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { employees } from '../src/data/loader.js';
+import type { VacationPeriod } from '../src/rm/rm-source.js';
+import { SIMULATED_REGISTRATIONS, SimulatedRmSource } from '../src/rm/simulated-source.js';
+
+const source = new SimulatedRmSource();
+const find = (employeeNumber: string, companyCode = 99) => source.findVacationPeriods({ companyCode, employeeNumber });
+
+const periods: VacationPeriod[] = SIMULATED_REGISTRATIONS.flatMap(({ vacation }) =>
+  vacation.status === 'ok' ? vacation.data : [],
+);
+
+describe('fonte simulada do RM', () => {
+  it('usa a coligada 99, chapas únicas de 5 dígitos com zero à esquerda e uma principal por perfil cadastrado', () => {
+    const numbers = SIMULATED_REGISTRATIONS.map(({ employeeNumber }) => employeeNumber);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    for (const { companyCode, employeeNumber } of SIMULATED_REGISTRATIONS) {
+      expect(companyCode).toBe(99);
+      expect(employeeNumber).toMatch(/^0\d{4}$/);
+    }
+    const registered = employees.filter(({ cadastrado }) => cadastrado).map(({ id }) => id);
+    const primary = SIMULATED_REGISTRATIONS.filter(({ isPrimary }) => isPrimary).map(({ employeeId }) => employeeId);
+    expect(primary.sort()).toEqual([...registered].sort());
+    for (const { employeeId } of SIMULATED_REGISTRATIONS) expect(registered).toContain(employeeId);
+  });
+
+  it('período completo com saldo', async () => {
+    expect(await find('00101')).toMatchObject({ status: 'ok', data: [{ isComplete: true, balanceDays: 20 }] });
+  });
+
+  it('dois períodos ao mesmo tempo, do mais antigo para o mais novo', async () => {
+    expect(await find('00102')).toMatchObject({
+      status: 'ok',
+      data: [
+        { startDate: '2025-08-01', isComplete: true },
+        { startDate: '2026-08-01', isComplete: false },
+      ],
+    });
+  });
+
+  it('saldo marcado, saldo zerado e férias pedidas', async () => {
+    expect(await find('00201')).toMatchObject({ data: [{ balanceDays: 30, scheduledDays: 30, daysToSchedule: 0 }] });
+    expect(await find('00202')).toMatchObject({ data: [{ balanceDays: 0, usedDays: 30 }] });
+    expect(await find('00203')).toMatchObject({ data: [{ requestedDays: 15, scheduledDays: 0, daysToSchedule: 30 }] });
+  });
+
+  it('cobre todas as situações do cálculo, com null só quando não é ok', () => {
+    expect(new Set(periods.map(({ calculationStatus }) => calculationStatus))).toEqual(
+      new Set(['ok', 'stale-payroll-period', 'non-standard-period', 'unsupported-status', 'absences-to-review']),
+    );
+    for (const period of periods) {
+      const values = [period.accruedDays, period.balanceDays, period.daysToSchedule];
+      if (period.calculationStatus === 'ok') {
+        expect(values).not.toContain(null);
+        expect(period.balanceDays).toBe(period.accruedDays! - period.usedDays);
+        expect(period.daysToSchedule).toBe(Math.max(period.balanceDays! - period.scheduledDays, 0));
+      } else {
+        expect(values).toEqual([null, null, null]);
+      }
+    }
+  });
+
+  it('não encontrada e RM indisponível', async () => {
+    for (const result of [find('00103'), find('00104'), find('09999'), find('00101', 1), find('101')]) {
+      expect(await result).toEqual({ status: 'not-found' });
+    }
+    expect(await find('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
+  });
+
+  it('alterar o resultado não muda os dados simulados', async () => {
+    const first = await find('00101');
+    if (first.status === 'ok') first.data[0]!.balanceDays = 0;
+    expect(await find('00101')).toMatchObject({ data: [{ balanceDays: 20 }] });
+  });
+});
