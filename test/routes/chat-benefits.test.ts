@@ -6,8 +6,7 @@ import { messages } from '../../src/pipeline/messages.js';
 import type { ChatOutput } from '../../src/pipeline/pipeline.js';
 import { clearRecords, listAlerts, listGaps } from '../../src/pipeline/records.js';
 import { clearSessions, getSession, PRIVATE_QUESTIONS } from '../../src/pipeline/sessions.js';
-import type { RmSource, RmSourceKind } from '../../src/rm/rm-source.js';
-import { SimulatedRmSource } from '../../src/rm/simulated-source.js';
+import type { RmSourceKind } from '../../src/rm/rm-source.js';
 import { MemoryStateStorage } from '../../src/storage/memory-storage.js';
 import { confirmacaoCerta } from '../helpers/app.js';
 import { montarGeradorFalso } from '../helpers/fake-chat.js';
@@ -15,6 +14,7 @@ import { MemoryConversationRepository } from '../helpers/memory-conversations.js
 import { MemoryPublishedKnowledge } from '../helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from '../helpers/memory-records.js';
 import { MemoryRetentionRepository } from '../helpers/memory-retention.js';
+import { observedRmSource } from '../helpers/rm-source.js';
 
 // Benefícios da própria pessoa pelo POST /api/chat, com a fonte simulada, o banco em memória e o Claude falso.
 // Os textos de cada situação estão em rm-benefit-reply.test.ts
@@ -73,24 +73,9 @@ let repository: MemoryConversationRepository;
 let stateStorage: MemoryStateStorage;
 
 async function start(kind: RmSourceKind = 'simulated') {
-  const simulated = new SimulatedRmSource();
-  const rmSource: RmSource = {
-    kind,
-    findVacationPeriods: (key) => {
-      queries += 1;
-      return simulated.findVacationPeriods(key);
-    },
-    findBenefits: (key) => {
-      queries += 1;
-      return simulated.findBenefits(key);
-    },
-    findPayment: (key) => {
-      queries += 1;
-      return simulated.findPayment(key);
-    },
-    checkAccess: () => simulated.checkAccess(),
-    close: async () => {},
-  };
+  const rmSource = observedRmSource(kind, () => {
+    queries += 1;
+  });
   app = await buildApp({
     logger: false,
     gerador,
@@ -142,6 +127,13 @@ async function identify(perfilId: string): Promise<string> {
   const { sessaoId } = await send(perfilId, 'oi');
   expect((await send(perfilId, confirmacaoCerta(perfilId), sessaoId)).estadoSessao).toBe('identificado');
   return sessaoId;
+}
+
+/** Depois de reiniciar, a identificação pelo RM se perde: a pessoa confirma de novo, na mesma conversa */
+async function identifyAgain(perfilId: string, sessaoId: string) {
+  expect((await send(perfilId, 'oi', sessaoId)).respostas).toEqual([messages.askVerification]);
+  const output = await send(perfilId, confirmacaoCerta(perfilId), sessaoId);
+  expect(output).toMatchObject({ sessaoId, estadoSessao: 'identificado' });
 }
 
 beforeEach(async () => {
@@ -214,7 +206,7 @@ describe('resposta com os dados do RM', () => {
       `Obrigado, Ana! Dados confirmados.\n\nO seguro de vida consta na sua folha de novembro de 2026.${CLOSING}`,
     ]);
     await close();
-    expect(repository.messagesOf(sessaoId).at(-1)?.text).toBe(`Obrigado, Ana! Dados confirmados. ${STORED}`);
+    expect(repository.messagesOf(sessaoId).at(-1)?.text).toBe(`Obrigado, [NOME]! Dados confirmados. ${STORED}`);
   });
 });
 
@@ -316,8 +308,10 @@ describe('quando a pessoa não diz qual vale', () => {
   it('continua valendo depois de reiniciar, e nada vai para o Claude', async () => {
     const sessaoId = await askWhich('bruno', 'Bruno');
     await restart();
+    await identifyAgain('bruno', sessaoId);
     expect((await send('bruno', 'os dois', sessaoId)).respostas[0]).toContain('- Total dos dois: R$ 1.222,00');
     await restart();
+    await identifyAgain('bruno', sessaoId);
     await send('bruno', TO_CLAUDE, sessaoId);
     expect(resposta).toHaveBeenCalled();
     for (const secret of [MY_VALE, WHICH('Bruno'), STORED, ...Object.values(PRIVATE_QUESTIONS)]) {
@@ -345,9 +339,11 @@ describe('quando a pessoa não diz qual vale', () => {
   });
 
   it.each(['none', 'sqlserver'] as const)('com %s, não pergunta nem aceita a resposta curta', async (kind) => {
-    const sessaoId = await askWhich('ana', 'Ana');
-    // A pergunta foi feita com simulated, e a fonte mudou antes da resposta
+    // A fonte mudou depois da pergunta: a conversa era de um celular do RM e não é retomada
+    const previous = await askWhich('ana', 'Ana');
     await restart(kind);
+    expect((await send('ana', 'transporte', previous)).sessaoId).not.toBe(previous);
+    const sessaoId = await identify('ana');
     expect((await send('ana', 'transporte', sessaoId)).camada).not.toBe(4);
     const output = await send('ana', MY_VALE, sessaoId);
     expect(output.camada).not.toBe(4);
@@ -386,6 +382,7 @@ describe('lista de vales e de benefícios', () => {
     expect(getSession(sessaoId)?.history.at(-1)).toMatchObject({ question: PRIVATE_QUESTIONS.benefits, replies: [STORED] });
     await restart();
     expectNoPrivateData([[...repository.conversations.values()], repository.messages]);
+    await identifyAgain('bruno', sessaoId);
     await send('bruno', TO_CLAUDE, sessaoId);
     expect(resposta).toHaveBeenCalled();
     expect(sentToClaude()).not.toContain(ALL);
@@ -517,6 +514,7 @@ describe('privacidade', () => {
     await send('bruno', VALE, sessaoId);
     const [reply] = (await send('bruno', question, sessaoId)).respostas;
     await restart();
+    await identifyAgain('bruno', sessaoId);
 
     await send('bruno', TO_CLAUDE, sessaoId);
     expect(resposta).toHaveBeenCalled();
@@ -562,6 +560,7 @@ describe('privacidade', () => {
     expect((await send('bruno', 'e quando vence?', sessaoId)).perguntaReescrita).toBeUndefined();
     await send('bruno', DENTAL, sessaoId);
     await restart();
+    await identifyAgain('bruno', sessaoId);
     expect((await send('bruno', 'e quando vence?', sessaoId)).perguntaReescrita).toBeUndefined();
     expect(texto).not.toHaveBeenCalled();
   });

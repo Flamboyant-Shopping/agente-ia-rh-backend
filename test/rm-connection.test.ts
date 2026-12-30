@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('mssql', () => ({
   default: {
     Int: 'Int',
+    Date: 'Date',
     VarChar: (length: number) => `VarChar(${length})`,
     ConnectionPool: class {
       constructor(config: Record<string, unknown>) {
@@ -92,6 +93,22 @@ describe('conexão com o SQL Server', () => {
       ['companyCode', 'Int', 99],
       ['employeeNumber', 'VarChar(16)', '00101'],
     ]);
+  });
+
+  it('a data vai com o tipo Date, à meia-noite em UTC: o mesmo dia em qualquer fuso', async () => {
+    const connection = await connectSqlServer(SETTINGS);
+    await connection.run('employmentLinks', {
+      areaCode: '62',
+      lastDigits: '00000001',
+      birthDate: '1990-03-12',
+      cpfPrefix: '012',
+    });
+    expect(fake.texts).toEqual([RM_QUERIES.employmentLinks.text]);
+    expect(fake.inputs).toHaveLength(4);
+    expect(fake.inputs).toContainEqual(['areaCode', 'VarChar(16)', '62']);
+    expect(fake.inputs).toContainEqual(['lastDigits', 'VarChar(16)', '00000001']);
+    expect(fake.inputs).toContainEqual(['birthDate', 'Date', new Date('1990-03-12T00:00:00.000Z')]);
+    expect(fake.inputs).toContainEqual(['cpfPrefix', 'VarChar(16)', '012']);
   });
 
   it('a falha sai só com o motivo, sem a mensagem do driver', async () => {

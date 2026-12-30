@@ -1,9 +1,10 @@
 import { findEmployee } from '../data/loader.js';
-import type { Employee, KnowledgeItem } from '../domain/types.js';
+import { isPendingEmployee, type Employee, type KnowledgeItem } from '../domain/types.js';
 import { currentKnowledgeBase, type KnowledgeBase } from '../knowledge/knowledge-base.js';
 import { earliestDay, isContentTurn, memoryFor, type MemoryView } from '../rag/memory.js';
 import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
-import { passesGenerated, type RankedItem } from './search.js';
+import { acceptsOffer, choosePendingQuestion, describePendingQuestions, type PendingTopic } from './pending-questions.js';
+import { passesGenerated, searchItems, type RankedItem } from './search.js';
 import { layer1Control } from './layers/layer1-control.js';
 import { layer2Identification } from './layers/layer2-identification.js';
 import { layer3HumanAgent } from './layers/layer3-human-agent.js';
@@ -19,9 +20,12 @@ import { hasFollowUpSignal, isFollowUp, mentionsTopic } from './conversation.js'
 import { env } from '../env.js';
 import { countMessages, isLocked, recordMessage } from './employee-control.js';
 import { createGenerator, type LlmCall, type AnswerGenerator, type LlmInfo } from './generator.js';
+import { toContact } from './identification.js';
+import { identityOf } from './identities.js';
 import { messages } from './messages.js';
 import { normalizeText } from './normalize.js';
 import {
+  isVerifiedSession,
   OMITTED_MESSAGE,
   previousPrivateSubject,
   previousQuestion,
@@ -34,7 +38,8 @@ import {
 } from './sessions.js';
 import { openSession, recordExchange } from './conversation-persistence.js';
 import { recordLlmUsage } from './records.js';
-import { cleanText, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
+import { withoutOwnName, withOwnName } from '../security/own-name.js';
+import { toStorablePendingQuestion, toStorableReply, toStorableText } from '../security/storable-text.js';
 import { hasVerificationData, withoutVerificationData } from '../security/verification-data.js';
 
 const LAYERS: { name: string; run: Layer }[] = [
@@ -84,13 +89,21 @@ export function setGenerator(next?: AnswerGenerator) {
   generator = next ?? createGenerator();
 }
 
-/** Todos os itens da base liberados para o perfil, ordenados pela busca dela */
-async function searchItems({ retriever, items }: KnowledgeBase, text: string, employee: Employee): Promise<RankedItem[]> {
-  const results = await retriever.search(text, employee, items.length);
-  return results.map(({ score, ...rest }) => ({ ...rest, similarity: score }));
+/** A memória que vale nesta mensagem, com o primeiro nome no lugar da marca (security/own-name.ts) */
+function memoryViewFor(sessionId: string, employee: Employee, today: string, { versions }: KnowledgeBase): MemoryView {
+  const view = memoryFor(sessionId).asOf(today, versions);
+  const withName = (text: string) => withOwnName(text, employee);
+  return {
+    ...view,
+    summary: view.summary && withName(view.summary),
+    turns: async () =>
+      (await view.turns()).map((turn) => ({ ...turn, question: withName(turn.question), replies: turn.replies.map(withName) })),
+  };
 }
 
 interface Round {
+  /** Outra, quando quem confirmou os dados não é a pessoa da conversa anterior (camada 2) */
+  session: Session;
   result: LayerResult;
   layer: number;
   trace: TraceStep[];
@@ -127,23 +140,25 @@ async function runLayers(
   session: Session,
   originalMessage: string,
   messagesInLastMinute: number,
-  omitName = false,
+  { omitName = false, wasPending = false }: Partial<Pick<Context, 'omitName' | 'wasPending'>> = {},
 ): Promise<Round> {
   // Em qualquer estado, a esteira trabalha com a mensagem sem os dados de confirmação
   const { text: message, onlyData: onlyVerificationData } = withoutVerificationData(originalMessage, employee);
 
+  const canBeLocked = employee.cadastrado || isPendingEmployee(employee);
   // Perfil bloqueado (em qualquer sessão): a camada 2 responde e nenhuma outra roda
-  if (employee.cadastrado && isLocked(employee.id)) {
+  if (canBeLocked && isLocked(employee.id)) {
     session.state = 'bloqueado';
     const trace = LAYERS.map(({ name }, index): TraceStep => ({
       camada: index + 1,
       nome: name,
       resultado: index === 1 ? 'resolveu' : 'pulou',
     }));
-    return { result: { replies: [messages.locked] }, layer: 2, trace, llmCostUsd: 0, llmCalls: [] };
+    return { session, result: { replies: [messages.locked] }, layer: 2, trace, llmCostUsd: 0, llmCalls: [] };
   }
-  // O bloqueio venceu ou foi liberado: a sessão volta a pedir a confirmação
-  if (employee.cadastrado && session.state === 'bloqueado') {
+  // O bloqueio venceu ou foi liberado: a sessão volta a pedir a confirmação. Com o RM, também o celular que não estava no
+  // cadastro é procurado de novo
+  if (canBeLocked && session.state === 'bloqueado') {
     session.state = 'aguardando-confirmacao';
     session.verificationRequested = false;
   }
@@ -159,12 +174,13 @@ async function runLayers(
     onlyVerificationData,
     text: normalizeText(message),
     omitName,
+    wasPending,
     messagesInLastMinute,
     generator,
     knowledge,
     ranking: () => (ranking ??= searchWithContext()),
     thresholds,
-    memory: memoryFor(session.id).asOf(today, knowledge.versions),
+    memory: memoryViewFor(session.id, employee, today, knowledge),
     rankingWithContext: false,
     llmCostUsd: 0,
     llmCalls: [],
@@ -229,7 +245,7 @@ async function runLayers(
 
     // Sem chave (ou se a reescrita falhar): continuação com similaridade baixa tenta de novo com a pergunta anterior
     if (directHasTopic || afterPrivateQuestion || !isFollowUp(message, directHasTopic, topicKeywords)) return direct;
-    return (previous && (await searchJoined(previous))) || direct;
+    return (previous && (await searchJoined(withOwnName(previous, employee)))) || direct;
   }
 
   const trace: TraceStep[] = [];
@@ -249,35 +265,13 @@ async function runLayers(
   if (!resolved) throw new Error('Nenhuma camada resolveu a mensagem');
   return {
     ...resolved,
+    session: context.session,
     trace,
     llm: context.llm,
     llmCostUsd: context.llmCostUsd,
     llmCalls: context.llmCalls,
     rewrittenQuestion: context.rewrittenQuestion,
     sentItems: context.sentItems,
-  };
-}
-
-/** Palavras da dúvida usadas quando ela não tem tema na base */
-const WORDS_WITHOUT_TOPIC = 5;
-
-/**
- * Tema do item mais próximo da dúvida (quando relevante) ou, sem ele, as primeiras palavras dela, sem os dados de
- * confirmação. As palavras só podem ser gravadas se a dúvida original também puder.
- */
-async function topicOfQuestion(
-  knowledge: KnowledgeBase,
-  original: string,
-  employee: Employee,
-): Promise<{ topic: string; storable: boolean }> {
-  const question = withoutVerificationData(original, employee).text;
-  const [top] = await searchItems(knowledge, question, employee);
-  if (passesGenerated(top, knowledge.retriever.thresholds)) return { topic: top.item.tema, storable: true };
-  const words = question.replace(/[?!.]+$/, '').trim().split(/\s+/);
-  const start = words.slice(0, WORDS_WITHOUT_TOPIC).join(' ');
-  return {
-    topic: `"${words.length > WORDS_WITHOUT_TOPIC ? `${start}...` : start}"`,
-    storable: toStorablePendingQuestion(original, employee) !== undefined,
   };
 }
 
@@ -305,12 +299,15 @@ export async function processMessage(input: {
   // a próxima
   const today = dayInSaoPaulo(new Date());
   const knowledge = currentKnowledgeBase(today);
-  const employee = findEmployee(input.perfilId);
-  if (!employee) throw new EmployeeNotFoundError(`Perfil "${input.perfilId}" não encontrado.`);
+  const profile = findEmployee(input.perfilId);
+  if (!profile) throw new EmployeeNotFoundError(`Perfil "${input.perfilId}" não encontrado.`);
 
   const receivedAt = new Date();
-  const session = await openSession(employee, input.sessaoId);
-  const memory = memoryFor(session.id);
+  const contact = toContact(profile);
+  let session = await openSession(contact, input.sessaoId);
+  // Com o RM, os dados da pessoa só existem depois da confirmação
+  let employee: Employee = (isVerifiedSession(session) && identityOf(session.id)?.employee) || contact;
+  let memory = memoryFor(session.id);
   // Enquanto o bot espera a confirmação, a mensagem pode ter os dados dela mesmo parando na camada 1
   const awaitingVerification = session.state === 'aguardando-confirmacao' || session.state === 'bloqueado';
   // O limite por minuto vale para o perfil: trocar de sessão não zera a contagem.
@@ -319,19 +316,46 @@ export async function processMessage(input: {
   const messagesInLastMinute = withHumanAgent ? countMessages(employee.id) : recordMessage(employee.id);
   const rateLimitExceeded = withHumanAgent && messagesInLastMinute > env.LIMITE_POR_MINUTO;
 
-  let round = await runLayers(knowledge, today, employee, session, input.mensagem, messagesInLastMinute);
+  // "Sim" logo depois de "Quer que eu responda?": a esteira recebe a dúvida oferecida no lugar da mensagem
+  const previousSubject = previousPrivateSubject(session);
+  const offered = session.state === 'identificado' ? (session.offeredQuestions ?? []) : [];
+  const accepted =
+    offered.length > 0 && acceptsOffer(normalizeText(input.mensagem))
+      ? await choosePendingQuestion(offered, { knowledge, employee, previous: previousSubject })
+      : undefined;
+  const received = accepted?.question ?? input.mensagem;
+
+  let round = await runLayers(knowledge, today, employee, session, received, messagesInLastMinute, {
+    wasPending: accepted !== undefined,
+  });
+  // A oferta só vale na mensagem seguinte a ela. A que parou na camada 1 (limite por minuto ou tamanho) não foi lida
+  const wasRead = round.layer !== 1;
+  session.offeredQuestions = wasRead || offered.length === 0 ? undefined : offered;
+  if (round.session !== session) {
+    session = round.session;
+    memory = memoryFor(session.id);
+  }
+  // Confirmou agora: a dúvida guardada e a gravação já usam os dados da pessoa
+  if (isVerifiedSession(session)) employee = identityOf(session.id)?.employee ?? employee;
   const wasVerification = round.layer === 2;
-  const { otherPendingQuestions = [] } = round.result;
   let replies = round.result.replies;
   let llm = round.llm;
   let llmCostUsd = round.llmCostUsd;
   const llmCalls = [...round.llmCalls];
 
   // Dúvida guardada antes da identificação: responde logo depois da confirmação
-  const pendingQuestion = round.result.reprocess;
+  const { pendingQuestions = [] } = round.result;
+  let pendingQuestion: string | undefined;
+  /** As dúvidas que esta resposta oferece responder */
+  let others: PendingTopic[] = (wasRead && accepted?.others) || [];
   const [confirmation] = replies;
-  if (pendingQuestion) {
-    round = await runLayers(knowledge, today, employee, session, pendingQuestion, messagesInLastMinute, true);
+  if (pendingQuestions.length > 0) {
+    const previous = previousPrivateSubject(session);
+    ({ question: pendingQuestion, others } = await choosePendingQuestion(pendingQuestions, { knowledge, employee, previous }));
+    round = await runLayers(knowledge, today, employee, session, pendingQuestion, messagesInLastMinute, {
+      omitName: true,
+      wasPending: true,
+    });
     // A confirmação vai no mesmo balão da resposta: cada balão é uma mensagem cobrada no WhatsApp
     // (sem resposta quando a dúvida é encaminhada ao atendente: fica só a confirmação)
     const [first, ...rest] = round.result.replies;
@@ -342,36 +366,47 @@ export async function processMessage(input: {
     llmCostUsd += round.llmCostUsd;
     llmCalls.push(...round.llmCalls);
   }
+  // O agente perguntou qual vale e ofereceu outra dúvida, no mesmo balão. Quem respondeu à pergunta continua com a oferta
+  const { privateQuestion } = round.result;
+  const choseAllowance = privateQuestion === 'benefits' || privateQuestion === 'which-allowance';
+  if (!accepted && offered.length > 0 && previousSubject === 'which-allowance' && choseAllowance) {
+    others = await describePendingQuestions(offered, { knowledge, employee, previous: previousSubject });
+  }
 
   // Cópia para o banco. Só o texto do Claude poderia repetir um dado de confirmação; os outros são fixos ou aprovados
   // A resposta com dados do RM nunca é copiada: vai o texto que fica no lugar dela
-  const { storedReply, privateQuestion } = round.result;
+  const { storedReply } = round.result;
   const repliesToStore =
     storedReply === undefined ? replies : [pendingQuestion ? `${confirmation} ${storedReply}` : storedReply];
+  const person = employee;
   const storableReplies = repliesToStore
-    .filter((reply) => round.layer !== 7 || !hasVerificationData(reply, employee))
-    .map(cleanText);
+    .filter((reply) => round.layer !== 7 || !hasVerificationData(reply, person))
+    .map((reply) => toStorableReply(reply, person));
 
-  // As outras dúvidas guardadas só são lembradas, no mesmo balão
-  if (pendingQuestion && otherPendingQuestions.length > 0) {
-    const others = await Promise.all(otherPendingQuestions.map((other) => topicOfQuestion(knowledge, other, employee)));
+  // As outras dúvidas guardadas só são lembradas, no mesmo balão. "Sim", na mensagem seguinte, responde
+  if (others.length > 0 && replies.length > 0 && session.state === 'identificado') {
+    session.offeredQuestions = others.map(({ question }) => question);
     const reminder = messages.otherQuestions([...new Set(others.map(({ topic }) => topic))]);
-    replies[replies.length - 1] += ` ${reminder}`;
+    const separator = storedReply === undefined ? ' ' : '\n\n';
+    // Outra lista: a resposta sem o lembrete é a que vai para a memória da conversa
+    replies = [...replies.slice(0, -1), `${replies.at(-1)}${separator}${reminder}`];
     // Sem tema na base, o lembrete cita as palavras do colaborador
-    const storableReminder = others.every(({ storable }) => storable) && toStorablePendingQuestion(reminder, employee);
+    const storableReminder = others.every(({ storable }) => storable) && toStorablePendingQuestion(reminder, person);
     if (storableReminder && storableReplies.length > 0) storableReplies[storableReplies.length - 1] += ` ${storableReminder}`;
   }
 
   // Mensagens da identificação não entram no histórico, que é usado na busca e na pergunta reescrita.
   // As outras entram sem os dados de confirmação, mas é o texto original que decide a gravação
   const isVerification = wasVerification || awaitingVerification;
-  const received = withoutVerificationData(input.mensagem, employee);
-  const question = isVerification || received.onlyData ? OMITTED_MESSAGE : received.text;
-  const storableQuestion = isVerification ? undefined : toStorableText(input.mensagem, employee);
+  const cleaned = withoutVerificationData(received, employee);
+  const question = isVerification || cleaned.onlyData ? OMITTED_MESSAGE : cleaned.text;
+  // A dúvida aceita com "sim" foi escrita antes da confirmação: vale a regra mais rígida
+  const toStorableQuestion = accepted ? toStorablePendingQuestion : toStorableText;
+  const storableQuestion = isVerification ? undefined : toStorableQuestion(received, employee);
   const privateMark = privateQuestion && PRIVATE_QUESTIONS[privateQuestion];
   recordTurn(session, {
-    question: privateMark ?? question,
-    replies: storedReply === undefined ? replies : storableReplies,
+    question: privateMark ?? withoutOwnName(question, person),
+    replies: storedReply === undefined ? replies.map((reply) => withoutOwnName(reply, person)) : storableReplies,
     stored: {
       question: privateMark ?? storableQuestion ?? OMITTED_MESSAGE,
       replies: storableReplies,
@@ -382,13 +417,13 @@ export async function processMessage(input: {
   rememberAnswer(session, round.layer, result);
 
   // Memória da conversa: só trocas de conteúdo; a dúvida pendente entra no lugar da mensagem de confirmação
-  const originalQuestion = pendingQuestion ?? input.mensagem;
+  const originalQuestion = pendingQuestion ?? received;
   const contentQuestion = withoutVerificationData(originalQuestion, employee).text;
   if (isContentTurn(round.layer, result, contentQuestion)) {
     const validUntil = earliestDay((result.usedItems ?? []).map(({ id }) => knowledge.validUntil.get(id)));
     const turn: Turn = {
-      question: contentQuestion,
-      replies: result.replies,
+      question: withoutOwnName(contentQuestion, person),
+      replies: result.replies.map((reply) => withoutOwnName(reply, person)),
       ...(toStorableText(originalQuestion, employee) === undefined && { notStorable: true as const }),
       ...(validUntil && { validUntil }),
       itemVersions: await versionsBehind(round, knowledge, memoryFor(session.id).asOf(today, knowledge.versions)),

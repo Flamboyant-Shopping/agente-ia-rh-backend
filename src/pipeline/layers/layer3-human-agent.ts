@@ -1,16 +1,19 @@
 import type { Layer } from '../context.js';
 import { messages } from '../messages.js';
+import { endHumanAgentService } from '../sessions.js';
 import { alertMisconduct } from './layer5-safety.js';
 
 // Camada 3: atendimento humano ativo (simulado)
 export const layer3HumanAgent: Layer = async (context) => {
   const { employee, session, text } = context;
-  if (session.state !== 'com-atendente' || !employee.cadastrado) return null;
+  // Sem cadastro, só quem o agente não conseguiu identificar (camada 2)
+  if (session.state !== 'com-atendente' || (!employee.cadastrado && !session.unverifiedHandoff)) return null;
 
   if (text === 'encerrar atendimento') {
-    session.state = 'identificado';
-    session.consecutiveUncertain = 0;
-    return { replies: [messages.humanAgentSessionClosed(employee.primeiroNome)] };
+    endHumanAgentService(session);
+    return {
+      replies: [employee.cadastrado ? messages.humanAgentSessionClosed(employee.primeiroNome) : messages.closedByHumanAgent],
+    };
   }
   // A mensagem vai para o atendente de qualquer forma; a verificação da camada 5 só gera o alerta ao RH
   const alert = alertMisconduct(context) !== null;

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { findEmployee } from '../data/loader.js';
 import type { ConversationRecorder } from '../database/conversation-recorder.js';
 import {
   CONVERSATION_STATE_VERSION,
@@ -8,17 +7,20 @@ import {
   type StoredSessionState,
 } from '../database/conversation.js';
 import type { ConversationRecords } from '../database/records.js';
-import type { Employee } from '../domain/types.js';
+import { isPendingEmployee, type Employee } from '../domain/types.js';
 import { env } from '../env.js';
 import { ConversationMemory, EXPIRED_REPLY, memoryFor } from '../rag/memory.js';
-import { cleanText, NOT_STORED_TEXT, toStorablePendingQuestion, toStorableText } from '../security/storable-text.js';
+import { NOT_STORED_TEXT, toStorablePendingQuestion, toStorableReply, toStorableText } from '../security/storable-text.js';
 import { hasVerificationData } from '../security/verification-data.js';
+import { contactById, usesRmIdentity } from './identification.js';
+import { identityOf } from './identities.js';
 import { takeRecords } from './records.js';
 import {
   clearExpired,
   deleteSession,
   getOrCreateSession,
   getSession,
+  isVerifiedSession,
   restoreSession,
   type Session,
   type SessionState,
@@ -58,7 +60,14 @@ function toStorableTurn({ question, replies, notStorable, validUntil, itemVersio
   if (notStorable) return [];
   const storable = toStorableText(question, employee);
   if (storable === undefined || replies.some((reply) => hasVerificationData(reply, employee))) return [];
-  return [{ question: storable, replies: replies.map(cleanText), ...(validUntil && { validUntil }), itemVersions }];
+  return [
+    {
+      question: storable,
+      replies: replies.map((reply) => toStorableReply(reply, employee)),
+      ...(validUntil && { validUntil }),
+      itemVersions,
+    },
+  ];
 }
 
 /** Troca gravada antes de a versão dos itens ser guardada: a resposta pode ser de um texto que já saiu da base */
@@ -80,8 +89,13 @@ async function toStoredConversation(
   lastMessageAt: Date,
 ): Promise<StoredConversation> {
   const turns = await memory.turns();
-  const { lastAnswer } = session;
-  const summary = memory.summary && !hasVerificationData(memory.summary, employee) ? cleanText(memory.summary) : null;
+  const { lastAnswer, personId } = session;
+  // A mesma regra das dúvidas pendentes, que é a mais rígida
+  const toStorableQuestions = (questions: string[]) =>
+    questions.flatMap((question) => toStorablePendingQuestion(question, employee) ?? []);
+  const offeredQuestions = toStorableQuestions(session.offeredQuestions ?? []);
+  const summary =
+    memory.summary && !hasVerificationData(memory.summary, employee) ? toStorableReply(memory.summary, employee) : null;
   return {
     id: session.id,
     employeeId: session.employeeId,
@@ -96,8 +110,11 @@ async function toStoredConversation(
       verificationRequested: session.verificationRequested,
       needsReverification: session.needsReverification ?? false,
       returnToHumanAgent: session.returnToHumanAgent ?? false,
+      ...(session.unverifiedHandoff && { unverifiedHandoff: true }),
+      ...(personId && { personId }),
       consecutiveUncertain: session.consecutiveUncertain,
-      pendingQuestions: session.pendingQuestions.flatMap((question) => toStorablePendingQuestion(question, employee) ?? []),
+      pendingQuestions: toStorableQuestions(session.pendingQuestions),
+      ...(offeredQuestions.length > 0 && { offeredQuestions }),
       // Troca sem a versão gravável não existe hoje; se aparecer, fica de fora em vez de ir sem máscara
       history: session.history.flatMap(({ stored }) => stored ?? []),
       memory: turns.flatMap((turn) => toStorableTurn(turn, employee)),
@@ -110,9 +127,7 @@ async function toStoredConversation(
 
 function toSession(stored: StoredConversation): Session {
   const { state } = stored;
-  const verificationExpired = Date.now() - stored.lastMessageAt.getTime() >= env.VERIFICATION_TTL_MINUTES * 60 * 1000;
-  const wasVerified = state.sessionState === 'verified' || state.sessionState === 'with-human-agent';
-  return {
+  const session: Session = {
     id: stored.id,
     employeeId: stored.employeeId,
     state: SESSION_STATES[state.sessionState],
@@ -122,21 +137,33 @@ function toSession(stored: StoredConversation): Session {
     lastUsedAt: new Date(),
     verificationRequested: state.verificationRequested,
     pendingQuestions: state.pendingQuestions,
+    offeredQuestions: state.offeredQuestions,
     // Só para exibição na demonstração: ficam na tabela de mensagens
     humanAgentMessages: [],
     // A camada 7 confere os itens na base atual antes de usar
     lastAnswer: state.lastAnswer,
-    needsReverification: state.needsReverification || (wasVerified && verificationExpired),
     returnToHumanAgent: state.returnToHumanAgent,
+    unverifiedHandoff: state.unverifiedHandoff,
+    personId: state.personId,
   };
+  // Com o RM, vale o prazo da identificação em memória (needsNewVerification)
+  const isTooOld =
+    !usesRmIdentity() && Date.now() - stored.lastMessageAt.getTime() >= env.VERIFICATION_TTL_MINUTES * 60 * 1000;
+  session.needsReverification = state.needsReverification || (isVerifiedSession(session) && isTooOld);
+  return session;
 }
+
+/** A identificação pelo RM venceu ou se perdeu num reinício, ou a conversa já voltou do banco assim */
+const needsNewVerification = (session: Session): boolean =>
+  session.needsReverification === true ||
+  (usesRmIdentity() && isVerifiedSession(session) && identityOf(session.id) === undefined);
 
 /** Sessão em memória ou, se não estiver, a conversa gravada no banco. Encerrada ou inexistente: undefined */
 export async function findOrResumeSession(sessionId: string, employeeId?: string): Promise<Session | undefined> {
   const inMemory = getSession(sessionId);
   if (inMemory) return inMemory;
   const stored = await recorder?.find(sessionId, employeeId);
-  if (!stored || !findEmployee(stored.employeeId)) return undefined;
+  if (!stored || !contactById(stored.employeeId)) return undefined;
   return restoreSession(toSession(stored), toMemory(stored));
 }
 
@@ -145,7 +172,7 @@ export async function openSession(employee: Employee, sessionId?: string): Promi
   clearExpired(Date.now());
   if (sessionId) await findOrResumeSession(sessionId, employee.id);
   const session = getOrCreateSession(employee.id, sessionId);
-  if (session.needsReverification) {
+  if (needsNewVerification(session)) {
     session.returnToHumanAgent = session.state === 'com-atendente';
     session.state = 'aguardando-confirmacao';
     session.verificationRequested = false;
@@ -159,6 +186,18 @@ export async function closeConversation(sessionId: string): Promise<boolean> {
   const existed = deleteSession(sessionId) || (await recorder?.find(sessionId)) !== undefined;
   recorder?.close(sessionId);
   return existed;
+}
+
+/**
+ * Outra pessoa confirmou os dados no mesmo celular: a conversa da anterior é encerrada, e a nova só leva as dúvidas escritas
+ * enquanto o agente esperava a confirmação
+ */
+export async function startConversationForAnotherPerson(previous: Session): Promise<Session> {
+  await closeConversation(previous.id);
+  const session = getOrCreateSession(previous.employeeId);
+  session.verificationRequested = true;
+  session.pendingQuestions = previous.pendingQuestions;
+  return session;
 }
 
 /** Agenda a gravação; uma falha aqui nunca chega à resposta */
@@ -214,11 +253,13 @@ export async function recordExchange(exchange: {
 
 /** Grava a mensagem do atendente ou o aviso do bot no fim do atendimento */
 export async function recordHumanAgentStep(session: Session, author: 'human_agent' | 'bot', text: string) {
-  const employee = findEmployee(session.employeeId);
+  const employee = identityOf(session.id)?.employee ?? contactById(session.employeeId);
   if (!employee) return;
   const createdAt = new Date();
-  // O atendente pode repetir dados do colaborador: vale a mesma proteção
-  const storable = author === 'bot' ? text : toStorableText(text, employee);
+  // O atendente pode repetir dados do colaborador: vale a mesma proteção. Sem a identificação em memória, o agente não sabe
+  // qual nome tirar do texto, então ele não é gravado
+  const fromAgent = isPendingEmployee(employee) ? NOT_STORED_TEXT : toStorableText(text, employee);
+  const storable = author === 'bot' ? text : fromAgent;
   const messages: StoredMessage[] =
     storable === undefined ? [] : [{ id: randomUUID(), author, text: storable, layer: null, topic: null, createdAt }];
   await save(session, employee, memoryFor(session.id), messages, createdAt);

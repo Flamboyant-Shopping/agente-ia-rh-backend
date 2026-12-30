@@ -7,6 +7,7 @@ import { SimulatedRmSource } from '../src/rm/simulated-source.js';
 import { SqlServerRmSource } from '../src/rm/sqlserver-source.js';
 import { MemoryStateStorage } from '../src/storage/memory-storage.js';
 import { accessRows, vacationRow } from './helpers/rm-rows.js';
+import { observedRmSource } from './helpers/rm-source.js';
 
 // Log das consultas ao RM e campo rm do /api/health
 
@@ -40,6 +41,7 @@ describe('log das consultas ao RM', () => {
   it.each([
     ['benefits', 'findBenefits'],
     ['payment', 'findPayment'],
+    ['thirteenth-salary', 'findThirteenthSalary'],
   ] as const)('em %s, não diz o que foi perguntado nem traz valores', async (subject, method) => {
     const { entries, source } = monitored(new SimulatedRmSource());
     await source[method](KEY);
@@ -52,6 +54,22 @@ describe('log das consultas ao RM', () => {
         fields: { subject, outcome: 'unavailable', reason: 'connection-failed', durationMs },
         message: '[rm] query failed',
       },
+    ]);
+  });
+
+  it('na identificação, não traz celular, nascimento, CPF, nome, chapa nem a quantidade de vínculos', async () => {
+    const { entries, source } = monitored(new SimulatedRmSource());
+    const phone = { areaCode: '62', lastDigits: '00000001' };
+    expect((await source.findRegistration(phone)).status).toBe('ok');
+    expect((await source.findEmploymentLinks({ ...phone, birthDate: '1992-02-14', cpfPrefix: '381' })).status).toBe('ok');
+    await source.findEmploymentLinks({ ...phone, birthDate: '1992-02-14', cpfPrefix: '999' });
+    const durationMs = expect.any(Number);
+    const message = '[rm] query finished';
+    // O objeto inteiro: nenhum outro campo
+    expect(entries).toEqual([
+      { level: 'info', fields: { subject: 'registration', outcome: 'ok', durationMs }, message },
+      { level: 'info', fields: { subject: 'identity', outcome: 'ok', durationMs }, message },
+      { level: 'info', fields: { subject: 'identity', outcome: 'not-found', durationMs }, message },
     ]);
   });
 
@@ -109,19 +127,18 @@ describe('RM no /api/health', () => {
     let queries = 0;
     let closed = 0;
     const simulated = new SimulatedRmSource();
+    const count = () => {
+      queries += 1;
+    };
     const rmSource: RmSource = {
-      kind: 'simulated',
-      findVacationPeriods: (key) => {
-        queries += 1;
-        return simulated.findVacationPeriods(key);
+      ...observedRmSource('simulated', count, simulated),
+      findRegistration: (phone) => {
+        count();
+        return simulated.findRegistration(phone);
       },
-      findBenefits: (key) => {
-        queries += 1;
-        return simulated.findBenefits(key);
-      },
-      findPayment: (key) => {
-        queries += 1;
-        return simulated.findPayment(key);
+      findEmploymentLinks: (identity) => {
+        count();
+        return simulated.findEmploymentLinks(identity);
       },
       checkAccess: () => {
         queries += 1;

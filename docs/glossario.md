@@ -78,7 +78,8 @@ Referência da migração do código para inglês. Enquanto a migração não te
 | sessão / estado da sessão | `session` / `sessionState` | |
 | histórico / troca | `history` / `turn` | |
 | última resposta | `lastAnswer` | só os ids dos itens (`usedItemIds`), conferidos na base da mensagem |
-| dúvida pendente | `pendingQuestion` | |
+| dúvida pendente | `pendingQuestion` / `wasPending` | escrita antes da confirmação; a que será respondida sai de `choosePendingQuestion`, em `src/pipeline/pending-questions.ts` |
+| dúvidas oferecidas / aceitar / recusar a oferta | `offeredQuestions` / `acceptsOffer` / `offerDeclined` | as que "Você também perguntou sobre…" cita; "sim" responde, só na mensagem seguinte |
 | memória da conversa / resumo / reescrita | `conversationMemory` / `summary` / `rewrite` | |
 | janela de trocas | `TURN_WINDOW` | antes `JANELA_TROCAS` |
 | resumidor | `Summarizer` | antes `Resumidor` |
@@ -162,7 +163,7 @@ Referência da migração do código para inglês. Enquanto a migração não te
 
 ## TOTVS RM
 
-Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-catalog.ts`) e na tradução das linhas (`vacation-rows.ts` e `benefit-rows.ts`).
+Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-catalog.ts`) e na tradução das linhas (arquivos `*-rows.ts`).
 
 | Português | Código | Observação |
 |---|---|---|
@@ -174,8 +175,23 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | espera para tentar de novo | `RETRY_DELAY_MS` | 30 segundos |
 | fonte com log e situação | `MonitoredRmSource` / `RmStatus` | campo `rm` do `GET /api/health`: `source` e `lastQueryOk` |
 | comando de conferência | `runRmCheck` | comando `rm:check` |
-| chapa fictícia | `SimulatedRegistration` | `isPrimary` marca a principal do perfil, que `simulatedEmployeeKey` devolve |
-| acesso do chat ao RM | `findOwnVacation` / `findOwnBenefits` / `findOwnPayment` | em `chat-source.ts`, com a trava dos dados reais: só a fonte simulada |
+| chapa fictícia | `SimulatedRegistration` | `isPrimary` marca a principal do perfil, a que a identificação encontra |
+| pessoa / vínculo do cadastro simulado | `SimulatedPerson` / `SimulatedLink` | `SIMULATED_PEOPLE`, com os códigos como estão no RM |
+| acesso do chat ao RM | `chatSource` | em `chat-source.ts`, com a trava dos dados reais: só a fonte simulada. Usado por `findRegistration`, `findEmploymentLinks` e as funções `findOwn...` |
+| celular no cadastro | `findRegistration` / assunto `registration` | só diz quantos vínculos ativos têm o celular, e não de quem são |
+| vínculo | `EmploymentLink` | `findEmploymentLinks`, traduzido por `toEmploymentLinks`; assunto `identity` no log |
+| DDD / últimos 8 dígitos do celular | `areaCode` / `lastDigits`, em `PhoneKey` | `parsePhone`, em `phone.ts`; com o nascimento e o CPF, `IdentityKey` |
+| código da pessoa | `personCode` | `CODPESSOA`; nunca é gravado |
+| contrato / nível / primeiro nome pelo RM | `toContractType` / `toLevel` / `toFirstName` | em `employee-profile.ts`; `null` quando o código ou o cargo não está nas listas |
+| situação do vínculo / tipo de contrato (simulados) | `statusCode` / `contractCode` | `CODSITUACAO` e `CODTIPO` |
+| identidade confirmada | `Identity` | em `src/pipeline/identities.ts`, só em memória; `saveIdentity`, `identityOf`, `forgetIdentity` |
+| quem escreveu, antes de confirmar | `contact` / `isPending` | `toContact`; com o RM, só o celular |
+| conferir os dados no RM | `verifyIdentity` / `VerificationOutcome` | `verified`, `mismatch`, `unavailable` ou `ambiguous` (mais de uma pessoa com os mesmos dados) |
+| última confirmação / validade | `verifiedAt` / `RM_VERIFICATION_TTL_HOURS` | `verifiedAt` também serve à etapa 7.7 |
+| coligada e chapa da identificação | `rmKey` | ausente com mais de um vínculo (`severalEmploymentLinks`) |
+| identificador opaco | `opaqueId` | HMAC com a `IDENTITY_SECRET`, em `src/security/identity.ts`; `personId` é o da pessoa |
+| nome da própria pessoa / marca do nome | `ownName` / `NAME_MARK` | "[NOME]", em `own-name.ts`; `withoutOwnName` tira e `withOwnName` devolve o primeiro nome |
+| perfil incompleto / itens incertos | `dependsOnMissingProfile` / `uncertainItems` | falta o contrato ou o nível; texto `unknownRule` |
 | pergunta sobre as próprias férias | `isOwnVacationQuestion` | em `src/pipeline/vacation-question.ts` |
 | pedido para marcar férias | `isVacationBooking` | em `src/pipeline/vacation-booking.ts`; texto fixo `messages.vacationBooking`, sem consultar o RM |
 | resposta de férias | `toVacationReply` / `VacationReply` | textos em `messages.vacation`; `hasData`: há ao menos um período calculado |
@@ -190,6 +206,9 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | pergunta sobre os próprios benefícios | `findOwnBenefitQuestion` / `BenefitQuestion` | em `src/pipeline/benefit-question.ts`; benefícios (`Benefit`) `food` (vale alimentação), `meal` (vale refeição), `transport`, `dental`, `attendance` e `life-insurance`; os três primeiros são `Allowance` |
 | benefícios pedidos / todos | `RequestedBenefits` / `all` | uma lista de `Benefit` ou todos os que aparecem na folha |
 | qual vale | `which-allowance` / `whichAllowance` / `findAllowanceChoice` | a pergunta a quem escreveu só "vale" e a resposta curta a ela, que só vale na mensagem seguinte |
+| valor do seguro de vida | `life-insurance-amount` / `QueriedBenefits` | a resposta diz que o seguro consta na folha, sem o valor |
+| pergunta sobre os próprios dados | `OwnDataQuestion` / `findOwnDataQuestion` | em `src/pipeline/own-data-question.ts`: junta férias, benefícios, pagamento e 13º; `findAnswerableOwnData`, na camada 4, só devolve algo com a fonte que o chat pode usar |
+| continuação de uma resposta do RM | `findOwnDataFollowUp` | "e refeição?", só na mensagem seguinte à resposta |
 | pode consultar os dados | `canQueryOwnData` | em `src/rm/chat-source.ts`; confere a trava do chat sem consultar o RM |
 | resposta de benefícios | `toBenefitReply` / `BenefitReply` | textos em `messages.benefits`; `hasData`: o assunto perguntado está na folha |
 | benefícios da folha | `PayrollBenefits` | `findBenefits`, traduzido por `toPayrollBenefits` pelo código do evento |
@@ -212,8 +231,11 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | banco / agência ou conta | `bank` / `bank-account` | a agência e a conta nunca são consultadas nem mostradas |
 | data de admissão / tempo de trabalho | `admissionDate` / `tenure` | `DATAADMISSAO`; anos e meses completos em `tenureBetween` |
 | ligado ao salário | `isSalaryLinked` / `SalaryLinkedAmount` | mostra o salário ou permite calculá-lo; para uma trava futura |
-| só os próprios dados | `ownDataOnly` / `findUnrecognizedPayment` | cita salário, pagamento, INSS, Imposto de Renda ou FGTS e não foi reconhecida; responde com um exemplo |
-| dado pessoal ainda sem consulta | `personalDataNotCovered` | texto para 13º, holerite e outros, só com a fonte que o chat pode usar |
+| 13º | `ThirteenthSalary` / assunto `thirteenth-salary` | `findThirteenthSalary`, traduzido por `toThirteenthSalary`; só o ano mais recente com pagamento |
+| 1ª e 2ª parcela do 13º | `installments`, com `first` e `second` / `ThirteenthInstallment` | `TEM_PRIMEIRA` e `TEM_SEGUNDA`; `null` na parcela é "sem pagamento", e em `installments`, "não dá para mostrar com segurança" |
+| só os próprios dados | `ownDataOnly` / `findUnrecognizedPayment` / `SuggestedPayment` | cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º, não foi reconhecida e parece ser sobre outra pessoa (`seemsAboutAnotherPerson`); responde com um exemplo |
+| pergunta sobre pagamento não entendida | `unclearPayment` | o mesmo caso, quando não parece ser sobre outra pessoa |
+| dado pessoal ainda sem consulta | `personalDataNotCovered` | texto para holerite, banco de horas e outros, só com a fonte que o chat pode usar |
 
 ## Base de conhecimento
 
@@ -424,7 +446,7 @@ O `message` é o texto em português de hoje.
 
 ## Variáveis de ambiente
 
-Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `KNOWLEDGE_COPY_MAX_AGE_HOURS`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `RM_*`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
+Ficam: `PORT`, `HOST`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_MS`, `RETRIEVER`, `DATABASE_URL`, `KNOWLEDGE_SOURCE`, `KNOWLEDGE_COPY_MAX_AGE_HOURS`, `VERIFICATION_TTL_MINUTES`, `RETENTION_*`, `RM_*`, `IDENTITY_SECRET`, `NODE_ENV`. Os nomes antigos ficam listados num só lugar (`src/legacy-env.ts`), que avisa no log da subida quando o ambiente ainda usa um deles.
 
 | Português | Código |
 |---|---|

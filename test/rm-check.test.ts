@@ -4,7 +4,8 @@ import { RmConnectionError, type SqlServerSettings } from '../src/rm/rm-connecti
 import { NoRmSource, type RmSource } from '../src/rm/rm-source.js';
 import { SimulatedRmSource } from '../src/rm/simulated-source.js';
 import { SqlServerRmSource } from '../src/rm/sqlserver-source.js';
-import { accessRows, paymentRow, vacationRow } from './helpers/rm-rows.js';
+import { simulatedLink, simulatedPerson } from './helpers/rm-people.js';
+import { accessRows, employmentLinkRow, paymentRow, registrationRow, secondInstallmentRow, vacationRow } from './helpers/rm-rows.js';
 
 // Comando rm:check, com a mesma fonte da API e uma conexão falsa
 
@@ -145,6 +146,24 @@ describe('rm:check', () => {
     });
   });
 
+  it('com thirteenth-salary, mostra as parcelas; a que falta e a insegura nunca aparecem como zero', async () => {
+    const simulated = (employeeNumber: string) => check(['99', employeeNumber, 'thirteenth-salary'], new SimulatedRmSource());
+    expect(await simulated('00102')).toMatchObject({
+      exitCode: 0,
+      text: expect.stringContaining(
+        '13º de 2026, valor líquido\n  1ª parcela: R$ 1.444,00, paga em 19/11/2026\n  2ª parcela: R$ 1.208,39, paga em 18/12/2026',
+      ),
+    });
+    expect((await simulated('00101')).text).toContain('2ª parcela: sem pagamento em novembro ou dezembro');
+    expect(await simulated('00103')).toMatchObject({ exitCode: 0, text: expect.stringContaining('nenhum pagamento encontrado') });
+    expect(await simulated('00208')).toMatchObject({ exitCode: 1, text: expect.stringContaining('FALHA na consulta de 13º') });
+
+    const unsafe = sqlServer({ vacation: [secondInstallmentRow({ LIQUIDO: 1 })] }).source;
+    const { text } = await check(['99', '00101', 'thirteenth-salary'], unsafe);
+    expect(text).toContain('13º de 2026: não mostrado');
+    expect(text).not.toContain('R$');
+  });
+
   it('o terceiro argumento vacation é o mesmo que nenhum', async () => {
     const source = new SimulatedRmSource();
     expect(await check(['99', '00101', 'vacation'], source)).toEqual(await check(['99', '00101'], source));
@@ -157,7 +176,10 @@ describe('rm:check', () => {
     expect(text).toContain('pessoas fictícias, sem conexão');
   });
 
-  it.each([[['99']], [['x', '00101']], [['99', '0'.repeat(17)]], [['99', '00101', 'x']], [['99', '00101', 'benefits', 'x']]])(
+  it.each([
+    [['99']], [['x', '00101']], [['99', '0'.repeat(17)]], [['99', '00101', 'x']], [['99', '00101', 'benefits', 'x']],
+    [['identity', '62900000001']], [['99', '00101', 'identity']],
+  ])(
     'argumentos inválidos não consultam: %j',
     async (args) => {
       const { source, queries } = sqlServer();
@@ -167,4 +189,106 @@ describe('rm:check', () => {
       expect(queries).toEqual([]);
     },
   );
+});
+
+describe('rm:check identity', () => {
+  const PHONE = '(62) 90000-0002';
+  const ANSWERS = [PHONE, '20/06/1988', '654'];
+  const FORBIDDEN = ['MARINA', 'Marina', 'FICTICIA', '00901', '00902', '9901', '90000', '0002', '20/06', '1988', '654', 'ANALISTA'];
+
+  /** Responde às perguntas na ordem e confere que nada do que foi digitado ou encontrado aparece */
+  async function identify(source: RmSource, answers = ANSWERS) {
+    const lines: string[] = [];
+    const questions: string[] = [];
+    const exitCode = await runRmCheck(['identity'], source, (line) => void lines.push(line), async (question) => {
+      questions.push(question);
+      return answers[questions.length - 1] ?? '';
+    });
+    const text = lines.join('\n');
+    for (const value of FORBIDDEN) expect(text).not.toContain(value);
+    return { exitCode, text, questions };
+  }
+
+  it('reconhecido: mostra a quantidade de vínculos, o contrato e o nível', async () => {
+    const { exitCode, text, questions } = await identify(new SimulatedRmSource([simulatedPerson()]));
+    expect(exitCode).toBe(0);
+    expect(text).toContain('Reconhecido.\nVínculos ativos: 1\n  Vínculo 1: contrato CLT, nível analista');
+    expect(questions).toEqual(['Celular com DDD: ', 'Data de nascimento (DD/MM/AAAA): ', '3 primeiros dígitos do CPF: ']);
+  });
+
+  it('vários vínculos, com contrato e nível não definidos', async () => {
+    const links = [simulatedLink(), simulatedLink({ employeeNumber: '00902', contractCode: 'Z', jobTitle: 'PORTEIRO' })];
+    const { exitCode, text } = await identify(new SimulatedRmSource([simulatedPerson({ links })]));
+    expect(exitCode).toBe(0);
+    expect(text).toContain('Vínculos ativos: 2');
+    expect(text).toContain('  Vínculo 2: contrato não definido, nível não definido');
+  });
+
+  it('não reconhecido: celular sem vínculo, dados que não conferem e duas pessoas', async () => {
+    expect(await identify(new SimulatedRmSource([]))).toMatchObject({
+      exitCode: 0,
+      text: expect.stringContaining('Não reconhecido: nenhum vínculo ativo com este celular.'),
+    });
+    expect(await identify(new SimulatedRmSource([simulatedPerson()]), [PHONE, '20/06/1988', '655'])).toMatchObject({
+      exitCode: 0,
+      text: expect.stringContaining('Não reconhecido: o celular está no cadastro, mas os outros dados não conferem.'),
+    });
+    const two = new SimulatedRmSource([simulatedPerson(), simulatedPerson({ personCode: 9902 })]);
+    expect(await identify(two)).toMatchObject({
+      exitCode: 0,
+      text: expect.stringContaining('Não reconhecido: os dados são de mais de uma pessoa'),
+    });
+  });
+
+  it.each([
+    ['Celular', ['123']],
+    ['Data de nascimento', [PHONE, '31/02/1988']],
+    ['Dígitos do CPF', [PHONE, '20/06/1988', '65']],
+  ])('%s fora do formato: avisa sem repetir o valor e não consulta', async (field, answers) => {
+    const { source, queries } = sqlServer();
+    const { exitCode, text } = await identify(source, answers);
+    expect(exitCode).toBe(1);
+    expect(text).toContain(`${field} em formato inválido.`);
+    expect(queries).toEqual(['accessCheck']);
+  });
+
+  it('com o banco: usa as duas consultas da identificação, depois da conferência de acesso', async () => {
+    const queries: string[] = [];
+    const answers: Record<string, unknown[]> = {
+      accessCheck: accessRows(),
+      registration: [registrationRow()],
+      employmentLinks: [employmentLinkRow()],
+    };
+    const source = new SqlServerRmSource({} as SqlServerSettings, async () => ({
+      run: async (name) => {
+        queries.push(name);
+        return answers[name] ?? [];
+      },
+      close: async () => {},
+    }));
+    expect((await identify(source)).text).toContain('Reconhecido.');
+    expect(queries).toEqual(['accessCheck', 'registration', 'employmentLinks']);
+  });
+
+  it('usuário que pode gravar e RM fora do ar: não pergunta nada', async () => {
+    const writable = sqlServer({ access: accessRows(0) });
+    expect(await identify(writable.source)).toMatchObject({ exitCode: 1, questions: [] });
+    expect(writable.queries).toEqual(['accessCheck']);
+    expect(await identify(sqlServer({ connectError: true }).source)).toMatchObject({ exitCode: 1, questions: [] });
+  });
+
+  it('falha só na consulta sai com 1', async () => {
+    const source = new SimulatedRmSource([simulatedPerson()]);
+    source.findEmploymentLinks = async () => ({ status: 'unavailable', reason: 'timeout' });
+    expect(await identify(source)).toMatchObject({
+      exitCode: 1,
+      text: expect.stringContaining('FALHA na consulta de identificação: o tempo máximo'),
+    });
+  });
+
+  it('sem terminal, explica e não conecta', async () => {
+    const { source, queries } = sqlServer();
+    expect(await check(['identity'], source)).toMatchObject({ exitCode: 1, text: expect.stringContaining('sem o -T') });
+    expect(queries).toEqual([]);
+  });
 });

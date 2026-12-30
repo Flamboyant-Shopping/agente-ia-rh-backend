@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { dayInSaoPaulo } from '../pipeline/budget.js';
 import { toPayrollBenefits } from './benefit-rows.js';
+import { toEmploymentLinks, toRegistrationCount } from './identity-rows.js';
 import { toPaymentData } from './payment-rows.js';
-import { ACCESS_CHECK_ROWS,WRITE_PERMISSIONS, type RmQueryName, type RmQueryValues } from './query-catalog.js';
+import { ACCESS_CHECK_ROWS, WRITE_PERMISSIONS, type RmQueryName, type RmQueryValues } from './query-catalog.js';
 import {
   connectSqlServer,
   RmConnectionError,
@@ -12,14 +13,19 @@ import {
 } from './rm-connection.js';
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  PhoneKey,
   RmAccess,
   RmResult,
   RmSource,
   RmUnavailableReason,
+  ThirteenthSalary,
   VacationPeriod,
 } from './rm-source.js';
+import { toThirteenthSalary } from './thirteenth-rows.js';
 import { toVacationPeriods } from './vacation-rows.js';
 
 /** Espera depois de uma falha de conexão ou de um acesso recusado, antes de abrir outro pool */
@@ -100,6 +106,16 @@ export class SqlServerRmSource implements RmSource {
     private readonly connect: RmConnectionFactory = connectSqlServer,
   ) {}
 
+  async findRegistration({ areaCode, lastDigits }: PhoneKey): Promise<RmResult<number>> {
+    const result = await this.query('registration', { areaCode, lastDigits }, toRegistrationCount);
+    // A consulta conta: sempre vem uma linha
+    return result.status === 'ok' && result.data === 0 ? { status: 'not-found' } : result;
+  }
+
+  async findEmploymentLinks({ areaCode, lastDigits, birthDate, cpfPrefix }: IdentityKey): Promise<RmResult<EmploymentLink[]>> {
+    return this.query('employmentLinks', { areaCode, lastDigits, birthDate, cpfPrefix }, toEmploymentLinks);
+  }
+
   async findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
     if (!isSearchable(key)) return { status: 'not-found' };
     const { companyCode, employeeNumber } = key;
@@ -118,6 +134,12 @@ export class SqlServerRmSource implements RmSource {
     const { companyCode, employeeNumber } = key;
     const today = dayInSaoPaulo(new Date());
     return this.query('payment', { companyCode, employeeNumber }, (rows) => toPaymentData(rows, today));
+  }
+
+  async findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>> {
+    if (!isSearchable(key)) return { status: 'not-found' };
+    const { companyCode, employeeNumber } = key;
+    return this.query('thirteenthSalary', { companyCode, employeeNumber }, toThirteenthSalary);
   }
 
   async checkAccess(): Promise<RmAccess> {

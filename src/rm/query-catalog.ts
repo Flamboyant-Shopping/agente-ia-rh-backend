@@ -12,6 +12,10 @@ export const RM_TABLES = [
   'PFUNC',
   'PFPERFF',
   'GBANCO',
+  'PPESSOA',
+  'PFUNCAO',
+  'PSECAO',
+  'GCOLIGADA',
 ] as const;
 
 /** Permissões que o usuário do RM não pode ter. Vão como parâmetros da conferência de acesso, na ordem */
@@ -20,8 +24,8 @@ export const WRITE_PERMISSIONS = ['INSERT', 'UPDATE', 'DELETE', 'ALTER', 'CONTRO
 /** Linhas da conferência: os 4 papéis e cada permissão no banco e em cada tabela */
 export const ACCESS_CHECK_ROWS = 4 + WRITE_PERMISSIONS.length * (RM_TABLES.length + 1);
 
-/** int: Int; varchar16: VarChar(16) */
-export type ParameterType = 'int' | 'varchar16';
+/** int: Int; varchar16: VarChar(16); date: Date, com o valor em YYYY-MM-DD */
+export type ParameterType = 'int' | 'varchar16' | 'date';
 
 export interface CatalogQuery {
   text: string;
@@ -40,7 +44,9 @@ FROM (
     FROM (VALUES (QUOTENAME(DB_NAME()), 'DATABASE'),
                  ('dbo.PFUFERIAS', 'OBJECT'), ('dbo.PFUFERIASPER', 'OBJECT'), ('dbo.PFFINANC', 'OBJECT'),
                  ('dbo.PFMOVTEMP', 'OBJECT'), ('dbo.PPARAM', 'OBJECT'), ('dbo.PEVENTO', 'OBJECT'),
-                 ('dbo.PFUNC', 'OBJECT'), ('dbo.PFPERFF', 'OBJECT'), ('dbo.GBANCO', 'OBJECT')) S (SECURABLE, SECURABLE_CLASS)
+                 ('dbo.PFUNC', 'OBJECT'), ('dbo.PFPERFF', 'OBJECT'), ('dbo.GBANCO', 'OBJECT'),
+                 ('dbo.PPESSOA', 'OBJECT'), ('dbo.PFUNCAO', 'OBJECT'), ('dbo.PSECAO', 'OBJECT'),
+                 ('dbo.GCOLIGADA', 'OBJECT')) S(SECURABLE, SECURABLE_CLASS)
     CROSS JOIN (VALUES (@permission1), (@permission2), (@permission3), (@permission4), (@permission5)) P (PERMISSION_NAME)
 ) R`;
 
@@ -156,6 +162,66 @@ LEFT JOIN dbo.PFPERFF R ON R.CODCOLIGADA = F.CODCOLIGADA AND R.CHAPA = F.CHAPA
      AND R.ANOCOMP = D.ANOCOMP AND R.MESCOMP = D.MESCOMP AND R.NROPERIODO = D.NROPERIODO
 WHERE F.CODCOLIGADA = @companyCode AND F.CHAPA = @employeeNumber`;
 
+// 13º (NROPERIODO 3) pago neste ano e no anterior, uma linha por folha. Entregue pronta: não alterar sem repetir a conferência
+const THIRTEENTH_SALARY = `SELECT M.ANOCOMP, M.MESCOMP, CAST(MAX(M.DTPAGTO) AS DATE) AS DATA_PAGAMENTO,
+       MAX(CASE WHEN M.CODEVENTO = '0009' THEN 1 ELSE 0 END) AS TEM_PRIMEIRA,
+       MAX(CASE WHEN M.CODEVENTO IN ('0139', '0358') THEN 1 ELSE 0 END) AS TEM_SEGUNDA,
+       SUM(CASE WHEN E.PROVDESCBASE = 'P' THEN COALESCE(M.VALOR, 0) ELSE 0 END) AS PROVENTOS,
+       SUM(CASE WHEN E.PROVDESCBASE = 'D' THEN COALESCE(M.VALOR, 0) ELSE 0 END) AS DESCONTOS,
+       MAX(R.LIQUIDO) AS LIQUIDO
+FROM dbo.PFFINANC M
+INNER JOIN dbo.PEVENTO E ON E.CODCOLIGADA = M.CODCOLIGADA AND E.CODIGO = M.CODEVENTO
+LEFT JOIN dbo.PFPERFF R ON R.CODCOLIGADA = M.CODCOLIGADA AND R.CHAPA = M.CHAPA
+     AND R.ANOCOMP = M.ANOCOMP AND R.MESCOMP = M.MESCOMP AND R.NROPERIODO = M.NROPERIODO
+WHERE M.CODCOLIGADA = @companyCode AND M.CHAPA = @employeeNumber
+  AND M.NROPERIODO = 3 AND M.MESCOMP IN (11, 12)
+  AND M.ANOCOMP >= YEAR(GETDATE()) - 1 AND M.DTPAGTO <= GETDATE()
+GROUP BY M.ANOCOMP, M.MESCOMP
+ORDER BY M.ANOCOMP, M.MESCOMP`;
+
+// Identificação: vínculos ativos com o celular. Desligados e transferidos ficam de fora, menos o prestador avulso (U com
+// tipo O). Entregue pronta: não alterar sem repetir a conferência
+const REGISTRATION = `SELECT COUNT(*) AS QTD_VINCULOS
+FROM dbo.PFUNC F
+INNER JOIN dbo.PPESSOA P ON P.CODIGO = F.CODPESSOA
+INNER JOIN dbo.PPARAM A ON A.CODCOLIGADA = F.CODCOLIGADA
+WHERE (F.CODSITUACAO NOT IN ('D', 'U') OR (F.CODSITUACAO = 'U' AND F.CODTIPO = 'O'))
+  AND A.ANOCOMP * 12 + A.MESCOMP >= (SELECT MAX(M.ANOCOMP * 12 + M.MESCOMP) - 1 FROM dbo.PPARAM M)
+  AND EXISTS (
+      SELECT 1
+      FROM (
+          SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(V.TELEFONE, ''), '(', ''), ')', ''), '-', ''), ' ', ''), '.', ''), '+', '') AS NUMERO
+          FROM (SELECT P.TELEFONE1 AS TELEFONE UNION ALL SELECT P.TELEFONE2 UNION ALL SELECT P.TELEFONE3) V
+      ) N
+      WHERE LEN(N.NUMERO) = 11 AND SUBSTRING(N.NUMERO, 3, 1) = '9'
+        AND LEFT(N.NUMERO, 2) = @areaCode AND RIGHT(N.NUMERO, 8) = @lastDigits
+  )`;
+
+// Identificação: os mesmos vínculos, com o nascimento e os dígitos do CPF conferidos no banco, que nunca saem dele.
+// Entregue pronta: não alterar sem repetir a conferência. Nenhuma coluna a mais sem pedido
+const EMPLOYMENT_LINKS = `SELECT F.CODCOLIGADA, F.CHAPA, F.CODPESSOA, F.NOME, F.CODTIPO,
+       C.NOME AS CARGO, S.DESCRICAO AS SECAO, G.NOMEFANTASIA AS COLIGADA
+FROM dbo.PFUNC F
+INNER JOIN dbo.PPESSOA P ON P.CODIGO = F.CODPESSOA
+INNER JOIN dbo.PPARAM A ON A.CODCOLIGADA = F.CODCOLIGADA
+LEFT JOIN dbo.PFUNCAO C ON C.CODCOLIGADA = F.CODCOLIGADA AND C.CODIGO = F.CODFUNCAO
+LEFT JOIN dbo.PSECAO S ON S.CODCOLIGADA = F.CODCOLIGADA AND S.CODIGO = F.CODSECAO
+LEFT JOIN dbo.GCOLIGADA G ON G.CODCOLIGADA = F.CODCOLIGADA
+WHERE (F.CODSITUACAO NOT IN ('D', 'U') OR (F.CODSITUACAO = 'U' AND F.CODTIPO = 'O'))
+  AND A.ANOCOMP * 12 + A.MESCOMP >= (SELECT MAX(M.ANOCOMP * 12 + M.MESCOMP) - 1 FROM dbo.PPARAM M)
+  AND CAST(P.DTNASCIMENTO AS DATE) = @birthDate
+  AND LEFT(REPLACE(REPLACE(REPLACE(P.CPF, '.', ''), '-', ''), ' ', ''), 3) = @cpfPrefix
+  AND EXISTS (
+      SELECT 1
+      FROM (
+          SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(V.TELEFONE, ''), '(', ''), ')', ''), '-', ''), ' ', ''), '.', ''), '+', '') AS NUMERO
+          FROM (SELECT P.TELEFONE1 AS TELEFONE UNION ALL SELECT P.TELEFONE2 UNION ALL SELECT P.TELEFONE3) V
+      ) N
+      WHERE LEN(N.NUMERO) = 11 AND SUBSTRING(N.NUMERO, 3, 1) = '9'
+        AND LEFT(N.NUMERO, 2) = @areaCode AND RIGHT(N.NUMERO, 8) = @lastDigits
+  )
+ORDER BY F.CODCOLIGADA, F.CHAPA`;
+
 export const RM_QUERIES = {
   accessCheck: {
     text: ACCESS_CHECK,
@@ -178,6 +244,18 @@ export const RM_QUERIES = {
   payment: {
     text: PAYMENT,
     parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
+  },
+  thirteenthSalary: {
+    text: THIRTEENTH_SALARY,
+    parameters: { companyCode: 'int', employeeNumber: 'varchar16' },
+  },
+  registration: {
+    text: REGISTRATION,
+    parameters: { areaCode: 'varchar16', lastDigits: 'varchar16' },
+  },
+  employmentLinks: {
+    text: EMPLOYMENT_LINKS,
+    parameters: { areaCode: 'varchar16', lastDigits: 'varchar16', birthDate: 'date', cpfPrefix: 'varchar16' },
   },
 } as const satisfies Record<string, CatalogQuery>;
 

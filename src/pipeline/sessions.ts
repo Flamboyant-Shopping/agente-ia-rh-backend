@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { clearMemories, deleteMemory, restoreMemory, type ConversationMemory } from '../rag/memory.js';
+import { clearIdentities, forgetIdentity } from './identities.js';
 
 // Sessões do simulador, em memória. A cópia no banco e a retomada ficam em conversation-persistence.ts
 
@@ -39,8 +40,10 @@ export interface Session {
   lastUsedAt: Date;
   /** Já pediu a confirmação de identidade */
   verificationRequested: boolean;
-  /** Dúvidas enviadas antes da identificação (até 3, em ordem); a mais recente é respondida logo depois dela */
+  /** Dúvidas enviadas antes da identificação (até 3, em ordem); uma é respondida logo depois dela (pending-questions.ts) */
   pendingQuestions: string[];
+  /** As outras, que a última resposta ofereceu responder ("Quer que eu responda?"). Só valem na mensagem seguinte */
+  offeredQuestions?: string[];
   /** Respostas do atendente durante o transbordo */
   humanAgentMessages: HumanAgentMessage[];
   /**
@@ -52,6 +55,23 @@ export interface Session {
   needsReverification?: boolean;
   /** Estava com o atendente quando a identificação venceu: volta para ele depois da nova confirmação */
   returnToHumanAgent?: boolean;
+  /** Quem confirmou os dados pelo RM (Identity.personId): se outra pessoa confirmar no mesmo celular, a conversa é outra */
+  personId?: string;
+  /** Os dados são de mais de uma pessoa: "atendente" passa a valer antes da confirmação */
+  humanAgentOffered?: boolean;
+  /** Foi para o atendente sem ter sido identificada, pelo motivo acima */
+  unverifiedHandoff?: boolean;
+}
+
+/** Já passou pela confirmação, mesmo que ela tenha vencido */
+export const isVerifiedSession = ({ state, unverifiedHandoff }: Session): boolean =>
+  state === 'identificado' || (state === 'com-atendente' && !unverifiedHandoff);
+
+/** Fim do atendimento humano. Quem chegou a ele sem confirmar os dados continua sem confirmação */
+export function endHumanAgentService(session: Session) {
+  session.state = session.unverifiedHandoff ? 'aguardando-confirmacao' : 'identificado';
+  session.unverifiedHandoff = undefined;
+  session.consecutiveUncertain = 0;
 }
 
 const EXPIRATION_MS = 2 * 60 * 60 * 1000;
@@ -61,7 +81,10 @@ const sessions = new Map<string, Session>();
 
 const isExpired = (session: Session, now: number) => now - session.lastUsedAt.getTime() > EXPIRATION_MS;
 
-/** Tira da memória as sessões sem uso há mais de 2 horas */
+/**
+ * Tira da memória as sessões sem uso há mais de 2 horas. A identificação pelo RM tem prazo próprio e fica: a conversa volta
+ * do banco sem pedir os dados de novo
+ */
 export function clearExpired(now: number) {
   for (const [id, session] of sessions) {
     if (isExpired(session, now)) {
@@ -147,12 +170,14 @@ export function recordTurn(session: Session, turn: Turn) {
 
 export function deleteSession(sessionId: string): boolean {
   deleteMemory(sessionId);
+  forgetIdentity(sessionId);
   return sessions.delete(sessionId);
 }
 
 /** Apaga todas as sessões (usado nos testes) */
 export function clearSessions() {
   sessions.clear();
+  clearIdentities();
   clearMemories();
 }
 

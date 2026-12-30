@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { QueriedPayment } from '../src/pipeline/payment-question.js';
-import { tenureBetween, toFixedPaymentReply, toPaymentReply } from '../src/rm/payment-reply.js';
+import {
+  tenureBetween,
+  toFixedPaymentReply,
+  toPaymentReply,
+  toThirteenthSalaryReply,
+} from '../src/rm/payment-reply.js';
 import { toPaymentData } from '../src/rm/payment-rows.js';
 import type { PaymentData, RmResult } from '../src/rm/rm-source.js';
 import { SIMULATED_REGISTRATIONS } from '../src/rm/simulated-source.js';
-import { paymentRow } from './helpers/rm-rows.js';
+import { toThirteenthSalary } from '../src/rm/thirteenth-rows.js';
+import { firstInstallmentRow, paymentRow, secondInstallmentRow } from './helpers/rm-rows.js';
 
 const TODAY = '2026-12-15';
 const CLOSING = '\n\nPara confirmar ou tirar dúvidas, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.';
@@ -123,6 +129,63 @@ describe('resposta de pagamento e cadastro', () => {
       `Ana, o saldo do seu FGTS aparece no aplicativo FGTS, da Caixa. Por aqui, eu mostro só o depósito do mês.${CLOSING}`,
     );
     expect(toFixedPaymentReply('bank-account')).toBe(`Por segurança, eu não mostro agência nem conta.${CLOSING}`);
+  });
+});
+
+describe('resposta do 13º', () => {
+  const thirteenthOf = (employeeNumber: string) =>
+    SIMULATED_REGISTRATIONS.find((entry) => entry.employeeNumber === employeeNumber)!.thirteenthSalary;
+  const replyToRows = (rows: unknown[], today = TODAY) => {
+    const data = toThirteenthSalary(rows);
+    if (!data) throw new Error('Linhas fora do formato');
+    return toThirteenthSalaryReply({ status: 'ok', data }, today, 'Ana');
+  };
+
+  it('com as duas parcelas: o texto exato', () => {
+    expect(toThirteenthSalaryReply(thirteenthOf('00102'), '2026-12-29', 'Bruno')).toEqual({
+      text: `Bruno, este é o seu 13º de 2026, já com os descontos:\n- 1ª parcela: R$ 1.444,00, paga em 19/11/2026\n- 2ª parcela: R$ 1.208,39, paga em 18/12/2026${CLOSING}`,
+      hasData: true,
+    });
+  });
+
+  it('só com a 1ª: não calcula nem estima a 2ª', () => {
+    expect(toThirteenthSalaryReply(thirteenthOf('00101'), '2026-12-29', 'Ana')).toEqual({
+      text: `Ana, este é o seu 13º de 2026, já com os descontos:\n- 1ª parcela: R$ 1.067,25, paga em 19/11/2026\n- 2ª parcela: ainda não aparece no sistema${CLOSING}`,
+      hasData: true,
+    });
+  });
+
+  it('só com a 2ª: diz onde a 1ª não apareceu, sem "ainda"', () => {
+    expect(replyToRows([secondInstallmentRow()]).text).toContain(
+      '\n- 1ª parcela: não aparece nos pagamentos de novembro e dezembro\n- 2ª parcela: R$ 1.208,39, paga em 18/12/2026',
+    );
+  });
+
+  it('ano anterior ao atual: avisa que o atual ainda não aparece', () => {
+    const rows = [firstInstallmentRow(), secondInstallmentRow()];
+    expect(replyToRows(rows, '2026-12-31').text).not.toContain('ainda não aparece');
+    expect(replyToRows(rows, '2027-01-01').text).toContain(
+      `paga em 18/12/2026\n\nO 13º de 2027 ainda não aparece no sistema.${CLOSING}`,
+    );
+  });
+
+  it('parcela que não dá para mostrar com segurança: nenhum valor', () => {
+    expect(replyToRows([firstInstallmentRow(), secondInstallmentRow({ LIQUIDO: null })])).toEqual({
+      text: `Ana, eu não consigo mostrar o seu 13º com segurança por aqui.${CLOSING}`,
+      hasData: false,
+    });
+  });
+
+  it('não encontrado, RM fora do ar e sem o nome', () => {
+    expect(toThirteenthSalaryReply(thirteenthOf('00103'), TODAY, 'Carla')).toEqual({
+      text: `Carla, não encontrei nenhum pagamento recente do seu 13º.${CLOSING}`,
+      hasData: false,
+    });
+    expect(toThirteenthSalaryReply(thirteenthOf('00208'), TODAY, 'Diego')).toEqual({
+      text: 'Não consegui consultar o seu 13º agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
+      hasData: false,
+    });
+    expect(toThirteenthSalaryReply(thirteenthOf('00101'), TODAY).text).toMatch(/^Este é o seu 13º de 2026/);
   });
 });
 

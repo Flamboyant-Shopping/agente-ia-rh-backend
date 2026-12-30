@@ -15,7 +15,9 @@ const queries = Object.entries<CatalogQuery>(RM_QUERIES);
 
 describe('catálogo de consultas do RM', () => {
   it('tem consultas para conferir', () => {
-    expect(queries.map(([name]) => name)).toEqual(['accessCheck', 'vacationPeriods', 'benefits', 'payment']);
+    expect(queries.map(([name]) => name)).toEqual([
+      'accessCheck', 'vacationPeriods', 'benefits', 'payment', 'thirteenthSalary', 'registration', 'employmentLinks',
+    ]);
   });
 
   it.each(queries)('%s só lê', (_name, { text }) => {
@@ -52,7 +54,35 @@ describe('catálogo de consultas do RM', () => {
     expect(new Set(tablesIn(RM_QUERIES.benefits.text))).toEqual(new Set(benefits));
     const payment = ['dbo.PFUNC', 'dbo.GBANCO', 'dbo.PFFINANC', 'dbo.PEVENTO', 'dbo.PFPERFF'];
     expect(new Set(tablesIn(RM_QUERIES.payment.text))).toEqual(new Set(payment));
-    expect(new Set(RM_TABLES.map((table) => `dbo.${table}`))).toEqual(new Set([...vacation, ...benefits, ...payment]));
+    const thirteenthSalary = ['dbo.PFFINANC', 'dbo.PEVENTO', 'dbo.PFPERFF'];
+    expect(new Set(tablesIn(RM_QUERIES.thirteenthSalary.text))).toEqual(new Set(thirteenthSalary));
+    const registration = ['dbo.PFUNC', 'dbo.PPESSOA', 'dbo.PPARAM'];
+    expect(new Set(tablesIn(RM_QUERIES.registration.text))).toEqual(new Set(registration));
+    const employmentLinks = [...registration, 'dbo.PFUNCAO', 'dbo.PSECAO', 'dbo.GCOLIGADA'];
+    expect(new Set(tablesIn(RM_QUERIES.employmentLinks.text))).toEqual(new Set(employmentLinks));
+    expect(new Set(RM_TABLES.map((table) => `dbo.${table}`))).toEqual(
+      new Set([...vacation, ...benefits, ...payment, ...employmentLinks]),
+    );
+  });
+
+  // CPF, nascimento e telefone são conferidos dentro do banco: nenhuma das duas consultas os devolve
+  it('a identificação devolve só a quantidade e estas colunas do vínculo', () => {
+    const returned = (text: string) => text.slice(0, text.indexOf('\nFROM')).replace(/\s+/g, ' ');
+    expect(returned(RM_QUERIES.registration.text)).toBe('SELECT COUNT(*) AS QTD_VINCULOS');
+    expect(returned(RM_QUERIES.employmentLinks.text)).toBe(
+      'SELECT F.CODCOLIGADA, F.CHAPA, F.CODPESSOA, F.NOME, F.CODTIPO, C.NOME AS CARGO, S.DESCRICAO AS SECAO, G.NOMEFANTASIA AS COLIGADA',
+    );
+  });
+
+  it('as duas consultas da identificação usam a mesma regra de vínculo ativo e de celular', () => {
+    const rules = [
+      "(F.CODSITUACAO NOT IN ('D', 'U') OR (F.CODSITUACAO = 'U' AND F.CODTIPO = 'O'))",
+      "LEN(N.NUMERO) = 11 AND SUBSTRING(N.NUMERO, 3, 1) = '9'",
+      'LEFT(N.NUMERO, 2) = @areaCode AND RIGHT(N.NUMERO, 8) = @lastDigits',
+    ];
+    for (const { text } of [RM_QUERIES.registration, RM_QUERIES.employmentLinks]) {
+      for (const rule of rules) expect(text).toContain(rule);
+    }
   });
 
   // A PFUNC tem CPF, endereço, agência e conta: coluna nova só com pedido
@@ -63,7 +93,7 @@ describe('catálogo de consultas do RM', () => {
     ]);
   });
 
-  it('só rm-connection.ts usa a biblioteca do SQL Server, e da esteira só a camada 4 usa o RM', () => {
+  it('só rm-connection.ts usa a biblioteca do SQL Server, e da esteira só a identificação e a camada 4 usam o RM', () => {
     const files = readdirSync(new URL('../src', import.meta.url), { recursive: true, encoding: 'utf8' })
       .map((path) => path.replaceAll('\\', '/'))
       .filter((path) => path.endsWith('.ts') && !path.startsWith('generated/'));
@@ -72,6 +102,7 @@ describe('catálogo de consultas do RM', () => {
     const users = files.filter((path) => !path.startsWith('rm/') && /'\.{1,2}\/(\.\.\/)*rm\//.test(source(path)));
     expect(users.sort()).toEqual([
       'app.ts',
+      'pipeline/identification.ts',
       'pipeline/layers/layer4-commands.ts',
       'routes/health.ts',
       'scripts/check-rm.ts',

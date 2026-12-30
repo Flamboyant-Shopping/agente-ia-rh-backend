@@ -6,8 +6,7 @@ import { messages } from '../../src/pipeline/messages.js';
 import type { ChatOutput } from '../../src/pipeline/pipeline.js';
 import { clearRecords, listAlerts, listGaps } from '../../src/pipeline/records.js';
 import { clearSessions, getSession, PRIVATE_QUESTIONS } from '../../src/pipeline/sessions.js';
-import type { RmSource, RmSourceKind } from '../../src/rm/rm-source.js';
-import { SimulatedRmSource } from '../../src/rm/simulated-source.js';
+import type { RmSourceKind } from '../../src/rm/rm-source.js';
 import { MemoryStateStorage } from '../../src/storage/memory-storage.js';
 import { confirmacaoCerta } from '../helpers/app.js';
 import { montarGeradorFalso } from '../helpers/fake-chat.js';
@@ -15,6 +14,7 @@ import { MemoryConversationRepository } from '../helpers/memory-conversations.js
 import { MemoryPublishedKnowledge } from '../helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from '../helpers/memory-records.js';
 import { MemoryRetentionRepository } from '../helpers/memory-retention.js';
+import { observedRmSource } from '../helpers/rm-source.js';
 
 // Pagamento e cadastro da própria pessoa pelo POST /api/chat, com a fonte simulada, o banco em memória e o Claude falso.
 // Os textos de cada situação estão em rm-payment-reply.test.ts, e as frases, em payment-question.test.ts
@@ -30,6 +30,16 @@ const QUESTIONS = [
   'quando cai o meu salário?',
   'em qual banco eu recebo?',
   'há quanto tempo eu trabalho aqui?',
+];
+/** Tem consulta própria no RM */
+const THIRTEENTH = 'quanto eu recebi de 13º?';
+const THIRTEENTH_QUESTIONS = [
+  THIRTEENTH,
+  'quanto vou receber de 13º?',
+  'quando sai o meu décimo terceiro?',
+  'já caiu a segunda parcela do meu 13º?',
+  'quando sai o 13º?',
+  'quando cai o 13º salário?',
 ];
 const FGTS_BALANCE = 'qual é o saldo do meu FGTS?';
 const ACCOUNT = 'qual é a minha agência e a minha conta?';
@@ -51,6 +61,8 @@ const PRIVATE_DATA = [
   /2\.?134[.,]5|2\.?347[.,]95|274[.,]65|2\.?073[.,]3|170[.,]76|187,00/,
   // Os ids das sessões e os segundos de um horário também têm números: fora da procura
   /(?<![\w-])2\.?888(?![\w-])|688[.,]61|2\.?199[.,]39|235[.,]61|(?<!\d:)16[.,]77|231[.,]04/,
+  /seu 13º de 20|[12]ª parcela|1\.?067[.,]25|(?<![\w-])1\.?444(?![\w-])|1\.?208[.,]39/,
+  /19\/11\/2026|18\/12\/2026|2026-11-19(?!T)|2026-12-18(?!T)/,
   /(?<![\w-])00(10[1-4]|208)(?![\w-])/,
 ];
 const expectNoPrivateData = (content: unknown) => {
@@ -82,24 +94,9 @@ let repository: MemoryConversationRepository;
 let stateStorage: MemoryStateStorage;
 
 async function start(kind: RmSourceKind = 'simulated') {
-  const simulated = new SimulatedRmSource();
-  const rmSource: RmSource = {
-    kind,
-    findVacationPeriods: (key) => {
-      queries += 1;
-      return simulated.findVacationPeriods(key);
-    },
-    findBenefits: (key) => {
-      queries += 1;
-      return simulated.findBenefits(key);
-    },
-    findPayment: (key) => {
-      queries += 1;
-      return simulated.findPayment(key);
-    },
-    checkAccess: () => simulated.checkAccess(),
-    close: async () => {},
-  };
+  const rmSource = observedRmSource(kind, () => {
+    queries += 1;
+  });
   app = await buildApp({
     logger: false,
     gerador,
@@ -207,6 +204,26 @@ describe('resposta com os dados do RM', () => {
     expect(queries).toBe(QUESTIONS.length);
   });
 
+  // O fim da resposta depende do ano atual: está em rm-payment-reply.test.ts, com a data fixa
+  it.each([
+    ['ana', '1ª parcela: R$ 1.067,25, paga em 19/11/2026\n- 2ª parcela: ainda não aparece no sistema'],
+    ['bruno', '1ª parcela: R$ 1.444,00, paga em 19/11/2026\n- 2ª parcela: R$ 1.208,39, paga em 18/12/2026'],
+    ['carla', 'Carla, não encontrei nenhum pagamento recente do seu 13º.'],
+    ['diego', messages.payment.thirteenthUnavailable],
+  ])('13º: %s recebe a situação dele em cada forma de perguntar', async (perfilId, expected) => {
+    const sessaoId = await identify(perfilId);
+    for (const question of THIRTEENTH_QUESTIONS) {
+      const output = await send(perfilId, question, sessaoId);
+      expect(output).toMatchObject({ camada: 4, llmUsada: false, transbordo: false, alerta: false });
+      expect(output.respostas).toHaveLength(1);
+      expect(output.respostas[0]).toContain(expected);
+      expect(getSession(sessaoId)?.history.at(-1)?.question).toBe(PRIVATE_QUESTIONS.payment);
+    }
+    expect(queries).toBe(THIRTEENTH_QUESTIONS.length);
+    expect(sentToClaude()).toBe('[]');
+    expect(listGaps()).toEqual([]);
+  });
+
   it('saldo do FGTS e agência ou conta têm texto fixo, sem consultar', async () => {
     const sessaoId = await identify('ana');
     expect((await send('ana', FGTS_BALANCE, sessaoId)).respostas).toEqual([messages.payment.fgtsBalance('Ana') + CLOSING]);
@@ -221,7 +238,7 @@ describe('resposta com os dados do RM', () => {
     const [reply] = (await send('ana', confirmacaoCerta('ana'), sessaoId)).respostas;
     expect(reply).toContain('Obrigado, Ana! Dados confirmados.\n\nO seu salário no cadastro é de R$ 2.134,50.');
     await close();
-    expect(repository.messagesOf(sessaoId).at(-1)?.text).toBe(`Obrigado, Ana! Dados confirmados. ${STORED}`);
+    expect(repository.messagesOf(sessaoId).at(-1)?.text).toBe(`Obrigado, [NOME]! Dados confirmados. ${STORED}`);
   });
 
   // As mais curtas ("em qual banco eu recebo?") não passam na regra geral da dúvida pendente
@@ -235,6 +252,9 @@ describe('resposta com os dados do RM', () => {
     ['quando cai o meu salário?', 'A sua última folha, de novembro de 2026, foi paga em 30/11/2026.', 1],
     ['em qual banco eu recebo?', 'O seu salário é depositado no Banco Fictício de Teste.', 1],
     ['há quanto tempo eu trabalho aqui?', 'A sua admissão foi em 01/12/2021. Você trabalha aqui há', 1],
+    [THIRTEENTH, 'Este é o seu 13º de 2026, já com os descontos:', 1],
+    ['quando sai o meu 13º?', 'Este é o seu 13º de 2026, já com os descontos:', 1],
+    ['meu 13º', 'Este é o seu 13º de 2026, já com os descontos:', 1],
     [FGTS_BALANCE, 'O saldo do seu FGTS aparece no aplicativo FGTS, da Caixa.', 0],
     [ACCOUNT, 'Por segurança, eu não mostro agência nem conta.', 0],
   ])('"%s", escrita antes da identificação, é respondida logo depois dela', async (question, expected, expectedQueries) => {
@@ -281,6 +301,8 @@ describe('perguntas que não consultam', () => {
       ['quanto o João paga de INSS?', 'inss'],
       ['qual é o FGTS do João?', 'fgts'],
       ['quando cai o pagamento do João?', 'payment-date'],
+      ['quanto o João recebeu de 13º?', 'thirteenth-salary'],
+      ['quando sai o 13º da Maria?', 'thirteenth-salary'],
     ] as const) {
       const output = await send('ana', question, sessaoId);
       expect(output).toMatchObject({ camada: 4, respostas: [messages.ownDataOnly(subject, 'Ana')], transbordo: false });
@@ -290,14 +312,14 @@ describe('perguntas que não consultam', () => {
     expect(sentToClaude()).toBe('[]');
   });
 
-  it.each(['quando sai o 13º salário?', 'quero ver o meu holerite', 'qual é o meu horário?', 'onde eu trabalho?'])(
+  it.each(['quero ver o meu holerite', 'qual é o meu horário?', 'onde eu trabalho?'])(
     '"%s" recebe o texto novo de dados pessoais',
     async (question) => {
       const output = await send('ana', question, await identify('ana'));
       expect(output).toMatchObject({
         camada: 4,
         respostas: [
-          'Ana, eu ainda não consulto 13º, holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
+          'Ana, eu ainda não consulto holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
         ],
       });
       expect(queries).toBe(0);
@@ -343,8 +365,11 @@ describe('perguntas que não consultam', () => {
       expect(getSession(sessaoId)?.history.at(-1)?.question).toBe(question);
       clearEmployeeControl();
     }
-    const other = await send('ana', 'qual é o salário do João?', await identify('ana'));
-    expect(other.respostas).toEqual([messages.personalData('Ana')]);
+    for (const question of [...THIRTEENTH_QUESTIONS, 'quando sai o 13º salário?', 'qual é o salário do João?']) {
+      const output = await send('ana', question, await identify('ana'));
+      expect(output).toMatchObject({ camada: 4, respostas: [messages.personalData('Ana')] });
+      clearEmployeeControl();
+    }
     expect(queries).toBe(0);
   });
 
@@ -360,6 +385,8 @@ describe('perguntas que não consultam', () => {
 describe('contagem de perguntas seguidas sem resposta', () => {
   it.each([
     ['ana', SALARY, 'com dados, zera', false],
+    ['ana', THIRTEENTH, '13º com dados, zera', false],
+    ['carla', THIRTEENTH, '13º não encontrado, não muda', true],
     ['ana', FGTS_BALANCE, 'texto fixo, não muda', true],
     ['ana', 'qual é o salário do João?', 'só os próprios dados, não muda', true],
     ['carla', SALARY, 'não encontrado, não muda', true],
@@ -376,7 +403,7 @@ describe('privacidade', () => {
   it('o banco, as listas e o log não têm valores, datas, banco nem chapa, e o log também não tem a pergunta', async () => {
     for (const perfilId of ['ana', 'bruno', 'carla', 'diego']) {
       const sessaoId = await identify(perfilId);
-      for (const question of [...QUESTIONS, ...FIXED]) await send(perfilId, question, sessaoId);
+      for (const question of [...QUESTIONS, THIRTEENTH, ...FIXED]) await send(perfilId, question, sessaoId);
       expectNoPrivateData(getSession(sessaoId));
     }
     await close();
@@ -389,7 +416,7 @@ describe('privacidade', () => {
     expect(text).toContain('[rm] query failed');
     expectNoPrivateData(text);
     expect(text).not.toContain('R$');
-    for (const question of [...QUESTIONS, ...FIXED]) expect(text).not.toContain(question);
+    for (const question of [...QUESTIONS, THIRTEENTH, ...FIXED]) expect(text).not.toContain(question);
   });
 
   it('grava o texto substituto; só o indisponível e os textos fixos são gravados como saíram', async () => {
@@ -421,8 +448,13 @@ describe('privacidade', () => {
   it.each([false, true])('a pergunta e a resposta nunca vão para o Claude (reiniciando: %s)', async (isRestarted) => {
     const sessaoId = await identify('bruno');
     await send('bruno', VALE, sessaoId);
-    for (const question of [SALARY, LAST_PAYMENT, ACCOUNT]) await send('bruno', question, sessaoId);
-    if (isRestarted) await restart();
+    for (const question of [SALARY, LAST_PAYMENT, THIRTEENTH, ACCOUNT]) await send('bruno', question, sessaoId);
+    if (isRestarted) {
+      await restart();
+      // A identificação pelo RM se perde no reinício: a pessoa confirma de novo, na mesma conversa
+      await send('bruno', 'oi', sessaoId);
+      expect(await send('bruno', confirmacaoCerta('bruno'), sessaoId)).toMatchObject({ sessaoId, estadoSessao: 'identificado' });
+    }
     await send('bruno', TO_CLAUDE, sessaoId);
     expect(resposta).toHaveBeenCalled();
     await send('bruno', 'perdi meu cartão do vale', sessaoId);
@@ -432,7 +464,7 @@ describe('privacidade', () => {
     // Passa da janela da memória: as trocas mais antigas viram resumo
     for (let i = 0; i < 6; i++) await send('bruno', VALE, sessaoId);
     expect(texto.mock.calls.length).toBeGreaterThan(rewrites);
-    for (const secret of [SALARY, LAST_PAYMENT, ACCOUNT, STORED, PRIVATE_QUESTIONS.payment, 'agência nem conta']) {
+    for (const secret of [SALARY, LAST_PAYMENT, THIRTEENTH, ACCOUNT, STORED, PRIVATE_QUESTIONS.payment, 'agência nem conta']) {
       expect(sentToClaude()).not.toContain(secret);
     }
     expectNoPrivateData(sentToClaude());

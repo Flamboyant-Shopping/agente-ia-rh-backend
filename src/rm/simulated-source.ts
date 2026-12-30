@@ -1,11 +1,18 @@
+import { employees } from '../data/loader.js';
+import { toEmploymentLinks } from './identity-rows.js';
+import { parsePhone } from './phone.js';
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  PhoneKey,
   RecentPayroll,
   RmAccess,
   RmResult,
   RmSource,
+  ThirteenthSalary,
   VacationPeriod,
 } from './rm-source.js';
 
@@ -19,10 +26,12 @@ export interface SimulatedRegistration {
   employeeId: string;
   companyCode: number;
   employeeNumber: string;
+  /** A que a identificação do perfil encontra (SIMULATED_PEOPLE) */
   isPrimary: boolean;
   vacation: RmResult<VacationPeriod[]>;
   benefits: RmResult<PayrollBenefits>;
   payment: RmResult<PaymentData>;
+  thirteenthSalary: RmResult<ThirteenthSalary>;
 }
 
 /** Período completo, com os 30 dias de saldo, mudado por cada situação */
@@ -99,6 +108,18 @@ const paid = ({ admissionDate, salary, credits, deductions, net, ...payroll }: S
   },
 });
 
+/** 13º de 2026, com o valor já descontado de cada parcela paga */
+const thirteenth = (firstNet: number, secondNet?: number): RmResult<ThirteenthSalary> => ({
+  status: 'ok',
+  data: {
+    year: 2026,
+    installments: {
+      first: { net: linked(firstNet), paymentDate: '2026-11-19' },
+      second: secondNet === undefined ? null : { net: linked(secondNet), paymentDate: '2026-12-18' },
+    },
+  },
+});
+
 const NOT_FOUND = { status: 'not-found' } as const;
 const OFFLINE = { status: 'unavailable', reason: 'connection-failed' } as const;
 
@@ -110,7 +131,8 @@ const registration = (
     isPrimary = false,
     benefits = NOT_FOUND,
     payment = NOT_FOUND,
-  }: Partial<Pick<SimulatedRegistration, 'isPrimary' | 'benefits' | 'payment'>> = {},
+    thirteenthSalary = NOT_FOUND,
+  }: Partial<Pick<SimulatedRegistration, 'isPrimary' | 'benefits' | 'payment' | 'thirteenthSalary'>> = {},
 ): SimulatedRegistration => ({
   employeeId,
   companyCode: SIMULATED_COMPANY_CODE,
@@ -119,6 +141,7 @@ const registration = (
   vacation,
   benefits,
   payment,
+  thirteenthSalary,
 });
 
 const ok = (...data: VacationPeriod[]): RmResult<VacationPeriod[]> => ({ status: 'ok', data });
@@ -144,6 +167,8 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
       incomeTax: 0,
       fgtsDeposit: 170.76,
     }),
+    // Só a 1ª parcela: metade do salário
+    thirteenthSalary: thirteenth(1067.25),
   }),
   // Dois períodos ao mesmo tempo: um completo e o seguinte em andamento. Vale dividido em 70% e 30%
   registration(
@@ -181,6 +206,8 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
         incomeTax: 16.77,
         fgtsDeposit: 231.04,
       }),
+      // 2ª parcela: créditos de 2.888,00 e descontos de 1.679,61
+      thirteenthSalary: thirteenth(1444, 1208.39),
     },
   ),
   // PJ e estagiário: nenhum período de férias e nenhuma folha no RM
@@ -210,7 +237,7 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   registration('ana', '00206', ok(period({ calculationStatus: 'unsupported-status', ...notCalculated }))),
   registration('ana', '00207', ok(period({ calculationStatus: 'absences-to-review', ...notCalculated }))),
   // RM fora do ar. É a principal do Diego, para esta resposta poder ser vista no simulador
-  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE, payment: OFFLINE }),
+  registration('diego', '00208', OFFLINE, { isPrimary: true, benefits: OFFLINE, payment: OFFLINE, thirteenthSalary: OFFLINE }),
   // Folha antiga
   registration('ana', '00301', NOT_FOUND, {
     benefits: { status: 'ok', data: { payrollStatus: 'stale', payrollYear: 2026, payrollMonth: 6 } },
@@ -229,29 +256,117 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   }),
 ];
 
-/** Chapa principal do perfil de demonstração, a usada no chat */
-export function simulatedEmployeeKey(employeeId: string): EmployeeKey | undefined {
-  const found = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employeeId);
-  return found && { companyCode: found.companyCode, employeeNumber: found.employeeNumber };
+/** Vínculo no cadastro simulado, com os códigos como estão no RM */
+export interface SimulatedLink {
+  employeeNumber: string;
+  /** CODSITUACAO: A, ativo; D, desligado; U, outros */
+  statusCode: string;
+  /** CODTIPO */
+  contractCode: string;
+  jobTitle: string;
 }
 
-const findRegistration = ({ companyCode, employeeNumber }: EmployeeKey) =>
+/** Pessoa do cadastro simulado, encontrada na identificação */
+export interface SimulatedPerson {
+  personCode: number;
+  name: string;
+  phone: string;
+  /** DD/MM/AAAA, como em employees.json */
+  birthDate: string;
+  cpfPrefix: string;
+  department: string;
+  companyName: string;
+  links: SimulatedLink[];
+}
+
+/** Tipo e cargo de cada perfil, como o RM os traz. Os dados da confirmação são os de employees.json */
+const PROFILE_JOBS: Record<string, Pick<SimulatedLink, 'contractCode' | 'jobTitle'>> = {
+  ana: { contractCode: 'N', jobTitle: 'ASSISTENTE DE CONSERVACAO' },
+  bruno: { contractCode: 'N', jobTitle: 'ANALISTA DE SISTEMAS' },
+  carla: { contractCode: 'O', jobTitle: 'COORDENADOR(A) DE ENGENHARIA' },
+  diego: { contractCode: 'T', jobTitle: 'ESTAGIARIO DE MARKETING' },
+};
+
+export const SIMULATED_PEOPLE: readonly SimulatedPerson[] = employees.flatMap((employee, index) => {
+  const primary = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employee.id);
+  const job = PROFILE_JOBS[employee.id];
+  if (!employee.cadastrado || !primary || !job) return [];
+  return [
+    {
+      personCode: 9001 + index,
+      name: employee.nome.toLocaleUpperCase('pt-BR'),
+      phone: employee.telefone,
+      birthDate: employee.confirmacao.nascimento,
+      cpfPrefix: employee.confirmacao.digitosCpf,
+      department: employee.area,
+      companyName: employee.unidade,
+      links: [{ employeeNumber: primary.employeeNumber, statusCode: 'A', ...job }],
+    },
+  ];
+});
+
+/** A mesma regra das consultas: desligado e transferido ficam de fora, menos o prestador avulso */
+const isActive = ({ statusCode, contractCode }: SimulatedLink) =>
+  !['D', 'U'].includes(statusCode) || (statusCode === 'U' && contractCode === 'O');
+
+const hasPhone = ({ phone }: SimulatedPerson, { areaCode, lastDigits }: PhoneKey) => {
+  const own = parsePhone(phone);
+  return own?.areaCode === areaCode && own.lastDigits === lastDigits;
+};
+
+/** As linhas que a consulta do RM devolveria */
+const toRows = ({ personCode, name, department, companyName, links }: SimulatedPerson) =>
+  links.filter(isActive).map(({ employeeNumber, contractCode, jobTitle }) => ({
+    CODCOLIGADA: SIMULATED_COMPANY_CODE,
+    CHAPA: employeeNumber,
+    CODPESSOA: personCode,
+    NOME: name,
+    CODTIPO: contractCode,
+    CARGO: jobTitle,
+    SECAO: department,
+    COLIGADA: companyName,
+  }));
+
+const findSimulated = ({ companyCode, employeeNumber }: EmployeeKey) =>
   SIMULATED_REGISTRATIONS.find((entry) => entry.companyCode === companyCode && entry.employeeNumber === employeeNumber);
 
 export class SimulatedRmSource implements RmSource {
   readonly kind = 'simulated';
 
+  /** Os testes passam outras pessoas, para as situações que os perfis de demonstração não têm */
+  constructor(private readonly people: readonly SimulatedPerson[] = SIMULATED_PEOPLE) {}
+
+  async findRegistration(phone: PhoneKey): Promise<RmResult<number>> {
+    const count = this.people.filter((person) => hasPhone(person, phone)).flatMap(toRows).length;
+    return count === 0 ? NOT_FOUND : { status: 'ok', data: count };
+  }
+
+  async findEmploymentLinks(identity: IdentityKey): Promise<RmResult<EmploymentLink[]>> {
+    const [year, month, day] = identity.birthDate.split('-');
+    const rows = this.people
+      .filter((person) => hasPhone(person, identity))
+      .filter(({ birthDate, cpfPrefix }) => birthDate === `${day}/${month}/${year}` && cpfPrefix === identity.cpfPrefix)
+      .flatMap(toRows);
+    if (rows.length === 0) return NOT_FOUND;
+    const data = toEmploymentLinks(rows);
+    return data ? { status: 'ok', data } : { status: 'unavailable', reason: 'unexpected-format' };
+  }
+
   // Cópias: quem chamou pode alterar o resultado sem mudar os dados simulados
   async findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
-    return structuredClone(findRegistration(key)?.vacation ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.vacation ?? NOT_FOUND);
   }
 
   async findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>> {
-    return structuredClone(findRegistration(key)?.benefits ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.benefits ?? NOT_FOUND);
   }
 
   async findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
-    return structuredClone(findRegistration(key)?.payment ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.payment ?? NOT_FOUND);
+  }
+
+  async findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>> {
+    return structuredClone(findSimulated(key)?.thirteenthSalary ?? NOT_FOUND);
   }
 
   async checkAccess(): Promise<RmAccess> {

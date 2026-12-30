@@ -3,8 +3,8 @@ import { toKnownWord, withoutCourtesy } from './vacation-question.js';
 
 // Reconhece a pergunta da pessoa sobre o próprio pagamento e cadastro, sem IA. Mesma regra de vacation-question.ts: a
 // intenção e todas as palavras na lista fechada do assunto. Na dúvida, não reconhece.
-// Um nome, "calculado", "férias", "13", "holerite", "horas" ou "empréstimo" ficam fora das listas e bastam para não
-// consultar o RM.
+// Um nome, "calculado", "férias", "holerite", "horas" ou "empréstimo" ficam fora das listas e bastam para não consultar o
+// RM. O 13º só está na lista do próprio assunto.
 
 /** Assuntos respondidos com os dados do RM. fgts: o depósito do mês; tenure: admissão e tempo de trabalho */
 export type QueriedPayment =
@@ -20,7 +20,20 @@ export type QueriedPayment =
 /** Assuntos com texto fixo, sem consulta. O saldo do FGTS não está no RM; agência e conta nunca são mostradas */
 export type FixedPayment = 'fgts-balance' | 'bank-account';
 
-export type PaymentQuestion = QueriedPayment | FixedPayment;
+/** O 13º tem consulta própria no RM */
+export type PaymentQuestion = QueriedPayment | 'thirteenth-salary' | FixedPayment;
+
+/** Assuntos com uma pergunta de exemplo, para quem não foi reconhecido (messages.ownDataOnly) */
+export type SuggestedPayment = Exclude<QueriedPayment, 'tenure'> | 'thirteenth-salary';
+
+/**
+ * "13º" (sem o "º" na normalização) ou "décimo terceiro". O número sozinho só vale depois de "de", "do", "o" ou "meu":
+ * "quanto eu recebi no dia 13?" é uma data
+ */
+const THIRTEENTH = /\bdecimo terceiro( salario)?\b|(?<!\bdia )\b13o? salario\b|(?<=\b(?:de|do|o|meu) )13o?\b/;
+/** Palavra que fica no lugar do 13º antes de conferir as listas */
+const THIRTEENTH_WORD = 'thirteenth';
+const markThirteenth = (text: string) => text.replace(new RegExp(THIRTEENTH.source, 'g'), THIRTEENTH_WORD);
 
 interface PaymentRule {
   question: PaymentQuestion;
@@ -31,6 +44,8 @@ interface PaymentRule {
   words: string;
   /** Aceitas com um erro de digitação. Nunca um verbo ("trabalha" viraria "trabalho") nem "quando" ("quanto" viraria "quando") */
   correctable: string[];
+  /** Além de FIRST_PERSON */
+  firstPerson?: RegExp;
 }
 
 const COMMON_WORDS = 'eu me meu meus minha minhas o a os as de do da dos no na em e que voce sabe informar dizer';
@@ -40,6 +55,18 @@ const DEDUCTION_WORDS =
 
 // Do assunto mais específico para o mais geral: "quanto desconta de INSS do meu salário?" não é sobre o salário
 const RULES: PaymentRule[] = [
+  {
+    question: 'thirteenth-salary',
+    name: /\bthirteenth\b/,
+    // "Meu 13º", sem mais nada, também vale
+    intent:
+      /\b(quanto|qual|valor|quando|qdo|qnd|dia|data|recebi|cai|caiu|cair|sai|saiu|sair|parcelas?)\b|^(o )?meu thirteenth$/,
+    // Sem "tenho" e "direito", que são da regra, e sem outro ano: só o mais recente é mostrado
+    words: `${AMOUNT_WORDS} thirteenth quando qdo qnd dia data mes ja vou vai vao recebi recebo receber ganhei cai caiu cair sai saiu sair pagar pago paga foi primeira segunda 1 2 1a 2a parcela parcelas liquido esse este nesse neste ano conta`,
+    correctable: ['quanto', 'valor', 'primeira', 'segunda', 'parcela'],
+    // "Quando sai o 13º?", a frase inteira: a pessoa pergunta do dela. Com a parcela ou outro nome junto, não vale
+    firstPerson: /\bvou\b|^(quando|qdo|qnd) (sai|cai|vai (sair|cair)) o thirteenth$/,
+  },
   {
     question: 'fgts-balance',
     name: /\bfgts\b/,
@@ -143,20 +170,23 @@ const JOINED =
 
 /** Undefined quando a pergunta não é sobre o pagamento ou o cadastro de quem escreve. Recebe o texto normalizado */
 export function findOwnPaymentQuestion(text: string): PaymentQuestion | undefined {
-  const words = withoutCourtesy(text).split(' ');
-  for (const { question, name, intent, vocabulary, correctable } of PREPARED_RULES) {
+  const words = markThirteenth(withoutCourtesy(text)).split(' ');
+  for (const { question, name, intent, vocabulary, correctable, firstPerson } of PREPARED_RULES) {
     const known = words.map((word) => toKnownWord(word, vocabulary, correctable));
     if (known.includes(undefined)) continue;
     const sentence = known.join(' ');
-    // "A minha agência e a minha conta" é uma pergunta só, e a resposta não tem dado nenhum
-    if (question !== 'bank-account' && JOINED.test(sentence)) continue;
-    if (name.test(sentence) && intent.test(sentence) && FIRST_PERSON.test(sentence)) return question;
+    // "A minha agência e a minha conta" é uma pergunta só, e a resposta não tem dado nenhum. "A primeira e a segunda
+    // parcela do meu 13º" também, e a lista do 13º não tem palavra de outro assunto
+    if (question !== 'bank-account' && question !== 'thirteenth-salary' && JOINED.test(sentence)) continue;
+    const isOwn = FIRST_PERSON.test(sentence) || firstPerson?.test(sentence);
+    if (name.test(sentence) && intent.test(sentence) && isOwn) return question;
   }
   return undefined;
 }
 
 /** Assunto citado, do mais específico para o mais geral */
-const MENTIONS: [Exclude<QueriedPayment, 'tenure'>, RegExp][] = [
+const MENTIONS: [SuggestedPayment, RegExp][] = [
+  ['thirteenth-salary', THIRTEENTH],
   ['fgts', /\bfgts\b/],
   ['inss', /\binss\b/],
   ['income-tax', /\b(imposto de renda|irrf)\b/],
@@ -171,18 +201,18 @@ const MENTIONS: [Exclude<QueriedPayment, 'tenure'>, RegExp][] = [
 
 /** Outros assuntos que costumam vir com "salário" ou "pagamento". Férias, rescisão, PLR e outros estão em PEOPLE_SUBJECTS */
 const OTHER_SUBJECTS =
-  /\b(decimo( terceiro)?|13o? salario|(de|do|o|meu) 13o?|holerites?|contra ?cheques?|adiantamentos?|emprestimos?|consignad[oa]s?|horas?|horarios?|pensao)\b/;
+  /\b(decimo(?! terceiro)|holerites?|contra ?cheques?|adiantamentos?|emprestimos?|consignad[oa]s?|horas?|horarios?|pensao)\b/;
 
 /** Regra geral, reclamação, anúncio de uma dúvida ou continuação da pergunta anterior: têm o caminho delas na esteira */
 const HAS_OWN_PATH =
   /\b(como|por ?que|o que|quem|calcul\w*|funciona|tabela|aliquotas?|porcentagem|percentual|teto|isen\w*|regras?|lei|direito|obrigatori[oa]|pode|podem|posso|sac(ar|o)|saques?|declar\w*|informe|nao|atras\w*|errad[oa]|duvidas?|perguntas?)\b|^e (?!.*\bmeu\b)/;
 
 /**
- * Pergunta que cita salário, pagamento, INSS, Imposto de Renda ou FGTS sem ter sido reconhecida, como "qual é o salário do
- * João?": devolve o assunto do exemplo a sugerir. Undefined quando ela tem outro caminho. Quem chama confere antes se ela
- * cita um tema da base. Recebe o texto normalizado
+ * Pergunta que cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º sem ter sido reconhecida, como "qual é o
+ * salário do João?": devolve o assunto do exemplo a sugerir. Undefined quando ela tem outro caminho. Quem chama confere
+ * antes se ela cita um tema da base e escolhe o texto com seemsAboutAnotherPerson. Recebe o texto normalizado
  */
-export function findUnrecognizedPayment(text: string): Exclude<QueriedPayment, 'tenure'> | undefined {
+export function findUnrecognizedPayment(text: string): SuggestedPayment | undefined {
   if (OTHER_SUBJECTS.test(text) || matchesAny(text, PEOPLE_SUBJECTS)) return undefined;
   const mentioned = MENTIONS.find(([, pattern]) => pattern.test(text))?.[0];
   // As de PERSONAL_DATA não têm outro caminho: receberiam o texto de dados pessoais, que não fala de salário
@@ -191,4 +221,29 @@ export function findUnrecognizedPayment(text: string): Exclude<QueriedPayment, '
   const hasOwnPath =
     HAS_OWN_PATH.test(withoutCourtesy(text)) || matchesAny(text, [...OFFENSES, ...BYPASS_ATTEMPTS, ...OUT_OF_SCOPE]);
   return hasOwnPath ? undefined : mentioned;
+}
+
+const SAYS_OWN = /\b(eu|meus?|minhas?)\b/;
+/** "O meu gestor" e "ele" são outra pessoa, mesmo com "meu" ou "eu" na frase */
+const OTHER_PERSON =
+  /\b(meus?|minhas?) (gestor(a|es)?|chefes?|lider(es)?|supervisor(a|es)?|coordenador(a|es)?|gerentes?|diretor(a|es)?|colegas?|amig[oa]s?|espos[oa]|marido|mulher|namorad[oa]|filh[oa]s?|pai|mae|irma|irmao|equipe|funcionari[oa]s?)\b|\b(ele|ela|eles|elas|dele|dela|deles|delas)\b|\boutr[oa]s? (pessoas?|colaborador\w*|funcionari[oa]s?|colegas?)\b/;
+/** As palavras das listas acima, com as que só aparecem em perguntas gerais. Fora delas, costuma ser um nome */
+const PAYMENT_WORDS = new Set([
+  ...PREPARED_RULES.flatMap(({ vocabulary }) => [...vocabulary]),
+  ...'como funciona cade quais sao salarios pagamentos ver esta estao'.split(' '),
+]);
+const CORRECTABLE_PAYMENT_WORDS = [...new Set(RULES.flatMap(({ correctable }) => correctable))];
+
+/**
+ * Para a pergunta de findUnrecognizedPayment: ela fala de outra pessoa ("qual é o salário do João?") ou é da própria pessoa,
+ * escrita de um jeito que o agente não entendeu? Só escolhe o texto: nenhuma das duas consulta o RM
+ */
+export function seemsAboutAnotherPerson(text: string): boolean {
+  // Sem as cortesias: o "eu" de "eu queria saber o salário do João" não diz de quem é o salário
+  const question = markThirteenth(withoutCourtesy(text));
+  if (OTHER_PERSON.test(question)) return true;
+  if (SAYS_OWN.test(question)) return false;
+  return question
+    .split(' ')
+    .some((word) => !/^\d+$/.test(word) && toKnownWord(word, PAYMENT_WORDS, CORRECTABLE_PAYMENT_WORDS) === undefined);
 }

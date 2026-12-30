@@ -8,6 +8,7 @@ export default defineConfig({
     // RETENTION_MODE off: a exclusão por prazo só roda nos testes que passam a própria configuração
     // KNOWLEDGE_SOURCE file: a base do banco só é usada nos testes que pedem
     // RM_SOURCE none: nenhum teste acessa o RM do .env
+    // IDENTITY_SECRET fictícia: os testes com a fonte simulada nunca usam a chave do .env
     env: {
       ANTHROPIC_API_KEY: '',
       RETRIEVER: 'tfidf',
@@ -15,6 +16,8 @@ export default defineConfig({
       RETENTION_MODE: 'off',
       KNOWLEDGE_SOURCE: 'file',
       RM_SOURCE: 'none',
+      IDENTITY_SECRET: 'chave-ficticia-usada-somente-nos-testes',
+      RM_VERIFICATION_TTL_HOURS: '24',
     },
     // Os testes de embeddings baixam o modelo: rodam só em npm run test:rag
     exclude: [...configDefaults.exclude, 'test/rag/**'],

@@ -2,7 +2,8 @@
 // de tom de voz, a troca é feita só neste arquivo.
 
 import type { Allowance, Benefit, RequestedBenefits } from './benefit-question.js';
-import type { QueriedPayment } from './payment-question.js';
+import type { OwnDataQuestion } from './own-data-question.js';
+import type { PaymentQuestion, SuggestedPayment } from './payment-question.js';
 
 // São três benefícios diferentes: vale alimentação, vale refeição e vale transporte. Nas respostas com dados do RM, nunca só
 // "vale" (test/rm-texts.test.ts confere)
@@ -39,7 +40,7 @@ const howToSee = (allowance: Benefit) => `Para ver, pergunte: "quanto é o meu $
 
 const DEDUCTION_NAMES = { inss: 'INSS', 'income-tax': 'Imposto de Renda' } as const;
 /** O que a pessoa pode ver e a pergunta que o chat reconhece (payment-question.ts) */
-const PAYMENT_EXAMPLES: Record<Exclude<QueriedPayment, 'tenure'>, [subject: string, question: string]> = {
+const PAYMENT_EXAMPLES: Record<SuggestedPayment, [subject: string, question: string]> = {
   salary: ['o seu salário', 'qual é o meu salário?'],
   'last-payment': ['o seu último pagamento', 'quanto eu recebi no último pagamento?'],
   inss: ['o seu desconto de INSS', 'quanto desconta de INSS do meu salário?'],
@@ -47,7 +48,23 @@ const PAYMENT_EXAMPLES: Record<Exclude<QueriedPayment, 'tenure'>, [subject: stri
   fgts: ['o depósito do seu FGTS', 'qual é o valor do meu FGTS mensal?'],
   'payment-date': ['o dia do seu último pagamento', 'quando cai o meu salário?'],
   bank: ['o banco do seu salário', 'em qual banco eu recebo?'],
+  'thirteenth-salary': ['o seu 13º', 'quanto eu recebi de 13º?'],
 };
+/** Depois de "Você também perguntou sobre" */
+const PAYMENT_TOPICS: Record<PaymentQuestion, string> = {
+  salary: 'salário',
+  'last-payment': 'último pagamento',
+  inss: 'INSS',
+  'income-tax': 'Imposto de Renda',
+  fgts: 'FGTS',
+  'fgts-balance': 'saldo do FGTS',
+  'payment-date': 'dia do pagamento',
+  bank: 'banco do salário',
+  'bank-account': 'agência e conta',
+  tenure: 'data de admissão',
+  'thirteenth-salary': '13º',
+};
+const INSTALLMENT_NAMES = { first: '1ª parcela', second: '2ª parcela' } as const;
 /** Depois de "não consigo mostrar" */
 const UNSAFE_NAMES = {
   salary: 'o seu salário',
@@ -56,10 +73,13 @@ const UNSAFE_NAMES = {
   'income-tax': 'o seu desconto de Imposto de Renda',
   fgts: 'o depósito do seu FGTS',
   tenure: 'a sua data de admissão',
+  'thirteenth-salary': 'o seu 13º',
 } as const;
 export type UnsafePayment = keyof typeof UNSAFE_NAMES;
 
 export const SUPPORT_HOURS = 'de segunda a sexta, das 8h às 18h';
+const NOT_UNDERSTOOD_OFFER =
+  'Se preferir, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para falar com você.';
 
 // Sem nome quando a resposta vai no mesmo balão de "Obrigado, Bruno! Dados confirmados."
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -76,8 +96,15 @@ export const messages = {
   // Camada 2
   unregistered:
     'Olá! Este é um canal exclusivo para colaboradores. Não encontrei o seu número no nosso cadastro. Se você é colaborador, procure o Departamento Pessoal para atualizar o seu telefone.',
-  askVerification: (name: string) =>
-    `Olá, ${name}! Eu sou o assistente de Pessoas. Para sua segurança, preciso confirmar quem é você. Envie a sua data de nascimento e os 3 primeiros dígitos do seu CPF, por exemplo: 25/12/1980, 456.`,
+  // Sem o nome: quem está com o celular pode não ser o dono dele
+  askVerification:
+    'Olá! Eu sou o assistente de Pessoas. Para sua segurança, preciso confirmar quem é você. Envie a sua data de nascimento e os 3 primeiros dígitos do seu CPF, por exemplo: 25/12/1980, 456.',
+  // RM fora do ar, no primeiro contato ou na confirmação. Não conta como tentativa
+  registrationUnavailable:
+    'Não consegui consultar o nosso cadastro agora. Tente de novo em alguns minutos, por favor.',
+  // Mais de uma pessoa com o mesmo celular e os mesmos dados
+  ambiguousIdentity:
+    'Não consegui confirmar quem é você só com esses dados. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.',
   verificationFailed: (remaining: number) =>
     `Não consegui confirmar os seus dados. Confira e envie de novo a data de nascimento e os 3 primeiros dígitos do CPF, por exemplo: 25/12/1980, 456. Você ainda tem ${remaining} ${remaining === 1 ? 'tentativa' : 'tentativas'}.`,
   verified: (name: string) => `Obrigado, ${name}! Dados confirmados. Como posso ajudar?`,
@@ -96,8 +123,9 @@ export const messages = {
   greeting: (name: string) => `Olá, ${name}! Em que posso ajudar hoje?`,
   courtesy: (name: string) => `Tudo ótimo, ${name}! Em que posso ajudar?`,
   thanks: (name: string) => `Por nada, ${name}! Se precisar de mais alguma coisa, é só chamar.`,
-  handoff: (name: string) =>
-    `Certo, ${name}. Vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`,
+  // Sem o nome, só para quem não foi identificado
+  handoff: (name?: string) =>
+    `Certo${name ? `, ${name}` : ''}. Vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`,
   goodbye: (name: string) => `Até logo, ${name}! Quando precisar, é só mandar uma mensagem.`,
   inviteQuestion: (name?: string) => (name ? `Claro, ${name}! Pode mandar a sua dúvida.` : 'Pode mandar a sua dúvida.'),
   acknowledgment: 'Que bom! Se precisar de mais alguma coisa, é só escrever.',
@@ -105,8 +133,18 @@ export const messages = {
     withName(name, 'por enquanto eu não consigo acessar os seus dados individuais, como salário, holerite, saldo de férias, banco de horas, horário, local de trabalho ou escala. Você pode consultar o seu holerite no portal do RM ou falar com o seu gestor ou com o Departamento Pessoal.'),
   // As duas seguintes, só quando o chat pode consultar os dados da pessoa (rm/chat-source.ts): o texto acima estaria errado
   personalDataNotCovered: (name?: string) =>
-    withName(name, 'eu ainda não consulto 13º, holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
-  // Cita salário, pagamento, INSS, Imposto de Renda ou FGTS e não foi reconhecida como pergunta da própria pessoa
+    withName(name, 'eu ainda não consulto holerite, banco de horas, horário, escala nem local de trabalho. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
+  // Mais de um vínculo ativo: não dá para saber de qual a pessoa fala
+  severalEmploymentLinks: (name?: string) =>
+    withName(name, 'encontrei mais de um vínculo no seu cadastro e, por segurança, não mostro esses dados por aqui. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
+  // As duas seguintes, para quem cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º e não foi reconhecido. Esta,
+  // quando não parece ser sobre outra pessoa
+  unclearPayment: (name?: string) =>
+    withName(
+      name,
+      `não entendi bem o que você quer ver. Você pode perguntar, por exemplo: "${PAYMENT_EXAMPLES['last-payment'][1]}" ou "${PAYMENT_EXAMPLES.salary[1]}" ${NOT_UNDERSTOOD_OFFER}`,
+    ),
+  // E esta, só quando parece ser sobre outra pessoa
   ownDataOnly: (subject: keyof typeof PAYMENT_EXAMPLES, name?: string) => {
     const [shown, question] = PAYMENT_EXAMPLES[subject];
     return withName(name, `por segurança, eu só mostro os seus próprios dados. Para ver ${shown}, pergunte: "${question}"`);
@@ -173,6 +211,9 @@ export const messages = {
       withName(name, `você recebeu ${amount} de assiduidade na folha de ${month}.`),
     lifeInsurance: (month: string, name?: string) =>
       withName(name, `o seguro de vida consta na sua folha de ${month}.`),
+    // Para quem perguntou o valor ou o desconto
+    lifeInsuranceAmount: (month: string, name?: string) =>
+      withName(name, `o seguro de vida consta na sua folha de ${month}, mas eu não mostro o valor por aqui.`),
     // Todos os benefícios da folha. Sem total: há créditos e descontos misturados
     allOpening: (month: string, name?: string) =>
       withName(name, `estes benefícios aparecem na sua folha de ${month}:`),
@@ -240,6 +281,19 @@ export const messages = {
       const duration = parts.length > 0 ? joinNames(parts, 'e') : 'menos de 1 mês';
       return withName(name, `a sua admissão foi em ${admissionDate}. Você trabalha aqui há ${duration}.`);
     },
+    // 13º: só as parcelas pagas, nunca uma estimativa
+    thirteenthOpening: (year: number, name?: string) =>
+      withName(name, `este é o seu 13º de ${year}, já com os descontos:`),
+    thirteenthInstallment: (installment: keyof typeof INSTALLMENT_NAMES, amount: string, paymentDate: string) =>
+      `- ${INSTALLMENT_NAMES[installment]}: ${amount}, paga em ${paymentDate}`,
+    // A consulta só vê novembro e dezembro: a 1ª parcela pode ter sido paga antes, por exemplo nas férias
+    firstInstallmentMissing: '- 1ª parcela: não aparece nos pagamentos de novembro e dezembro',
+    secondInstallmentMissing: '- 2ª parcela: ainda não aparece no sistema',
+    // O ano mais recente com pagamento é anterior ao atual
+    thirteenthYearMissing: (year: number) => `O 13º de ${year} ainda não aparece no sistema.`,
+    thirteenthNotFound: (name?: string) => withName(name, 'não encontrei nenhum pagamento recente do seu 13º.'),
+    thirteenthUnavailable:
+      'Não consegui consultar o seu 13º agora. Tente de novo em alguns minutos ou escreva "atendente" que eu chamo uma pessoa para falar com você.',
     // Dado ausente, contrato fora da regra ou totais que não fecham. Sem dizer qual
     unsafe: (item: UnsafePayment, name?: string) =>
       withName(name, `eu não consigo mostrar ${UNSAFE_NAMES[item]} com segurança por aqui.`),
@@ -266,6 +320,9 @@ export const messages = {
     (name: string) => `Claro, ${name}!`,
     (name: string) => `${name}, aqui vai a informação:`,
   ],
+  // Contrato ou nível não definido no RM (incomplete-profile.ts)
+  unknownRule: (name?: string) =>
+    withName(name, 'ainda não sei qual regra vale para você. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
   sensitiveItem: (name?: string) =>
     withName(name, `esse assunto precisa de um cuidado especial, então vou passar para uma pessoa da equipe de Pessoas. O atendimento humano funciona ${SUPPORT_HOURS}.`),
 
@@ -282,6 +339,19 @@ export const messages = {
   // Dúvidas guardadas antes da confirmação, além da respondida
   otherQuestions: (topics: string[]) =>
     `Você também perguntou sobre ${topics.length > 1 ? `${topics.slice(0, -1).join(', ')} e ${topics.at(-1)}` : topics[0]}. Quer que eu responda?`,
+  // "Não" logo depois da pergunta acima
+  offerDeclined: 'Tudo bem! Se precisar de mais alguma coisa, é só escrever.',
+  // Só o assunto, nunca um valor
+  ownDataTopic: (asked: OwnDataQuestion): string => {
+    if (asked.subject === 'vacation') return 'férias';
+    if (asked.subject === 'payment') return PAYMENT_TOPICS[asked.question];
+    const { question } = asked;
+    // A palavra da própria pessoa: ela não disse qual
+    if (question === 'which-allowance') return 'vale';
+    if (question === 'all') return 'benefícios';
+    if (question === 'life-insurance-amount') return BENEFIT_NAMES['life-insurance'];
+    return joinNames(question.map((benefit) => BENEFIT_NAMES[benefit]), 'e');
+  },
 
   // Camada 8
   noInformation: (name?: string) =>
@@ -289,8 +359,7 @@ export const messages = {
   notUnderstood: (name?: string) =>
     withName(name, 'não entendi bem a sua dúvida. Pode escrever com mais detalhes, por exemplo: "como funciona o vale alimentação nas férias?"'),
   // Depois de notUnderstood, a partir da segunda vez seguida
-  notUnderstoodOffer:
-    'Se preferir, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para falar com você.',
+  notUnderstoodOffer: NOT_UNDERSTOOD_OFFER,
   autoHandoff: (name?: string) =>
     withName(name, `como não consegui ajudar nas últimas perguntas, vou chamar uma pessoa da equipe de Pessoas para continuar com você. O atendimento humano funciona ${SUPPORT_HOURS}.`),
 };

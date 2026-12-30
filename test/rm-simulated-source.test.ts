@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { employees } from '../src/data/loader.js';
 import type { VacationPeriod } from '../src/rm/rm-source.js';
-import { SIMULATED_REGISTRATIONS, SimulatedRmSource } from '../src/rm/simulated-source.js';
+import { parsePhone } from '../src/rm/phone.js';
+import { isoDay } from '../src/rm/sql-day.js';
+import { SIMULATED_PEOPLE, SIMULATED_REGISTRATIONS, SimulatedRmSource } from '../src/rm/simulated-source.js';
+import { identityOfPerson, simulatedPerson } from './helpers/rm-people.js';
 
 const source = new SimulatedRmSource();
 const find = (employeeNumber: string, companyCode = 99) => source.findVacationPeriods({ companyCode, employeeNumber });
@@ -128,6 +131,60 @@ describe('fonte simulada do RM', () => {
       expect(await payment(employeeNumber)).toEqual({ status: 'not-found' });
     }
     expect(await payment('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
+  });
+
+  it('13º: as parcelas de cada pessoa, não encontrado e RM indisponível', async () => {
+    const thirteenth = (employeeNumber: string) => source.findThirteenthSalary({ companyCode: 99, employeeNumber });
+    const first = (amount: number) => ({ net: { amount, isSalaryLinked: true }, paymentDate: '2026-11-19' });
+    expect(await thirteenth('00101')).toEqual({
+      status: 'ok',
+      data: { year: 2026, installments: { first: first(1067.25), second: null } },
+    });
+    const second = { net: { amount: 1208.39, isSalaryLinked: true }, paymentDate: '2026-12-18' };
+    expect(await thirteenth('00102')).toEqual({
+      status: 'ok',
+      data: { year: 2026, installments: { first: first(1444), second } },
+    });
+    for (const employeeNumber of ['00103', '00301', '09999']) {
+      expect(await thirteenth(employeeNumber)).toEqual({ status: 'not-found' });
+    }
+    expect(await thirteenth('00208')).toEqual({ status: 'unavailable', reason: 'connection-failed' });
+  });
+
+  it('identificação: cada perfil cadastrado encontra a chapa principal, com o contrato e o nível de employees.json', async () => {
+    const registered = employees.flatMap((employee) => (employee.cadastrado ? [employee] : []));
+    expect(SIMULATED_PEOPLE).toHaveLength(registered.length);
+    for (const employee of registered) {
+      const phone = parsePhone(employee.telefone);
+      const birthDate = isoDay(employee.confirmacao.nascimento);
+      if (!phone || !birthDate) throw new Error(`Perfil ${employee.id} com telefone ou nascimento fora do formato`);
+      expect(await source.findRegistration(phone)).toEqual({ status: 'ok', data: 1 });
+      const identity = { ...phone, birthDate, cpfPrefix: employee.confirmacao.digitosCpf };
+      const primary = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employee.id);
+      expect(await source.findEmploymentLinks(identity)).toMatchObject({
+        status: 'ok',
+        data: [{ companyCode: 99, employeeNumber: primary?.employeeNumber, contractType: employee.contrato, level: employee.nivel }],
+      });
+      const mismatch = { ...identity, birthDate: '1970-01-01' };
+      expect(await source.findEmploymentLinks(mismatch)).toEqual({ status: 'not-found' });
+    }
+    expect(await source.findRegistration({ areaCode: '62', lastDigits: '00000099' })).toEqual({ status: 'not-found' });
+  });
+
+  it.each([
+    ['ativo', 'A', 'N', 1],
+    ['afastado', 'P', 'N', 1],
+    ['desligado', 'D', 'N', 0],
+    ['prestador desligado', 'D', 'O', 0],
+    ['prestador avulso', 'U', 'O', 1],
+    ['U com outro tipo', 'U', 'N', 0],
+  ])('identificação: %s (situação %s, tipo %s) tem %i vínculo(s)', async (_name, statusCode, contractCode, count) => {
+    const person = simulatedPerson({ links: [{ employeeNumber: '00901', statusCode, contractCode, jobTitle: 'ANALISTA' }] });
+    const people = new SimulatedRmSource([person]);
+    const identity = identityOfPerson(person);
+    const [registration, links] = [await people.findRegistration(identity), await people.findEmploymentLinks(identity)];
+    if (count === 0) expect([registration, links]).toEqual([{ status: 'not-found' }, { status: 'not-found' }]);
+    else expect([registration, links]).toMatchObject([{ status: 'ok', data: count }, { status: 'ok', data: [{ employeeNumber: '00901' }] }]);
   });
 
   it('alterar o resultado não muda os dados simulados', async () => {

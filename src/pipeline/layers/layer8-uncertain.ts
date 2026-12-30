@@ -2,6 +2,7 @@ import type { Layer } from '../context.js';
 import { hasMeaning } from '../conversation.js';
 import { messages } from '../messages.js';
 import { recordGap } from '../records.js';
+import { withOwnName } from '../../security/own-name.js';
 
 export const UNCERTAIN_BEFORE_HANDOFF = 2;
 
@@ -9,7 +10,7 @@ export const UNCERTAIN_BEFORE_HANDOFF = 2;
 // Mensagem sem sentido identificável ("hmm", letras soltas) recebe "não entendi": não vira lacuna nem conta para o transbordo.
 // Pergunta clara, ou que cita um assunto de Pessoas sem conteúdo na base (bônus, feriado...), recebe "sem informação" e vira lacuna.
 export const layer8Uncertain: Layer = async (context) => {
-  const { employee, session, message, originalMessage, text, ranking, omitName, knowledge } = context;
+  const { employee, session, message, originalMessage, text, ranking, omitName, wasPending = false, knowledge } = context;
   if (!employee.cadastrado) return null;
   const name = omitName ? undefined : employee.primeiroNome;
   const confidence = (await ranking())[0]?.similarity ?? 0;
@@ -18,13 +19,13 @@ export const layer8Uncertain: Layer = async (context) => {
     const reply = messages.notUnderstood(name);
     // Da segunda vez seguida em diante, oferece o atendente. A última resposta vem do histórico, que volta do banco
     const lastReply = session.history.at(-1)?.replies.at(-1);
-    const isRepeated = lastReply?.startsWith(messages.notUnderstood(employee.primeiroNome));
+    const isRepeated = lastReply && withOwnName(lastReply, employee).startsWith(messages.notUnderstood(employee.primeiroNome));
     return { replies: [isRepeated ? `${reply} ${messages.notUnderstoodOffer}` : reply], confidence };
   }
 
-  // GET /api/lacunas nunca mostra CPF, telefone ou data. omitName só vem na dúvida escrita antes da confirmação
+  // GET /api/lacunas nunca mostra CPF, telefone ou data.
   // O texto original decide: pergunta que veio com dados de confirmação não é registrada
-  recordGap(session, employee, originalMessage, omitName);
+  recordGap(session, employee, originalMessage, wasPending);
   session.consecutiveUncertain += 1;
 
   if (session.consecutiveUncertain >= UNCERTAIN_BEFORE_HANDOFF) {

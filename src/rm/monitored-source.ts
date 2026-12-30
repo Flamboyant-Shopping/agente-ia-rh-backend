@@ -1,13 +1,17 @@
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  PhoneKey,
   RmAccess,
   RmResult,
   RmSource,
   RmSourceKind,
   RmSubject,
   RmUnavailableReason,
+  ThirteenthSalary,
   VacationPeriod,
 } from './rm-source.js';
 
@@ -47,6 +51,15 @@ export class MonitoredRmSource implements RmSource {
     return { source: this.kind, lastQueryOk: this.lastQueryOk };
   }
 
+  /** O log não tem o celular nem quantos vínculos foram encontrados */
+  findRegistration(phone: PhoneKey): Promise<RmResult<number>> {
+    return this.monitor('registration', () => this.source.findRegistration(phone));
+  }
+
+  findEmploymentLinks(identity: IdentityKey): Promise<RmResult<EmploymentLink[]>> {
+    return this.monitor('identity', () => this.source.findEmploymentLinks(identity));
+  }
+
   findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
     return this.monitor('vacation', () => this.source.findVacationPeriods(key));
   }
@@ -59,6 +72,10 @@ export class MonitoredRmSource implements RmSource {
   /** O log não diz se a pergunta foi sobre salário, descontos, banco ou admissão */
   findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
     return this.monitor('payment', () => this.source.findPayment(key));
+  }
+
+  findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>> {
+    return this.monitor('thirteenth-salary', () => this.source.findThirteenthSalary(key));
   }
 
   checkAccess(): Promise<RmAccess> {

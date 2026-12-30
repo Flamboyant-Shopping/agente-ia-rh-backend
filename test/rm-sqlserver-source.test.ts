@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_CHECK_ROWS, type RmQueryName } from '../src/rm/query-catalog.js';
 import { RmConnectionError, type RmConnection, type SqlServerSettings } from '../src/rm/rm-connection.js';
 import { RETRY_DELAY_MS, SqlServerRmSource } from '../src/rm/sqlserver-source.js';
-import { accessRows, benefitRow, paymentRow, vacationRow } from './helpers/rm-rows.js';
+import {
+  accessRows,
+  benefitRow,
+  employmentLinkRow,
+  firstInstallmentRow,
+  paymentRow,
+  registrationRow,
+  vacationRow,
+} from './helpers/rm-rows.js';
 
 // Fonte do SQL Server com uma conexão falsa: sem rede e sem banco
 
@@ -28,6 +36,9 @@ function fakeRm() {
     vacation: [vacationRow()] as Rows,
     benefits: [benefitRow()] as Rows,
     payment: [paymentRow()] as Rows,
+    thirteenthSalary: [firstInstallmentRow()] as Rows,
+    registration: [registrationRow()] as Rows,
+    employmentLinks: [employmentLinkRow()] as Rows,
     opened: 0,
     closed: 0,
     queries: [] as { name: string; values: unknown }[],
@@ -43,6 +54,9 @@ function fakeRm() {
           vacationPeriods: state.vacation,
           benefits: state.benefits,
           payment: state.payment,
+          thirteenthSalary: state.thirteenthSalary,
+          registration: state.registration,
+          employmentLinks: state.employmentLinks,
         };
         const rows: Rows = answers[name];
         if (rows instanceof Error) throw rows;
@@ -178,6 +192,78 @@ describe('consulta de pagamento e cadastro', () => {
     const writable = fakeRm();
     writable.state.access = accessRows(0);
     expect(await writable.source.findPayment(KEY)).toEqual({ status: 'unavailable', reason: 'can-write' });
+    expect(writable.names()).toEqual(['accessCheck']);
+  });
+});
+
+describe('consulta do 13º', () => {
+  it('confere o acesso antes e passa só a coligada e a chapa', async () => {
+    const { state, names, source } = fakeRm();
+    expect(await source.findThirteenthSalary(KEY)).toMatchObject({
+      status: 'ok',
+      data: { year: 2026, installments: { first: { net: { amount: 1444 } }, second: null } },
+    });
+    expect(names()).toEqual(['accessCheck', 'thirteenthSalary']);
+    expect(state.queries[1]!.values).toEqual(KEY);
+  });
+
+  it('sem linhas, fora do formato, com falha, com chapa inválida e com usuário que pode gravar', async () => {
+    const { state, source } = fakeRm();
+    state.thirteenthSalary = [];
+    expect(await source.findThirteenthSalary(KEY)).toEqual({ status: 'not-found' });
+    state.thirteenthSalary = [firstInstallmentRow({ LIQUIDO: '1' })];
+    expect(await source.findThirteenthSalary(KEY)).toEqual({ status: 'unavailable', reason: 'unexpected-format' });
+    state.thirteenthSalary = new RmConnectionError('timeout');
+    expect(await source.findThirteenthSalary(KEY)).toEqual({ status: 'unavailable', reason: 'timeout' });
+    expect(await source.findThirteenthSalary({ ...KEY, employeeNumber: ' ' })).toEqual({ status: 'not-found' });
+
+    const writable = fakeRm();
+    writable.state.access = accessRows(0);
+    expect(await writable.source.findThirteenthSalary(KEY)).toEqual({ status: 'unavailable', reason: 'can-write' });
+    expect(writable.names()).toEqual(['accessCheck']);
+  });
+});
+
+describe('consultas da identificação', () => {
+  const PHONE = { areaCode: '62', lastDigits: '00000001' };
+  const IDENTITY = { ...PHONE, birthDate: '1990-03-12', cpfPrefix: '012' };
+
+  it('conferem o acesso antes e passam só o que cada uma usa', async () => {
+    const { state, names, source } = fakeRm();
+    expect(await source.findRegistration(PHONE)).toEqual({ status: 'ok', data: 1 });
+    expect(await source.findEmploymentLinks(IDENTITY)).toMatchObject({
+      status: 'ok',
+      data: [{ companyCode: 99, employeeNumber: '00101', personCode: '9001', contractType: 'CLT', level: 'analista' }],
+    });
+    expect(names()).toEqual(['accessCheck', 'registration', 'employmentLinks']);
+    expect(state.queries[1]!.values).toEqual(PHONE);
+    expect(state.queries[2]!.values).toEqual(IDENTITY);
+  });
+
+  it('nenhum vínculo é não encontrado, nas duas', async () => {
+    const { state, source } = fakeRm();
+    state.registration = [registrationRow(0)];
+    state.employmentLinks = [];
+    expect(await source.findRegistration(PHONE)).toEqual({ status: 'not-found' });
+    expect(await source.findEmploymentLinks(IDENTITY)).toEqual({ status: 'not-found' });
+  });
+
+  it('fora do formato, com falha e com usuário que pode gravar', async () => {
+    const { state, source } = fakeRm();
+    state.registration = [registrationRow('1')];
+    state.employmentLinks = [employmentLinkRow({ CHAPA: null })];
+    const unexpected = { status: 'unavailable', reason: 'unexpected-format' };
+    expect(await source.findRegistration(PHONE)).toEqual(unexpected);
+    expect(await source.findEmploymentLinks(IDENTITY)).toEqual(unexpected);
+    state.registration = new RmConnectionError('timeout');
+    state.employmentLinks = new RmConnectionError('timeout');
+    expect(await source.findRegistration(PHONE)).toEqual({ status: 'unavailable', reason: 'timeout' });
+    expect(await source.findEmploymentLinks(IDENTITY)).toEqual({ status: 'unavailable', reason: 'timeout' });
+
+    const writable = fakeRm();
+    writable.state.access = accessRows(0);
+    expect(await writable.source.findRegistration(PHONE)).toEqual({ status: 'unavailable', reason: 'can-write' });
+    expect(await writable.source.findEmploymentLinks(IDENTITY)).toEqual({ status: 'unavailable', reason: 'can-write' });
     expect(writable.names()).toEqual(['accessCheck']);
   });
 });

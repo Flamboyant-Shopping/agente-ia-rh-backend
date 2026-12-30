@@ -1,5 +1,6 @@
-import type { KnowledgeItem } from '../domain/types.js';
+import type { Employee, KnowledgeItem } from '../domain/types.js';
 import { env } from '../env.js';
+import type { KnowledgeBase } from '../knowledge/knowledge-base.js';
 import type { Thresholds } from '../rag/retriever.js';
 import { tokenize } from './normalize.js';
 
@@ -14,6 +15,16 @@ export interface RankedItem {
   approved?: boolean;
   /** Decisão do buscador híbrido para a camada 7; sem ela, vale a similaridade contra o limiar */
   relevant?: boolean;
+}
+
+/** Todos os itens da base liberados para o perfil, ordenados pela busca dela */
+export async function searchItems(
+  { retriever, items }: KnowledgeBase,
+  text: string,
+  employee: Employee,
+): Promise<RankedItem[]> {
+  const results = await retriever.search(text, employee, items.length);
+  return results.map(({ score, ...rest }) => ({ ...rest, similarity: score }));
 }
 
 /** O item pode sair como resposta aprovada (camada 6) */

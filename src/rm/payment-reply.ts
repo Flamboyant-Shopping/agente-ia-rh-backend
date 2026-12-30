@@ -1,7 +1,14 @@
 import { messages, type UnsafePayment } from '../pipeline/messages.js';
 import type { FixedPayment, QueriedPayment } from '../pipeline/payment-question.js';
 import { formatMoney, formatPayrollMonth } from './benefit-reply.js';
-import type { PaymentData, RecentPaymentPayroll, RmResult, SalaryLinkedAmount } from './rm-source.js';
+import type {
+  PaymentData,
+  RecentPaymentPayroll,
+  RmResult,
+  SalaryLinkedAmount,
+  ThirteenthInstallment,
+  ThirteenthSalary,
+} from './rm-source.js';
 import { formatDate } from './vacation-reply.js';
 
 // Monta a resposta sobre o pagamento e o cadastro da própria pessoa, só com os textos fixos de messages.ts e só do que ela
@@ -119,6 +126,25 @@ export function toPaymentReply(
   if (result.status === 'not-found') return notShown(withClosing(texts.notFound(name)));
   const { text, hasData } = replyTo(result.data, question, today, name);
   return { text: withClosing(text), hasData };
+}
+
+const installmentLine = (installment: 'first' | 'second', { net, paymentDate }: ThirteenthInstallment) =>
+  texts.thirteenthInstallment(installment, formatMoney(net.amount), formatDate(paymentDate));
+
+/** 13º, só com o que já foi pago. today: dia de Brasília, em YYYY-MM-DD */
+export function toThirteenthSalaryReply(result: RmResult<ThirteenthSalary>, today: string, name?: string): PaymentReply {
+  if (result.status === 'unavailable') return notShown(texts.thirteenthUnavailable);
+  if (result.status === 'not-found') return notShown(withClosing(texts.thirteenthNotFound(name)));
+  const { year, installments } = result.data;
+  if (!installments) return notShown(withClosing(texts.unsafe('thirteenth-salary', name)));
+  const { first, second } = installments;
+  const lines = [
+    texts.thirteenthOpening(year, name),
+    first ? installmentLine('first', first) : texts.firstInstallmentMissing,
+    second ? installmentLine('second', second) : texts.secondInstallmentMissing,
+  ].join('\n');
+  const currentYear = Number(today.slice(0, 4));
+  return shown(withClosing(year < currentYear ? `${lines}\n\n${texts.thirteenthYearMissing(currentYear)}` : lines));
 }
 
 /** Assuntos com texto fixo, que não consultam o RM */
