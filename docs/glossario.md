@@ -187,10 +187,15 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | identidade confirmada | `Identity` | em `src/pipeline/identities.ts`, só em memória; `saveIdentity`, `identityOf`, `forgetIdentity` |
 | quem escreveu, antes de confirmar | `contact` / `isPending` | `toContact`; com o RM, só o celular |
 | conferir os dados no RM | `verifyIdentity` / `VerificationOutcome` | `verified`, `mismatch`, `unavailable` ou `ambiguous` (mais de uma pessoa com os mesmos dados) |
-| última confirmação / validade | `verifiedAt` / `RM_VERIFICATION_TTL_HOURS` | `verifiedAt` também serve à etapa 7.7 |
+| última confirmação / validade | `verifiedAt` / `RM_VERIFICATION_TTL_HOURS` | `verifiedAt` conta os dois prazos: o geral, em horas, e o dos dados ligados ao salário |
+| confirmação recente | `hasRecentVerification` / `RM_SALARY_VERIFICATION_TTL_MINUTES` | em `identities.ts`; exigida por `needsRecentVerification` (`own-data-question.ts`) |
+| pergunta à espera da nova confirmação | `heldQuestion` / `HeldQuestion` | na sessão, só em memória; `isNext`: a próxima mensagem é a primeira depois do pedido |
+| mensagem que só traz a confirmação / par completo | `isVerificationReply` / `hasVerificationPair` | em `verification-data.ts` |
+| pedido de dados de outra pessoa | `asksAboutAnotherPerson` / `otherPersonRequests` | em `src/pipeline/other-person.ts`; o contador fica na sessão, e o texto fixo é `messages.otherPersonData` |
+| pedidos repetidos sobre outras pessoas | `OTHER_PERSON_LIMIT` / `otherPersonAlert` | alerta `burla`, sem trecho (`recordOtherPersonAlert`), e `messages.repeatedOtherPersonRequests` |
 | coligada e chapa da identificação | `rmKey` | ausente com mais de um vínculo (`severalEmploymentLinks`) |
 | identificador opaco | `opaqueId` | HMAC com a `IDENTITY_SECRET`, em `src/security/identity.ts`; `personId` é o da pessoa |
-| nome da própria pessoa / marca do nome | `ownName` / `NAME_MARK` | "[NOME]", em `own-name.ts`; `withoutOwnName` tira e `withOwnName` devolve o primeiro nome |
+| nome da própria pessoa / marca do nome | `ownName` / `NAME_MARK` | "[NOME]", em `own-name.ts`; `withoutOwnName` tira e `withOwnName` devolve o primeiro nome que veio do RM. Para o Claude, em todos os modos: `withNameMark` tira e `restoreOwnName` devolve |
 | perfil incompleto / itens incertos | `dependsOnMissingProfile` / `uncertainItems` | falta o contrato ou o nível; texto `unknownRule` |
 | pergunta sobre as próprias férias | `isOwnVacationQuestion` | em `src/pipeline/vacation-question.ts` |
 | pedido para marcar férias | `isVacationBooking` | em `src/pipeline/vacation-booking.ts`; texto fixo `messages.vacationBooking`, sem consultar o RM |
@@ -217,7 +222,7 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | vale alimentação / vale refeição | `foodAllowance` / `mealAllowance` | eventos 0277 e 0329; os dois juntos, `allowance` |
 | vale transporte entregue / desconto | `transportAllowance` / `transportDeduction` | eventos 0032 e 0006 |
 | odontológico do titular / de dependentes | `dentalPlanOwn` / `dentalPlanDependents` | eventos 0257 e 0386 |
-| assiduidade | `attendanceBonus` | evento 0399; `isSalaryLinked`: ligada ao salário, para uma trava futura |
+| assiduidade | `attendanceBonus` | evento 0399; `isSalaryLinked`: ligada ao salário, exige confirmação recente |
 | seguro de vida na folha | `hasLifeInsurance` | eventos 0441 e 0442; o valor não sai da tradução |
 | pagamento e cadastro | `PaymentData` / assunto `payment` | `findPayment`, traduzido por `toPaymentData`; `null` é "não dá para mostrar com segurança", nunca zero |
 | pergunta sobre o próprio pagamento | `findOwnPaymentQuestion` / `PaymentQuestion` | em `src/pipeline/payment-question.ts`; com consulta (`QueriedPayment`) e com texto fixo (`FixedPayment`) |
@@ -230,7 +235,7 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | dia do pagamento | `payment-date` | a data da última folha, e não a da próxima |
 | banco / agência ou conta | `bank` / `bank-account` | a agência e a conta nunca são consultadas nem mostradas |
 | data de admissão / tempo de trabalho | `admissionDate` / `tenure` | `DATAADMISSAO`; anos e meses completos em `tenureBetween` |
-| ligado ao salário | `isSalaryLinked` / `SalaryLinkedAmount` | mostra o salário ou permite calculá-lo; para uma trava futura |
+| ligado ao salário | `isSalaryLinked` / `SalaryLinkedAmount` | mostra o salário ou permite calculá-lo; exige confirmação recente |
 | 13º | `ThirteenthSalary` / assunto `thirteenth-salary` | `findThirteenthSalary`, traduzido por `toThirteenthSalary`; só o ano mais recente com pagamento |
 | 1ª e 2ª parcela do 13º | `installments`, com `first` e `second` / `ThirteenthInstallment` | `TEM_PRIMEIRA` e `TEM_SEGUNDA`; `null` na parcela é "sem pagamento", e em `installments`, "não dá para mostrar com segurança" |
 | só os próprios dados | `ownDataOnly` / `findUnrecognizedPayment` / `SuggestedPayment` | cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º, não foi reconhecida e parece ser sobre outra pessoa (`seemsAboutAnotherPerson`); responde com um exemplo |
@@ -317,7 +322,6 @@ Em `src/rm/`. Os nomes das colunas do RM ficam em português só no SQL (`query-
 | gerador dos vetores dos documentos | `DocumentEmbedder` | `embedDocuments` (o modelo gera todos), `createStoredEmbedder` (reaproveita os do banco) |
 | vetores no banco / modelo que os gerou | `StoredEmbedding` / `EmbeddingModel` | tabelas `knowledge_embeddings` e `embedding_models` |
 | frase fixa do modelo | `PROBE_TEXT` / `probe` | mostra se os arquivos do modelo mudaram com o mesmo nome |
-| perfil enviado ao Claude | `ClaudeProfile` | só o primeiro nome |
 | menciona tema / temas mencionados | `mentionsTopic` / `mentionedTopics` | |
 | normalizar / tokenizar | `normalizeText` / `tokenize` | |
 

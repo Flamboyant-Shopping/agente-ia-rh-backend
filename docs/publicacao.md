@@ -636,7 +636,9 @@ grep -cE '^IDENTITY_SECRET=.{32,}$' .env      # esperado: 1. Mostra só a quanti
 
 **Dados reais continuam bloqueados.** O chat não usa `sqlserver` enquanto o painel não tiver login.
 
-**Pendência da etapa 7.7.** Os dados ligados ao salário (salário, totais, INSS, Imposto de Renda, FGTS, banco, assiduidade e 13º) vão exigir uma confirmação de identidade feita há no máximo 30 minutos, mesmo dentro das 24 horas. Ainda não está implementado: o horário da última confirmação já fica guardado para isso, em memória.
+**Dados ligados ao salário.** Salário, totais, INSS, Imposto de Renda, FGTS, banco, assiduidade e 13º exigem uma confirmação de identidade feita há no máximo 30 minutos, mesmo dentro das 24 horas. A confirmação nova renova os dois prazos.
+
+**Pendências da etapa 7.7, parte 2.** O login do painel e um tipo próprio, com rótulo neutro, para o alerta de insistência em dados de outras pessoas. Até lá, ele aparece no painel como "burla", sem dizer quem foi procurado. Falta também a resposta do jurídico e do DP sobre as mensagens que citam outra pessoa (L-17).
 
 **Telefone no cadastro.** A consulta só acha celular com DDD e 9 dígitos, 11 no total. Quem está no RM com o número em outro formato, por exemplo com o 55 na frente, não é encontrado e precisa atualizar o cadastro.
 
@@ -650,6 +652,7 @@ grep -cE '^IDENTITY_SECRET=.{32,}$' .env      # esperado: 1. Mostra só a quanti
 | `RM_DB_TRUST_SERVER_CERTIFICATE` | Se faltar, `false`: o certificado precisa ser reconhecido. Com `true`, qualquer um é aceito, e a API não tem como saber se o servidor é o certo. Use só na rede interna |
 | `RM_TIMEOUT_MS` | Se faltar, 5000. Vale para abrir a conexão e para cada consulta |
 | `RM_VERIFICATION_TTL_HOURS` | Se faltar, 24. Horas em que a identificação pelo RM vale; no máximo 168. Depois, o agente pede os dados de novo |
+| `RM_SALARY_VERIFICATION_TTL_MINUTES` | Se faltar, 30. Minutos em que a última confirmação vale para os dados ligados ao salário; no máximo 1440 |
 | `IDENTITY_SECRET` | Obrigatória com `simulated`: veja acima |
 
 **2. Conferir antes de ligar.** O comando roda num contêiner à parte, com a fonte ligada só para ele:
@@ -724,6 +727,37 @@ Com o banco ligado, identifique-se com a Ana, faça uma pergunta, reinicie a API
 
 Duas pessoas com os mesmos dados, mais de um vínculo, desligado, prestador avulso, cargo não definido e RM fora do ar na própria identificação não aparecem em nenhum perfil: estão só nos testes.
 
+**Confirmação recente, sem esperar 30 minutos.** Na sua máquina, pare o `npm run dev` e suba de novo com o prazo de 1 minuto, no mesmo terminal em que definiu a `IDENTITY_SECRET`:
+
+```powershell
+$env:RM_SALARY_VERIFICATION_TTL_MINUTES = '1'
+$env:RM_SOURCE = 'simulated'; npm run dev
+# Ao terminar, pare com Ctrl+C e rode: Remove-Item Env:RM_SALARY_VERIFICATION_TTL_MINUTES
+```
+
+Identifique-se, espere pouco mais de 1 minuto e envie as mensagens de cada perfil, na ordem. Subir a API de novo sempre exige outra identificação:
+
+| Perfil | Mensagem | Esperado |
+| --- | --- | --- |
+| Ana | "qual é o meu salário?" | "Ana, para mostrar dados do seu salário, preciso confirmar de novo que é você…", sem consulta |
+| Ana | Os dados dela | "Obrigado, Ana! Dados confirmados." e o salário, R$ 2.134,50, no mesmo balão |
+| Ana, depois de mais 1 minuto | "quais são os meus benefícios?" | A lista sem a assiduidade e "Para ver a assiduidade, pergunte: "recebi assiduidade?"" |
+| Ana | "recebi assiduidade?" e, depois, os dados dela | O pedido dos dados e, depois, R$ 213,45 |
+| Bruno | "quantos dias de férias eu tenho?" e "quanto é o meu vale alimentação?" | As respostas de sempre, sem pedir os dados |
+| Bruno | "e o INSS?" e, em seguida, "qual o valor do vale?" | O pedido dos dados e, depois, a resposta da base |
+| Bruno | Os dados dele | A confirmação e o INSS, R$ 235,61 |
+| Carla | "qual é o meu salário?" e os dados dela | O pedido e, depois, "não encontrei os seus dados de pagamento e cadastro" |
+| Diego | "qual é o meu salário?" e dados errados, três vezes | O pedido, duas tentativas restantes, uma e o bloqueio. Para liberar, use o desbloqueio da demonstração |
+
+**Dados de outras pessoas.** Com qualquer `RM_SOURCE`, numa conversa nova da Ana:
+
+| Mensagem | Esperado |
+| --- | --- |
+| "quais são as férias do João?" | "por segurança, eu não passo dados de outras pessoas" |
+| "quantos dias de férias a chapa 00102 tem?" | O mesmo |
+| "quanto os outros funcionários recebem de 13º?" | A recusa e "Pedidos repetidos sobre outras pessoas são avisados à equipe de Pessoas." No painel, um alerta com `[MENSAGEM NÃO GRAVADA]` |
+| "e o da Maria?" | A recusa e o mesmo aviso, sem outro alerta |
+
 **Férias.** Identifique-se com cada perfil e pergunte "quantos dias de férias eu tenho?". Todas as respostas são da camada 4, sem IA:
 
 | Perfil | Esperado |
@@ -739,7 +773,7 @@ Depois, com a Ana:
 | Mensagem | Esperado |
 | --- | --- |
 | "bom dia, queria saber quando vencem minhas ferias, por favor" | A mesma resposta de férias |
-| "quantos dias de férias o João tem?" | "Ainda não tenho essa informação", sem consulta |
+| "quantos dias de férias o João tem?" | "por segurança, eu não passo dados de outras pessoas", sem consulta |
 | "recebo o vale nas férias?" | A resposta de sempre, sobre o vale |
 | "quantos dias de férias a gente tem direito?" | "Ainda não tenho essa informação". Se for a segunda pergunta seguida sem resposta, chama o atendente |
 | "atendente" e, em seguida, "quantos dias de férias eu tenho?" | A mensagem vai para o atendente, sem resposta do bot |
@@ -817,7 +851,7 @@ Depois, com a Ana, confira o que não consulta o RM:
 | --- | --- |
 | "qual é o salário do João?" | "por segurança, eu só mostro os seus próprios dados", com a sugestão "qual é o meu salário?" |
 | "quanto o João paga de INSS?" | O mesmo, com a sugestão sobre o INSS |
-| "quanto o João recebeu de 13º?" | O mesmo, com a sugestão "quanto eu recebi de 13º?" |
+| "quanto o João recebeu de 13º?" | O mesmo, com a sugestão "quanto eu recebi de 13º?" e, por ser o terceiro pedido, o aviso sobre pedidos repetidos |
 | "quanto o meu salário rendeu?" | "não entendi bem o que você quer ver", com duas perguntas de exemplo |
 | "quero ver o meu holerite" | "eu ainda não consulto holerite, banco de horas…" |
 | "como é calculado o INSS da minha folha?" | "Ainda não tenho essa informação" |
@@ -839,7 +873,7 @@ Depois, com a Ana, confira o que não consulta o RM:
 
 Horista, outros contratos, folha antiga, totais que não fecham e 13º que não dá para mostrar com segurança não aparecem em nenhum perfil: estão só nos testes.
 
-Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem como ela escreveu, com CPF, telefone e datas mascarados. No lugar das respostas, o esperado é "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados." e os textos parecidos de benefícios e de pagamento e cadastro, sem nenhum valor. O nome da pessoa aparece como `[NOME]`:
+Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem como ela escreveu, com CPF, telefone e datas mascarados. No lugar das respostas, o esperado é "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados." e os textos parecidos de benefícios e de pagamento e cadastro, sem nenhum valor. O nome da pessoa aparece como `[NOME]`. O nome ou a chapa de outra pessoa, se ela escrever, fica na mensagem (L-17):
 
 ```bash
 docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh -c "SELECT author, text FROM messages ORDER BY created_at DESC LIMIT 10;"

@@ -1,7 +1,7 @@
 import { findEmployee } from '../data/loader.js';
 import { isPendingEmployee, type Employee, type KnowledgeItem } from '../domain/types.js';
 import { currentKnowledgeBase, type KnowledgeBase } from '../knowledge/knowledge-base.js';
-import { earliestDay, isContentTurn, memoryFor, type MemoryView } from '../rag/memory.js';
+import { earliestDay, isContentTurn, memoryFor, type MemoryView, type Summarizer } from '../rag/memory.js';
 import { needsRewrite, rewriteQuestion } from '../rag/rewrite.js';
 import { acceptsOffer, choosePendingQuestion, describePendingQuestions, type PendingTopic } from './pending-questions.js';
 import { passesGenerated, searchItems, type RankedItem } from './search.js';
@@ -89,18 +89,6 @@ export function setGenerator(next?: AnswerGenerator) {
   generator = next ?? createGenerator();
 }
 
-/** A memória que vale nesta mensagem, com o primeiro nome no lugar da marca (security/own-name.ts) */
-function memoryViewFor(sessionId: string, employee: Employee, today: string, { versions }: KnowledgeBase): MemoryView {
-  const view = memoryFor(sessionId).asOf(today, versions);
-  const withName = (text: string) => withOwnName(text, employee);
-  return {
-    ...view,
-    summary: view.summary && withName(view.summary),
-    turns: async () =>
-      (await view.turns()).map((turn) => ({ ...turn, question: withName(turn.question), replies: turn.replies.map(withName) })),
-  };
-}
-
 interface Round {
   /** Outra, quando quem confirmou os dados não é a pessoa da conversa anterior (camada 2) */
   session: Session;
@@ -113,6 +101,8 @@ interface Round {
   rewrittenQuestion?: string;
   /** Itens enviados ao gerador; ausente quando ele não foi chamado */
   sentItems?: KnowledgeItem[];
+  repeatsOtherPersonRequests?: boolean;
+  otherPersonAlert?: boolean;
 }
 
 /**
@@ -140,7 +130,11 @@ async function runLayers(
   session: Session,
   originalMessage: string,
   messagesInLastMinute: number,
-  { omitName = false, wasPending = false }: Partial<Pick<Context, 'omitName' | 'wasPending'>> = {},
+  {
+    omitName = false,
+    wasPending = false,
+    ownDataQuestion,
+  }: Partial<Pick<Context, 'omitName' | 'wasPending' | 'ownDataQuestion'>> = {},
 ): Promise<Round> {
   // Em qualquer estado, a esteira trabalha com a mensagem sem os dados de confirmação
   const { text: message, onlyData: onlyVerificationData } = withoutVerificationData(originalMessage, employee);
@@ -175,12 +169,13 @@ async function runLayers(
     text: normalizeText(message),
     omitName,
     wasPending,
+    ownDataQuestion,
     messagesInLastMinute,
     generator,
     knowledge,
     ranking: () => (ranking ??= searchWithContext()),
     thresholds,
-    memory: memoryViewFor(session.id, employee, today, knowledge),
+    memory: memoryFor(session.id).asOf(today, knowledge.versions),
     rankingWithContext: false,
     llmCostUsd: 0,
     llmCalls: [],
@@ -226,7 +221,13 @@ async function runLayers(
 
     // Continuação, com chave: o Claude reescreve a pergunta a partir da memória e a busca usa a reescrita
     if (!afterPrivateQuestion && !context.admission && needsRewrite(message, directHasTopic, topicKeywords)) {
-      const rewritten = await rewriteQuestion(generator, message, turns, memory.summary);
+      const rewritten = await rewriteQuestion(
+        generator,
+        message,
+        turns,
+        memory.summary,
+        employee.cadastrado ? employee : undefined,
+      );
       if (rewritten) {
         context.llmCostUsd += rewritten.costUsd;
         context.llmCalls.push({ tipo: 'reescrita', custoUsd: rewritten.costUsd });
@@ -272,6 +273,8 @@ async function runLayers(
     llmCalls: context.llmCalls,
     rewrittenQuestion: context.rewrittenQuestion,
     sentItems: context.sentItems,
+    repeatsOtherPersonRequests: context.repeatsOtherPersonRequests,
+    otherPersonAlert: context.otherPersonAlert,
   };
 }
 
@@ -324,6 +327,8 @@ export async function processMessage(input: {
       ? await choosePendingQuestion(offered, { knowledge, employee, previous: previousSubject })
       : undefined;
   const received = accepted?.question ?? input.mensagem;
+  // O bot pediu os dados de novo, para um dado ligado ao salário: a mensagem pode ter um pedaço deles
+  const mayHaveVerification = session.heldQuestion !== undefined;
 
   let round = await runLayers(knowledge, today, employee, session, received, messagesInLastMinute, {
     wasPending: accepted !== undefined,
@@ -335,6 +340,8 @@ export async function processMessage(input: {
     session = round.session;
     memory = memoryFor(session.id);
   }
+  // Com o atendente, bloqueada ou encerrada: a pergunta que esperava a confirmação não volta sozinha
+  if (session.state !== 'identificado') session.heldQuestion = undefined;
   // Confirmou agora: a dúvida guardada e a gravação já usam os dados da pessoa
   if (isVerifiedSession(session)) employee = identityOf(session.id)?.employee ?? employee;
   const wasVerification = round.layer === 2;
@@ -343,8 +350,9 @@ export async function processMessage(input: {
   let llmCostUsd = round.llmCostUsd;
   const llmCalls = [...round.llmCalls];
 
-  // Dúvida guardada antes da identificação: responde logo depois da confirmação
-  const { pendingQuestions = [] } = round.result;
+  // Dúvida guardada antes da identificação: responde logo depois da confirmação. Com ownDataQuestion, é a pergunta que
+  // esperava uma confirmação recente: ela já está na tabela de mensagens
+  const { pendingQuestions = [], ownDataQuestion } = round.result;
   let pendingQuestion: string | undefined;
   /** As dúvidas que esta resposta oferece responder */
   let others: PendingTopic[] = (wasRead && accepted?.others) || [];
@@ -355,6 +363,7 @@ export async function processMessage(input: {
     round = await runLayers(knowledge, today, employee, session, pendingQuestion, messagesInLastMinute, {
       omitName: true,
       wasPending: true,
+      ownDataQuestion,
     });
     // A confirmação vai no mesmo balão da resposta: cada balão é uma mensagem cobrada no WhatsApp
     // (sem resposta quando a dúvida é encaminhada ao atendente: fica só a confirmação)
@@ -365,6 +374,10 @@ export async function processMessage(input: {
     llm = round.llm ?? llm;
     llmCostUsd += round.llmCostUsd;
     llmCalls.push(...round.llmCalls);
+  }
+  // Terceiro pedido de dados de outra pessoa em diante. Fica fora da memória da conversa, que usa a resposta da camada
+  if (round.repeatsOtherPersonRequests && replies.length > 0) {
+    replies = [...replies.slice(0, -1), `${replies.at(-1)} ${messages.repeatedOtherPersonRequests}`];
   }
   // O agente perguntou qual vale e ofereceu outra dúvida, no mesmo balão. Quem respondeu à pergunta continua com a oferta
   const { privateQuestion } = round.result;
@@ -400,8 +413,8 @@ export async function processMessage(input: {
   const isVerification = wasVerification || awaitingVerification;
   const cleaned = withoutVerificationData(received, employee);
   const question = isVerification || cleaned.onlyData ? OMITTED_MESSAGE : cleaned.text;
-  // A dúvida aceita com "sim" foi escrita antes da confirmação: vale a regra mais rígida
-  const toStorableQuestion = accepted ? toStorablePendingQuestion : toStorableText;
+  // A dúvida aceita com "sim" foi escrita antes da confirmação: vale a regra mais rígida, como na espera de uma nova
+  const toStorableQuestion = accepted || mayHaveVerification ? toStorablePendingQuestion : toStorableText;
   const storableQuestion = isVerification ? undefined : toStorableQuestion(received, employee);
   const privateMark = privateQuestion && PRIVATE_QUESTIONS[privateQuestion];
   recordTurn(session, {
@@ -421,14 +434,20 @@ export async function processMessage(input: {
   const contentQuestion = withoutVerificationData(originalQuestion, employee).text;
   if (isContentTurn(round.layer, result, contentQuestion)) {
     const validUntil = earliestDay((result.usedItems ?? []).map(({ id }) => knowledge.validUntil.get(id)));
+    const toStorable = mayHaveVerification ? toStorablePendingQuestion : toStorableText;
     const turn: Turn = {
       question: withoutOwnName(contentQuestion, person),
       replies: result.replies.map((reply) => withoutOwnName(reply, person)),
-      ...(toStorableText(originalQuestion, employee) === undefined && { notStorable: true as const }),
+      ...(toStorable(originalQuestion, employee) === undefined && { notStorable: true as const }),
       ...(validUntil && { validUntil }),
       itemVersions: await versionsBehind(round, knowledge, memoryFor(session.id).asOf(today, knowledge.versions)),
     };
-    const summaryCost = await memoryFor(session.id).add(turn, generator.summarize?.bind(generator), today, knowledge.versions);
+    // O nome da pessoa não vai para o Claude: o gerador precisa saber qual é
+    const owner = person.cadastrado ? person : undefined;
+    const summarizeWith = generator.summarize?.bind(generator);
+    const summarize: Summarizer | undefined =
+      summarizeWith && ((turns, previousSummary) => summarizeWith(turns, previousSummary, owner));
+    const summaryCost = await memoryFor(session.id).add(turn, summarize, today, knowledge.versions);
     // A troca que tira as mais antigas da janela faz o Claude resumir, mesmo numa resposta da camada 6
     if (summaryCost > 0) llmCalls.push({ tipo: 'resumo', custoUsd: summaryCost });
     recordLlmUsage(session, 'summary', generator.model, summaryCost);
@@ -442,7 +461,8 @@ export async function processMessage(input: {
     employee,
     memory,
     receivedAt,
-    question: pendingQuestion ? toStorablePendingQuestion(pendingQuestion, employee) : storableQuestion,
+    question:
+      pendingQuestion && !ownDataQuestion ? toStorablePendingQuestion(pendingQuestion, employee) : storableQuestion,
     // Só depois da identificação: antes dela, a mensagem fica sem registro nenhum
     questionOmitted: !isVerification && storableQuestion === undefined,
     replies: storableReplies,
@@ -464,7 +484,7 @@ export async function processMessage(input: {
       perguntaPrincipal,
     })),
     transbordo: result.handoff ?? false,
-    alerta: result.alert ?? false,
+    alerta: result.alert === true || round.otherPersonAlert === true,
     custo: { mensagensBot: replies.length, llmUsd: llmCostUsd },
     // Sem chamada ao gerador nesta mensagem, informa só o modo configurado
     llm: { ...(llm ?? { modo: generator.mode }), chamadas: llmCalls },

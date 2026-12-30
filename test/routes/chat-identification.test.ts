@@ -314,7 +314,7 @@ describe('validade e reinício', () => {
     expect(output.respostas[0]).toMatch(/^Obrigado, Ana! Dados confirmados\.\n\nEstas são as suas férias:/);
     expect(keys).toHaveLength(2);
     expect(getSession(sessaoId)?.history.map(({ question }) => question)).toContain(VALE);
-    // Guardado para a confirmação recente que a etapa 7.7 vai exigir
+    // Conta também o prazo dos dados ligados ao salário (chat-salary-verification.test.ts)
     expect(identityOf(sessaoId)!.verifiedAt.getTime()).toBe(verifiedAt + 24 * HOUR);
   });
 
@@ -515,7 +515,7 @@ describe('privacidade', () => {
     expectNone(text, [...IDENTITY_DATA, SURNAMES, NAMES]);
   });
 
-  it('ao Claude só vai o primeiro nome, nunca os outros dados do cadastro', async () => {
+  it('ao Claude vai a marca no lugar do nome, e nenhum dado do cadastro', async () => {
     const sessaoId = await identify('bruno');
     await send('bruno', VALE, sessaoId);
     await send('bruno', TO_CLAUDE, sessaoId);
@@ -526,11 +526,9 @@ describe('privacidade', () => {
     expect(resposta).toHaveBeenCalled();
     expect(texto.mock.calls.length).toBeGreaterThan(1);
     const sent = sentToClaude();
-    expect(sent).toContain('Primeiro nome: Bruno');
+    expect(sent).toContain(`Primeiro nome: ${NAME_MARK}`);
     expect(sent).not.toContain('ANALISTA DE SISTEMAS');
-    // Na conversa que vai com a pergunta, o primeiro nome volta ao lugar da marca. O resumo pode levar a marca
-    expect(JSON.stringify(resposta.mock.calls.map(([call]) => call.map(({ content }) => content)))).not.toContain(NAME_MARK);
-    expectNone(sent, [...IDENTITY_DATA, SURNAMES]);
+    expectNone(sent, [...IDENTITY_DATA, SURNAMES, NAMES]);
   });
 
   it('a mensagem do atendente fica sem o nome; sem a identificação em memória, não é gravada', async () => {

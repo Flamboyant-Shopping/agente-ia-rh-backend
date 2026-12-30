@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { clearMemories, deleteMemory, restoreMemory, type ConversationMemory } from '../rag/memory.js';
 import { clearIdentities, forgetIdentity } from './identities.js';
+import type { OwnDataQuestion } from './own-data-question.js';
 
 // Sessões do simulador, em memória. A cópia no banco e a retomada ficam em conversation-persistence.ts
 
@@ -29,6 +30,16 @@ export interface HumanAgentMessage {
   horario: string;
 }
 
+/** Pergunta sobre um dado ligado ao salário, à espera de uma confirmação recente */
+export interface HeldQuestion {
+  /** Como foi escrita. Já entrou na tabela de mensagens quando foi feita */
+  question: string;
+  /** O que ela pede: "e o INSS?" só era entendida logo depois da resposta anterior */
+  asked: OwnDataQuestion;
+  /** A próxima mensagem é a primeira depois do pedido da confirmação */
+  isNext: boolean;
+}
+
 export interface Session {
   id: string;
   employeeId: string;
@@ -44,6 +55,12 @@ export interface Session {
   pendingQuestions: string[];
   /** As outras, que a última resposta ofereceu responder ("Quer que eu responda?"). Só valem na mensagem seguinte */
   offeredQuestions?: string[];
+  /** Só com a sessão identificada. Fica só na memória: perde-se num reinício */
+  heldQuestion?: HeldQuestion;
+  /** Pedidos de dados de outra pessoa nesta conversa (other-person.ts) */
+  otherPersonRequests?: number;
+  /** O último pedido que chegou à camada 4 era sobre outra pessoa: "e o da Maria?" continua nele. Só na memória */
+  askedAboutAnotherPerson?: boolean;
   /** Respostas do atendente durante o transbordo */
   humanAgentMessages: HumanAgentMessage[];
   /**

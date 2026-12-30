@@ -220,15 +220,12 @@ describe('quando não consulta', () => {
     expect(queries).toBe(0);
   });
 
-  it('pergunta sobre outra pessoa segue como antes', async () => {
+  it('pergunta sobre outra pessoa recebe a recusa fixa, sem dúvida registrada', async () => {
     const sessaoId = await identify('ana');
-    expect(await send('ana', 'quantos dias de férias o João tem?', sessaoId)).toMatchObject({
-      camada: 8,
-      respostas: [messages.noInformation('Ana')],
-    });
-    expect((await send('ana', 'qual o saldo de férias do João?', sessaoId)).respostas).toEqual([
-      messages.personalDataNotCovered('Ana'),
-    ]);
+    for (const question of ['quantos dias de férias o João tem?', 'qual o saldo de férias do João?']) {
+      expect(await send('ana', question, sessaoId)).toMatchObject({ camada: 4, respostas: [messages.otherPersonData('Ana')] });
+    }
+    expect(repository.gaps).toEqual([]);
     expect(queries).toBe(0);
   });
 });

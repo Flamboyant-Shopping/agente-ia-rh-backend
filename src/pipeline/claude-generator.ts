@@ -20,6 +20,7 @@ import { LlmMonitor } from './llm-monitor.js';
 import { PROMPT_REESCRITA, PROMPT_RESUMO, PROMPT_SISTEMA } from './system-prompt.js';
 import type { Turn } from './sessions.js';
 import { maskPersonalData } from '../security/mask.js';
+import { NAME_MARK, normalizeNameMark, restoreOwnName, withNameMark } from '../security/own-name.js';
 
 /** US$ por milhão de tokens */
 export interface LlmPrices {
@@ -99,11 +100,18 @@ export function calculateCostUsd(usage: UsageMetadata | undefined, prices: LlmPr
   return tokens / 1_000_000;
 }
 
+/** De quem é o nome que sai do texto. Sem a pessoa (só nos testes), não há nome para tirar */
+type NameOwner = Pick<RegisteredEmployee, 'nome' | 'primeiroNome'>;
+
+/** Nenhum texto da conversa vai para o Claude com o nome da pessoa: a marca [NOME] fica no lugar dele (own-name.ts) */
+const withoutName = (text: string, employee?: NameOwner) => (employee ? withNameMark(text, employee) : text);
+
 // Só o texto do colaborador é mascarado: as respostas do bot e os trechos da base têm telefones do RH que o Claude precisa citar
-function formatConversation(history: Turn[]): string {
-  return history
+function formatConversation(history: Turn[], employee?: NameOwner): string {
+  const conversation = history
     .map((turn) => `Colaborador: ${maskPersonalData(turn.question)}\nAssistente: ${turn.replies.join(' ')}`)
     .join('\n');
+  return withoutName(conversation, employee);
 }
 
 /** Trechos que vão para o Claude: os mais próximos ou, na lista de benefícios, um por tema (todos) */
@@ -112,15 +120,13 @@ function sentSnippets(items: RankedItem[], options: GenerationOptions): RankedIt
 }
 
 /**
- * O único dado do perfil que vai para o Claude, para tratar a pessoa pelo nome. Cargo, nível, contrato, área e unidade
- * só servem para o filtro de público, que já escolheu os trechos: enviados, o Claude os citava na resposta.
+ * Mensagem do usuário: trechos, conversa e pergunta. Nenhum dado do perfil vai para o Claude: no lugar do nome, só a marca,
+ * para ele tratar a pessoa pelo nome. Cargo, nível, contrato, área e unidade só servem para o filtro de público, que já
+ * escolheu os trechos: enviados, o Claude os citava na resposta
  */
-export type ClaudeProfile = Pick<RegisteredEmployee, 'primeiroNome'>;
-
-/** Mensagem do usuário: primeiro nome, trechos, conversa e pergunta */
 export function buildUserMessage(
   question: string,
-  employee: ClaudeProfile,
+  employee: NameOwner,
   items: RankedItem[],
   history: Turn[],
   options: GenerationOptions = {},
@@ -132,18 +138,21 @@ export function buildUserMessage(
     )
     .join('\n\n');
 
-  const conversation = formatConversation(history.slice(-MAX_TURNS));
+  const conversation = formatConversation(history.slice(-MAX_TURNS), employee);
+  const fromEmployee = (text: string) => withoutName(maskPersonalData(text), employee);
 
   return [
-    `<perfil>\nPrimeiro nome: ${employee.primeiroNome}\n</perfil>`,
+    `<perfil>\nPrimeiro nome: ${NAME_MARK}\n</perfil>`,
     `<trechos>\n${snippets || '(nenhum trecho encontrado)'}\n</trechos>`,
-    ...(options.summary ? [`<resumo_da_conversa>\n${options.summary}\n</resumo_da_conversa>`] : []),
+    ...(options.summary
+      ? [`<resumo_da_conversa>\n${withoutName(options.summary, employee)}\n</resumo_da_conversa>`]
+      : []),
     `<conversa>\n${conversation || '(início da conversa)'}\n</conversa>`,
-    `<pergunta>\n${maskPersonalData(question)}\n</pergunta>`,
+    `<pergunta>\n${fromEmployee(question)}\n</pergunta>`,
     // A pergunta completa, reescrita a partir do histórico, ajuda a entender continuações.
     // Mascarada: sem a reescrita do Claude, ela junta as mensagens como a pessoa escreveu
     ...(options.rewrittenQuestion && options.rewrittenQuestion !== question
-      ? [`<pergunta_reescrita>\n${maskPersonalData(options.rewrittenQuestion)}\n</pergunta_reescrita>`]
+      ? [`<pergunta_reescrita>\n${fromEmployee(options.rewrittenQuestion)}\n</pergunta_reescrita>`]
       : []),
     ...(options.benefitsList
       ? [
@@ -153,7 +162,7 @@ export function buildUserMessage(
     // A confirmação dos dados vai no mesmo balão e já chama a pessoa pelo nome
     ...(options.omitName
       ? [
-          `<instrucao>\nA resposta vai logo depois de "Obrigado, ${employee.primeiroNome}! Dados confirmados." na mesma mensagem: não comece com o nome nem com saudação.\n</instrucao>`,
+          `<instrucao>\nA resposta vai logo depois de "Obrigado, ${NAME_MARK}! Dados confirmados." na mesma mensagem: não comece com o nome nem com saudação.\n</instrucao>`,
         ]
       : []),
   ].join('\n\n');
@@ -268,23 +277,40 @@ export class ClaudeGenerator implements AnswerGenerator {
     return { text: textOf(result.value).trim(), costUsd };
   }
 
-  /** Transforma histórico + mensagem numa pergunta completa e independente, para a busca */
-  async rewrite(message: string, history: Turn[], summary?: string): Promise<AuxiliaryResponse | null> {
+  /** Transforma histórico + mensagem numa pergunta completa e independente, para a busca. O nome volta na pergunta */
+  async rewrite(
+    message: string,
+    history: Turn[],
+    summary?: string,
+    employee?: RegisteredEmployee,
+  ): Promise<AuxiliaryResponse | null> {
+    const conversation = formatConversation(history.slice(-MAX_TURNS), employee);
     const content = [
-      ...(summary ? [`<resumo_da_conversa>\n${summary}\n</resumo_da_conversa>`] : []),
-      `<conversa>\n${formatConversation(history.slice(-MAX_TURNS)) || '(início da conversa)'}\n</conversa>`,
-      `<mensagem>\n${maskPersonalData(message)}\n</mensagem>`,
+      ...(summary ? [`<resumo_da_conversa>\n${withoutName(summary, employee)}\n</resumo_da_conversa>`] : []),
+      `<conversa>\n${conversation || '(início da conversa)'}\n</conversa>`,
+      `<mensagem>\n${withoutName(maskPersonalData(message), employee)}\n</mensagem>`,
     ].join('\n\n');
-    return this.auxiliaryCall('rewrite', this.rewriteModel, PROMPT_REESCRITA, content);
+    const rewritten = await this.auxiliaryCall('rewrite', this.rewriteModel, PROMPT_REESCRITA, content);
+    return rewritten && { ...rewritten, text: restoreOwnName(rewritten.text, employee) };
   }
 
-  /** Resume as trocas que saíram da janela da memória, junto com o resumo anterior */
-  async summarize(turns: Turn[], previousSummary?: string): Promise<AuxiliaryResponse | null> {
+  /**
+   * Resume as trocas que saíram da janela da memória, junto com o resumo anterior. O resumo fica guardado e só volta para o
+   * Claude: continua com a marca no lugar do nome
+   */
+  async summarize(
+    turns: Turn[],
+    previousSummary?: string,
+    employee?: RegisteredEmployee,
+  ): Promise<AuxiliaryResponse | null> {
     const content = [
-      ...(previousSummary ? [`<resumo_anterior>\n${previousSummary}\n</resumo_anterior>`] : []),
-      `<trocas>\n${formatConversation(turns)}\n</trocas>`,
+      ...(previousSummary
+        ? [`<resumo_anterior>\n${withoutName(previousSummary, employee)}\n</resumo_anterior>`]
+        : []),
+      `<trocas>\n${formatConversation(turns, employee)}\n</trocas>`,
     ].join('\n\n');
-    return this.auxiliaryCall('summary', this.summaryModel, PROMPT_RESUMO, content);
+    const summary = await this.auxiliaryCall('summary', this.summaryModel, PROMPT_RESUMO, content);
+    return summary && { ...summary, text: normalizeNameMark(summary.text) };
   }
 
   async generate(
@@ -345,7 +371,7 @@ export class ClaudeGenerator implements AnswerGenerator {
     }
 
     return {
-      text: output.data.resposta,
+      text: restoreOwnName(output.data.resposta, employee),
       confidence: output.data.confianca,
       usedItems: ids.flatMap((id) => sent.get(id) ?? []),
       topic: output.data.tema,

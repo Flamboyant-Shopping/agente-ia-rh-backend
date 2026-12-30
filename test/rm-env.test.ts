@@ -16,7 +16,7 @@ describe('variáveis do RM', () => {
   it('sem nada, ou vazias como no .env.example, ficam desligadas e com os padrões', () => {
     const blank = {
       RM_SOURCE: '', RM_DB_HOST: ' ', RM_DB_PORT: '', RM_DB_ENCRYPT: '', RM_DB_TRUST_SERVER_CERTIFICATE: '', RM_TIMEOUT_MS: '',
-      RM_VERIFICATION_TTL_HOURS: '', IDENTITY_SECRET: '',
+      RM_VERIFICATION_TTL_HOURS: '', RM_SALARY_VERIFICATION_TTL_MINUTES: '', IDENTITY_SECRET: '',
     };
     for (const input of [{}, blank]) {
       const env = envSchema.parse(input);
@@ -27,6 +27,7 @@ describe('variáveis do RM', () => {
         RM_DB_TRUST_SERVER_CERTIFICATE: false,
         RM_TIMEOUT_MS: 5000,
         RM_VERIFICATION_TTL_HOURS: 24,
+        RM_SALARY_VERIFICATION_TTL_MINUTES: 30,
       });
       expect(env.RM_DB_HOST).toBeUndefined();
       expect(env.IDENTITY_SECRET).toBeUndefined();
@@ -56,6 +57,9 @@ describe('variáveis do RM', () => {
     ['RM_VERIFICATION_TTL_HOURS', '0'],
     ['RM_VERIFICATION_TTL_HOURS', '169'],
     ['RM_VERIFICATION_TTL_HOURS', 'um dia'],
+    ['RM_SALARY_VERIFICATION_TTL_MINUTES', '0'],
+    ['RM_SALARY_VERIFICATION_TTL_MINUTES', '1441'],
+    ['RM_SALARY_VERIFICATION_TTL_MINUTES', 'meia hora'],
   ])('%s=%s é inválido', (name, value) => {
     expect(envSchema.safeParse({ [name]: value }).success).toBe(false);
   });

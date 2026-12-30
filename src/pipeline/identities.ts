@@ -10,10 +10,7 @@ export interface Identity {
   employee: RegisteredEmployee;
   /** Coligada e chapa das consultas ao RM. Ausente com mais de um vínculo: não dá para saber de qual a pessoa fala */
   rmKey?: { companyCode: number; employeeNumber: string };
-  /**
-   * Última confirmação dos dados. Na etapa 7.7, os dados ligados ao salário (isSalaryLinked) vão exigir uma confirmação
-   * feita há no máximo 30 minutos, mesmo dentro do prazo geral
-   */
+  /** Última confirmação dos dados. Conta os dois prazos: o geral e o dos dados ligados ao salário (hasRecentVerification) */
   verifiedAt: Date;
 }
 
@@ -33,6 +30,13 @@ export function saveIdentity(sessionId: string, identity: Identity) {
 export function identityOf(sessionId: string): Identity | undefined {
   const identity = identities.get(sessionId)?.identity;
   return identity && Date.now() - identity.verifiedAt.getTime() < ttlMs() ? identity : undefined;
+}
+
+/** A confirmação ainda vale para os dados ligados ao salário (needsRecentVerification, em own-data-question.ts) */
+export function hasRecentVerification(sessionId: string): boolean {
+  const identity = identityOf(sessionId);
+  const limitMs = env.RM_SALARY_VERIFICATION_TTL_MINUTES * 60 * 1000;
+  return identity !== undefined && Date.now() - identity.verifiedAt.getTime() <= limitMs;
 }
 
 export function forgetIdentity(sessionId: string) {

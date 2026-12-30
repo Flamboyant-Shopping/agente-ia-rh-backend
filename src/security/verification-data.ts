@@ -125,6 +125,21 @@ export function withoutVerificationData(text: string, employee: Employee): TextW
   return { text: onlyData ? '' : rest, onlyData };
 }
 
+/** A data completa seguida dos 3 dígitos, certos ou não, em qualquer lugar do texto */
+export const hasVerificationPair = (text: string): boolean => new RegExp(VERIFICATION_PAIR.source, 'u').test(text.normalize('NFC'));
+
+/**
+ * O texto parece uma confirmação e não diz mais nada: "14/02/1992, 381", "minha data é 14 de fevereiro de 1992, cpf 381".
+ * "Entrei em 10/12, quanto recebo?" não é. Vale também para os dados de outra pessoa
+ */
+export function isVerificationReply(text: string): boolean {
+  const simple = simplify(text);
+  if (!LOOKS_LIKE_VERIFICATION.test(simple)) return false;
+  const monthNames = new RegExp(String.raw`\b(?:${MONTHS.map((month) => `${month}|${month.slice(0, 3)}`).join('|')})\b`, 'g');
+  const words = simple.replace(/\d+/g, ' ').replace(monthNames, ' ').replace(WORDS_WITHOUT_QUESTION, '');
+  return !/\p{L}/u.test(words);
+}
+
 /** Três algarismos seguidos ou separados ("1 2 3", "14 02 92") ou uma data curta ("1/2") */
 const ANY_DATA_LIKE_NUMBER = /\d[\s/.,-]*\d[\s/.,-]*\d|\d\s*[/.-]\s*\d/;
 

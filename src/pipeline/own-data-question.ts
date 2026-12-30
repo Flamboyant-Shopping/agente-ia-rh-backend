@@ -19,6 +19,34 @@ export type OwnDataQuestion =
   /** Também o 13º */
   | { subject: 'payment'; question: PaymentQuestion };
 
+/**
+ * Assuntos que mostram um dado ligado ao salário (isSalaryLinked, em rm/rm-source.ts). A data do pagamento e a de admissão não
+ * mostram valor nenhum, e as duas últimas têm texto fixo. Assunto novo só compila com a escolha feita aqui
+ */
+const IS_SALARY_LINKED: Record<PaymentQuestion, boolean> = {
+  salary: true,
+  'last-payment': true,
+  inss: true,
+  'income-tax': true,
+  fgts: true,
+  bank: true,
+  'thirteenth-salary': true,
+  'payment-date': false,
+  tenure: false,
+  'fgts-balance': false,
+  'bank-account': false,
+};
+
+/**
+ * A resposta só pode sair com uma confirmação recente (hasRecentVerification). A lista de todos os benefícios não precisa:
+ * fora do prazo, sai sem a assiduidade
+ */
+export function needsRecentVerification(asked: OwnDataQuestion): boolean {
+  if (asked.subject === 'vacation') return false;
+  if (asked.subject === 'payment') return IS_SALARY_LINKED[asked.question];
+  return typeof asked.question !== 'string' && asked.question.includes('attendance');
+}
+
 const FOLLOW_UP_VOCABULARY = new Set(
   [
     'e o a os as de do da meu minha meus minhas separado separada separados separadas',

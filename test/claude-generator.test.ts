@@ -43,7 +43,8 @@ describe('ClaudeGenerator', () => {
     expect(texto).not.toContain(bruno.confirmacao.nascimento);
     expect(texto).not.toContain(bruno.confirmacao.digitosCpf);
     expect(texto).not.toContain('confirmacao');
-    expect(texto).toContain('Bruno');
+    expect(texto).not.toContain('Bruno');
+    expect(texto).toContain('Assistente: Olá, [NOME]!');
     expect(texto).toContain('va-admissao-valor');
     expect(texto).toContain(pergunta);
     expect(estruturados[0]).toEqual({ name: 'responder', includeRaw: true });
@@ -237,6 +238,17 @@ describe('ClaudeGenerator: reescrita e resumo', () => {
     const enviado = textoDas(texto.mock.calls[0][0]);
     expect(enviado).toContain('Resumo anterior.');
     expect(enviado).toContain('Entrei no dia 10');
+  });
+
+  it('nenhuma das duas leva o nome; ele volta só na pergunta reescrita', async () => {
+    const { gerador, texto } = montarGeradorFalso({ texto: async () => 'Quanto o [Nome] recebe de vale?' });
+    const comNome = [{ question: 'aqui é o Bruno Lima, e o vale?', replies: ['Olá, Bruno!'] }];
+    expect((await gerador.rewrite('sou o bruno, e agora?', comNome, 'O Bruno perguntou.', bruno))?.text).toBe(
+      'Quanto o Bruno recebe de vale?',
+    );
+    expect((await gerador.summarize(comNome, 'O Bruno perguntou.', bruno))?.text).toBe('Quanto o [NOME] recebe de vale?');
+    expect(texto).toHaveBeenCalledTimes(2);
+    for (const [mensagens] of texto.mock.calls) expect(textoDas(mensagens)).not.toMatch(/bruno|lima/i);
   });
 });
 
