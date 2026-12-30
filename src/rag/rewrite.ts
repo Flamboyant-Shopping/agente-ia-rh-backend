@@ -1,3 +1,4 @@
+import type { RegisteredEmployee } from '../domain/types.js';
 import type { TopicKeywords } from '../knowledge/topic-keywords.js';
 import { isFollowUp } from '../pipeline/conversation.js';
 import type { AnswerGenerator } from '../pipeline/generator.js';
@@ -22,9 +23,10 @@ export async function rewriteQuestion(
   message: string,
   history: Turn[],
   summary?: string,
+  employee?: RegisteredEmployee,
 ): Promise<RewrittenQuestion | null> {
   if (!generator.rewrite || (history.length === 0 && !summary)) return null;
-  const rewritten = await generator.rewrite(message, history, summary);
+  const rewritten = await generator.rewrite(message, history, summary, employee);
   if (!rewritten) return null;
   return { question: rewritten.text, costUsd: rewritten.costUsd };
 }

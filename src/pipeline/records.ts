@@ -4,6 +4,7 @@ import {
   type AlertRow,
   type ConversationRecords,
   type LlmCallKind,
+  type StoredAlert,
   type StoredAlertType,
   type StoredGap,
 } from '../database/records.js';
@@ -54,10 +55,13 @@ interface Listed<T> {
 let alerts: Listed<Alert>[] = [];
 let gaps: Listed<Gap>[] = [];
 
-/** Registros de cada sessão à espera da gravação da conversa */
-const pending = new Map<string, ConversationRecords>();
+/** isUnlinked: o alerta nunca é ligado à mensagem, porque ela diz quem foi procurado */
+type PendingRecords = Omit<ConversationRecords, 'alerts'> & { alerts: (StoredAlert & { isUnlinked?: true })[] };
 
-function pendingFor(sessionId: string): ConversationRecords {
+/** Registros de cada sessão à espera da gravação da conversa */
+const pending = new Map<string, PendingRecords>();
+
+function pendingFor(sessionId: string): PendingRecords {
   let records = pending.get(sessionId);
   if (!records) {
     records = noRecords();
@@ -81,10 +85,21 @@ const toGap = ({ employeeId, question, createdAt }: Omit<StoredGap, 'id'>): Gap 
 });
 
 export function recordAlert(session: Session, employee: Employee, type: AlertType, message: string) {
+  // Na identificação, a tentativa pode ter CPF e nascimento reais: nada dela aparece
+  addAlert(session, employee, type, type === 'identificacao' ? null : (toStorableText(message, employee) ?? null));
+}
+
+/**
+ * Pedidos repetidos de dados de outras pessoas. Sem trecho e sem ligação com a mensagem: o nome ou a chapa de quem foi
+ * procurado não vai para o painel. O tipo é provisório: a parte 2 da etapa 7.7 cria um próprio, com rótulo neutro
+ */
+export function recordOtherPersonAlert(session: Session, employee: Employee) {
+  addAlert(session, employee, 'burla', null, true);
+}
+
+function addAlert(session: Session, employee: Employee, type: AlertType, text: string | null, isUnlinked = false) {
   const id = randomUUID();
   const createdAt = new Date();
-  // Na identificação, a tentativa pode ter CPF e nascimento reais: nada dela aparece
-  const text = type === 'identificacao' ? null : (toStorableText(message, employee) ?? null);
   alerts = [{ id, record: toAlert(employee.id, type, text, createdAt) }, ...alerts].slice(0, MAX_RECORDS);
   pendingFor(session.id).alerts.push({
     id,
@@ -92,6 +107,7 @@ export function recordAlert(session: Session, employee: Employee, type: AlertTyp
     type: STORED_ALERT_TYPES[type],
     messageId: null,
     createdAt,
+    ...(isUnlinked && { isUnlinked: true as const }),
   });
 }
 
@@ -118,11 +134,17 @@ export function recordLlmUsage(session: Session, kind: LlmCallKind, model: strin
   });
 }
 
-/** Retira os registros da sessão para gravar, com os alertas ligados à mensagem gravada do colaborador, se houver */
+/**
+ * Retira os registros da sessão para gravar, com os alertas ligados à mensagem gravada do colaborador, se houver e se eles
+ * puderem ser ligados
+ */
 export function takeRecords(sessionId: string, messageId: string | null): ConversationRecords {
-  const records = pending.get(sessionId) ?? noRecords();
+  const records: PendingRecords = pending.get(sessionId) ?? noRecords();
   pending.delete(sessionId);
-  return { ...records, alerts: records.alerts.map((alert) => ({ ...alert, messageId })) };
+  return {
+    ...records,
+    alerts: records.alerts.map(({ isUnlinked, ...alert }) => ({ ...alert, messageId: isUnlinked ? null : messageId })),
+  };
 }
 
 /** Junta os mais recentes do banco com os desta execução, que podem já estar lá */

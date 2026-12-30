@@ -26,6 +26,8 @@ export const conversationStateSchema = z.object({
   pendingQuestions: z.array(z.string()),
   /** Escritas antes da identificação e oferecidas na última resposta. Ausente quando não há nenhuma */
   offeredQuestions: z.array(z.string()).optional(),
+  /** Pedidos de dados de outras pessoas. Só a quantidade, nunca de quem. Ausente quando não houve nenhum */
+  otherPersonRequests: z.number().int().min(0).optional(),
   /** Últimas trocas da sessão */
   history: z.array(turnSchema),
   /** Trocas de conteúdo que vão para o Claude */

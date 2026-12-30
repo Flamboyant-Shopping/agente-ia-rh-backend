@@ -323,7 +323,7 @@ Gerais
 - **CT-181** Base inválida ou que falha ao montar não entra em uso: a atual continua e o motivo vai para o log. No híbrido sem o modelo de vetores, a base nova entra só com a busca por palavras.
 - **CT-182** A conversa que guardou um item confere de novo na base atual: alterado, vale o texto novo; removido, fora do público do perfil ou sensível, não é usado.
 - **CT-183** A avaliação da busca reprova se o 1º lugar, a similaridade ou a decisão de alguma das 94 perguntas mudar em relação à referência gravada, em qualquer dos três modos, ou se a referência não existir.
-- **CT-184** Do perfil, só o primeiro nome vai para o Claude, na resposta, na reescrita e no resumo. Qualquer outro campo, inclusive um novo no `employees.json`, reprova o teste.
+- **CT-184** Nenhum dado do perfil vai para o Claude, na resposta, na reescrita e no resumo: no lugar do nome vai `[NOME]` (CT-254). Qualquer campo, inclusive um novo no `employees.json`, reprova o teste.
 - **CT-185** A carga da base só grava com `--write`. Item igual não muda; diferente ganha outra versão e inativa a anterior; inativado, ou com qualquer versão feita fora da carga, inclusive rascunho, é conflito e não é sobrescrito; fora do arquivo só gera aviso. Os itens entram aprovados pela carga inicial, com a anotação "a validar".
 - **CT-186** A carga é uma transação só e uma por vez: com falha no meio ou outra carga em andamento, nada é gravado.
 - **CT-187** A conferência compara o banco com o `base.json` em todos os campos, aponta item ausente, a mais, sem versão aprovada ou com hash errado, e sai com código 1 em qualquer diferença.
@@ -387,12 +387,16 @@ Gerais
 - **CT-242** As regras de 3 tentativas, bloqueio e dúvida guardada valem também com o RM. RM fora do ar, no primeiro contato ou na confirmação, avisa e não conta tentativa. Data que não existe conta, sem consultar. Duas pessoas com os mesmos dados não são identificadas, e o atendente é oferecido. Com mais de um vínculo, nenhum dado pessoal é consultado.
 - **CT-243** A identificação pelo RM vale 24 horas (`RM_VERIFICATION_TTL_HOURS`), mesmo com a sessão fora da memória. Depois do prazo, ou de um reinício, os dados são pedidos de novo e a conversa continua. Se quem confirma é outra pessoa no mesmo celular, começa outra conversa, sem nada da anterior.
 - **CT-244** Contrato e nível só saem dos códigos e dos cargos conhecidos. Sem um deles, a pergunta que depende da regra recebe "ainda não sei qual regra vale para você", sem Claude, lacuna nem transbordo; o que não depende continua respondido.
-- **CT-245** Banco, arquivo de estado e log não têm telefone, chapa, CPF, nascimento nem nome vindos do RM: há um código no lugar do telefone e da pessoa e `[NOME]` no lugar do nome. Ao Claude só vai o primeiro nome. A API não sobe com `simulated` sem uma `IDENTITY_SECRET` de 32 caracteres, e o erro não mostra o valor.
+- **CT-245** Banco, arquivo de estado e log não têm telefone, chapa, CPF, nascimento nem nome vindos do RM: há um código no lugar do telefone e da pessoa e `[NOME]` no lugar do nome. Ao Claude também só vai a marca. A API não sobe com `simulated` sem uma `IDENTITY_SECRET` de 32 caracteres, e o erro não mostra o valor.
 - **CT-246** O `rm:check identity` pergunta os dados sem mostrá-los, não os aceita no comando e diz só se a pessoa foi reconhecida, quantos vínculos há e o contrato e o nível de cada um. Não depende da `IDENTITY_SECRET`.
 - **CT-247** Logo depois de uma resposta de férias, benefícios, pagamento ou 13º, uma continuação curta que cita outro assunto do RM ("e refeição?", "e o INSS?", "e as férias?") é respondida com os dados da pessoa. Vale só na mensagem seguinte, com lista fechada e um assunto por vez. "E o do João?" não consulta. "E alimentação separado de refeição?" mostra os dois valores.
 - **CT-248** A pergunta sobre o valor ou o desconto do próprio seguro de vida, mesmo com "segura", diz só se ele consta na folha. "Só mostro os seus próprios dados" sai apenas quando a pergunta parece ser sobre outra pessoa; nos outros casos não reconhecidos, o agente diz que não entendeu e sugere duas perguntas.
 - **CT-249** Das dúvidas escritas antes da identificação (até 3, inclusive sobre férias, benefícios, pagamento e 13º), o agente responde a última que entende e cita só o assunto das outras, sem valor. Uma confirmação errada não as apaga. Só "vale" recebe a pergunta "qual vale?".
 - **CT-250** "Sim", logo depois de "Quer que eu responda?", responde a dúvida oferecida; "não" encerra a oferta. Ela só vale na mensagem seguinte, ou depois da resposta a "qual vale?". Nenhum valor vai para o banco, o log ou o Claude.
+- **CT-251** Salário, último pagamento, INSS, Imposto de Renda, FGTS do mês, banco, assiduidade e 13º só aparecem com uma confirmação de no máximo 30 minutos (`RM_SALARY_VERIFICATION_TTL_MINUTES`). Depois, o agente pede os dados sem consultar o RM. Os outros assuntos seguem com as 24 horas. A lista de todos os benefícios sai sem a assiduidade e diz como vê-la.
+- **CT-252** A pergunta que esperava é respondida depois da confirmação, que renova os dois prazos. Valem as mesmas tentativas e o mesmo bloqueio, e RM fora do ar não conta. Outro assunto é atendido normalmente. Se outra pessoa confirma, a conversa é nova, sem a pergunta. Os dados e o valor não são gravados.
+- **CT-253** O pedido de dados de outra pessoa, por nome, chapa ou "outros funcionários", é recusado com qualquer `RM_SOURCE`. No terceiro da conversa sai um alerta só, sem trecho e sem ligação com a mensagem, e daí em diante a resposta leva o aviso. A contagem continua depois de reiniciar. Ninguém é bloqueado nem transferido. Nenhuma pergunta da avaliação da busca é confundida.
+- **CT-254** O Claude recebe `[NOME]` no lugar do nome da pessoa em tudo. Na resposta, a marca e as variações simples viram o primeiro nome; as outras saem, sem sobra de pontuação. Sem a marca, o nome não é incluído.
 
 ### 5.16 Apoio à demonstração (simulador)
 
@@ -402,7 +406,7 @@ Gerais
 
 ## 6. Lacunas
 
-As lacunas L-01 a L-16 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso.md#4-lacunas). As que afetam diretamente este plano:
+As lacunas L-01 a L-17 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso.md#4-lacunas). As que afetam diretamente este plano:
 
 | Lacuna | Efeito no teste |
 | --- | --- |
@@ -416,6 +420,7 @@ As lacunas L-01 a L-16 estão em [01-revisao-do-recurso.md](01-revisao-do-recurs
 | L-13 | CT-40 é exercitado com uma cópia da base em memória, porque nenhum item real é sensível. |
 | L-15 | Os casos de alerta de conduta verificam a regra atual, que também marca quem relata uma ofensa. A regra precisa da decisão do RH antes do piloto. |
 | L-16 | CT-175 e CT-178 verificam o texto provisório da admissão até o dia 15, não a regra real. Quando o RH confirmar, mudam junto com `admission-rule.ts`. |
+| L-17 | CT-253 verifica o alerta com o tipo provisório `burla`. O prazo das mensagens e quem vê o alerta ainda não têm regra para testar. |
 
 ## 7. Riscos
 
@@ -427,7 +432,7 @@ Os riscos R-01 a R-12 estão em [01-revisao-do-recurso.md](01-revisao-do-recurso
 | --- | --- | --- |
 | R-01 Resposta errada com confiança | CT-41, CT-43 a CT-47, CT-53 a CT-55, CT-175, CT-177 a CT-183, CT-190 a CT-195, CT-197, CT-199 a CT-207, CT-209, CT-211 a CT-215, CT-244 | Alta |
 | R-03 Contorno do bloqueio (tratado) | CT-13, CT-14, CT-62, CT-101 a CT-104, CT-242 | Alta |
-| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208, CT-216, CT-218, CT-220, CT-221, CT-223, CT-224, CT-226, CT-231, CT-232, CT-234 a CT-243, CT-245 a CT-250 | Alta |
+| R-05 Exposição de dados | CT-16, CT-48, CT-67, CT-71, CT-89, CT-92, CT-184, CT-208, CT-216, CT-218, CT-220, CT-221, CT-223, CT-224, CT-226, CT-231, CT-232, CT-234 a CT-243, CT-245 a CT-254 | Alta |
 | R-06 Burla | CT-21, CT-33 a CT-35 | Alta |
 | R-07 Dependência da Anthropic | CT-45, CT-50, CT-51, CT-95 | Alta |
 | R-08 Política da Meta | CT-77, CT-78, CT-96 (um balão por resposta, custo) | Média |

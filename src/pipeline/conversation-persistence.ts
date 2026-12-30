@@ -115,6 +115,7 @@ async function toStoredConversation(
       consecutiveUncertain: session.consecutiveUncertain,
       pendingQuestions: toStorableQuestions(session.pendingQuestions),
       ...(offeredQuestions.length > 0 && { offeredQuestions }),
+      ...(session.otherPersonRequests && { otherPersonRequests: session.otherPersonRequests }),
       // Troca sem a versão gravável não existe hoje; se aparecer, fica de fora em vez de ir sem máscara
       history: session.history.flatMap(({ stored }) => stored ?? []),
       memory: turns.flatMap((turn) => toStorableTurn(turn, employee)),
@@ -138,6 +139,7 @@ function toSession(stored: StoredConversation): Session {
     verificationRequested: state.verificationRequested,
     pendingQuestions: state.pendingQuestions,
     offeredQuestions: state.offeredQuestions,
+    otherPersonRequests: state.otherPersonRequests,
     // Só para exibição na demonstração: ficam na tabela de mensagens
     humanAgentMessages: [],
     // A camada 7 confere os itens na base atual antes de usar

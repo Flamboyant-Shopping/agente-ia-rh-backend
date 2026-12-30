@@ -35,7 +35,11 @@ describe('nomes dos benefícios nas frases do RM', () => {
   it('nenhum texto das férias, dos benefícios, do pagamento e da condução da conversa usa só "vale"', () => {
     const { vacation, payment, vacationBooking, talkOrAsk, notUnderstood, notUnderstoodOffer } = messages;
     const { registrationUnavailable, ambiguousIdentity, severalEmploymentLinks } = messages;
-    const identification = { registrationUnavailable, ambiguousIdentity, severalEmploymentLinks };
+    const { recentVerification, otherPersonData, repeatedOtherPersonRequests } = messages;
+    const identification = {
+      registrationUnavailable, ambiguousIdentity, severalEmploymentLinks,
+      recentVerification, otherPersonData, repeatedOtherPersonRequests,
+    };
     // A única exceção, que pergunta justamente qual vale
     const { whichAllowance, ...benefits } = messages.benefits;
     expect(whichAllowance('Ana')).toBe('Ana, qual vale você quer consultar: alimentação, refeição ou transporte?');

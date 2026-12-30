@@ -4,6 +4,7 @@ import type { Thresholds } from '../rag/retriever.js';
 import type { MemoryView } from '../rag/memory.js';
 import type { RankedItem } from './search.js';
 import type { LlmCall, AnswerGenerator, LlmInfo } from './generator.js';
+import type { OwnDataQuestion } from './own-data-question.js';
 import type { PrivateSubject, Session } from './sessions.js';
 
 // Tipos compartilhados por todas as camadas da esteira
@@ -26,6 +27,12 @@ export interface Context {
   omitName: boolean;
   /** Escrita antes da identificação e só respondida agora: vale a regra mais rígida para gravar, e só "vale" já é uma pergunta */
   wasPending?: boolean;
+  /** Pergunta que esperava uma confirmação recente, já reconhecida (Session.heldQuestion) */
+  ownDataQuestion?: OwnDataQuestion;
+  /** Preenchido pela camada 4: a partir do terceiro pedido de dados de outra pessoa, a resposta leva o aviso */
+  repeatsOtherPersonRequests?: boolean;
+  /** Preenchido pela camada 4: este pedido gerou o alerta, uma vez por conversa */
+  otherPersonAlert?: boolean;
   /** Mensagens do perfil no último minuto, contando esta (em qualquer sessão) */
   messagesInLastMinute: number;
   generator: AnswerGenerator;
@@ -73,6 +80,8 @@ export interface LayerResult {
   storedReply?: string;
   /** Dúvidas guardadas antes da confirmação: uma volta para a esteira logo após esta resposta, e as outras são lembradas */
   pendingQuestions?: string[];
+  /** A dúvida acima esperava uma confirmação recente: já foi reconhecida e já está na tabela de mensagens */
+  ownDataQuestion?: OwnDataQuestion;
 }
 
 export type Layer = (context: Context) => Promise<LayerResult | null>;

@@ -18,6 +18,7 @@ export default defineConfig({
       RM_SOURCE: 'none',
       IDENTITY_SECRET: 'chave-ficticia-usada-somente-nos-testes',
       RM_VERIFICATION_TTL_HOURS: '24',
+      RM_SALARY_VERIFICATION_TTL_MINUTES: '30',
     },
     // Os testes de embeddings baixam o modelo: rodam só em npm run test:rag
     exclude: [...configDefaults.exclude, 'test/rag/**'],

@@ -76,9 +76,15 @@ export interface AnswerGenerator {
     options?: GenerationOptions,
   ): Promise<GeneratedAnswer>;
   /** Pergunta completa e independente a partir do histórico; sem ele (roteirizado), a esteira concatena */
-  rewrite?(message: string, history: Turn[], summary?: string): Promise<AuxiliaryResponse | null>;
+  rewrite?(
+    message: string,
+    history: Turn[],
+    summary?: string,
+    /** De quem é o nome que não pode ir para o Claude */
+    employee?: RegisteredEmployee,
+  ): Promise<AuxiliaryResponse | null>;
   /** Resumo das trocas antigas da memória; sem ele (roteirizado), elas são descartadas */
-  summarize?(turns: Turn[], previousSummary?: string): Promise<AuxiliaryResponse | null>;
+  summarize?(turns: Turn[], previousSummary?: string, employee?: RegisteredEmployee): Promise<AuxiliaryResponse | null>;
 }
 
 const ITEMS_PER_ANSWER = 2;

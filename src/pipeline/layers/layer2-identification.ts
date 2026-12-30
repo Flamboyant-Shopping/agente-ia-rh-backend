@@ -9,7 +9,12 @@ import { normalizeText } from '../normalize.js';
 import { recordAlert } from '../records.js';
 import { previousPrivateSubject, type Session } from '../sessions.js';
 import { isPendingEmployee } from '../../domain/types.js';
-import { LOOKS_LIKE_VERIFICATION, VERIFICATION_FORMAT } from '../../security/verification-data.js';
+import {
+  hasVerificationPair,
+  isVerificationReply,
+  LOOKS_LIKE_VERIFICATION,
+  VERIFICATION_FORMAT,
+} from '../../security/verification-data.js';
 import { findAnswerableOwnData, isHumanRequest, isStandardMessage } from './layer4-commands.js';
 
 // Apresentação, com ou sem saudação antes: "o meu nome é Bruno", "sou o Bruno Lima", "aqui é a Ana"
@@ -66,14 +71,23 @@ function finishVerification(session: Session, employeeId: string, name: string):
 
 /** O mesmo, com a identificação do RM. Se antes era outra pessoa no mesmo celular, ela não vê nada da conversa anterior */
 async function finishRmVerification(context: Context, identity: Identity): Promise<LayerResult> {
-  const { personId } = context.session;
-  if (personId !== undefined && personId !== identity.personId) {
-    context.session = await startConversationForAnotherPerson(context.session);
-  }
+  const { personId, heldQuestion } = context.session;
+  const isAnotherPerson = personId !== undefined && personId !== identity.personId;
+  if (isAnotherPerson) context.session = await startConversationForAnotherPerson(context.session);
   const { session } = context;
   session.personId = identity.personId;
+  // Começa de novo os dois prazos: o geral e o dos dados ligados ao salário
   saveIdentity(session.id, identity);
-  return finishVerification(session, identity.employee.id, identity.employee.primeiroNome);
+  const name = identity.employee.primeiroNome;
+  const result = finishVerification(session, identity.employee.id, name);
+  // A pergunta que esperava era da pessoa anterior: a nova não fica sabendo dela
+  if (!heldQuestion || isAnotherPerson) return result;
+  session.heldQuestion = undefined;
+  return {
+    replies: [messages.verifiedWithQuestion(name)],
+    pendingQuestions: [heldQuestion.question],
+    ownDataQuestion: heldQuestion.asked,
+  };
 }
 
 /** As tentativas contam para o perfil: abrir outra sessão não dá novas chances */
@@ -110,6 +124,22 @@ async function verifyWithRm(context: Context, parsed: ReturnType<typeof parseVer
   }
 }
 
+/**
+ * Quem já se identificou e pediu um dado ligado ao salário confirma os dados de novo, com as mesmas regras de tentativas e
+ * bloqueio. Na mensagem seguinte ao pedido, basta parecer uma confirmação; depois de outro assunto, só a data completa com os
+ * 3 dígitos. Null para qualquer outra mensagem: ela é atendida normalmente, e a pergunta continua à espera
+ */
+async function verifyAgain(context: Context): Promise<LayerResult | null> {
+  const { heldQuestion } = context.session;
+  if (context.session.state !== 'identificado' || !heldQuestion) return null;
+  const { originalMessage } = context;
+  if (hasVerificationPair(originalMessage) || (heldQuestion.isNext && isVerificationReply(originalMessage))) {
+    return verifyWithRm(context, parseVerification(originalMessage));
+  }
+  heldQuestion.isNext = false;
+  return null;
+}
+
 // Camada 2: identificação do colaborador, pelo RM (identification.ts) ou pela lista fictícia
 export const layer2Identification: Layer = async (context) => {
   const { employee, session, originalMessage, text } = context;
@@ -120,7 +150,7 @@ export const layer2Identification: Layer = async (context) => {
   }
 
   // O perfil bloqueado é tratado antes da esteira (pipeline.ts)
-  if (session.state !== 'aguardando-confirmacao') return null;
+  if (session.state !== 'aguardando-confirmacao') return verifyAgain(context);
 
   // Primeira mensagem: cumprimenta e guarda a dúvida, se houver, para depois da confirmação
   if (!session.verificationRequested) {

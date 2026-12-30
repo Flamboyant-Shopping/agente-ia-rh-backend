@@ -25,7 +25,8 @@ export const layer8Uncertain: Layer = async (context) => {
 
   // GET /api/lacunas nunca mostra CPF, telefone ou data.
   // O texto original decide: pergunta que veio com dados de confirmação não é registrada
-  recordGap(session, employee, originalMessage, wasPending);
+  // Com uma confirmação pedida e ainda não feita, vale a mesma regra rígida
+  recordGap(session, employee, originalMessage, wasPending || session.heldQuestion !== undefined);
   session.consecutiveUncertain += 1;
 
   if (session.consecutiveUncertain >= UNCERTAIN_BEFORE_HANDOFF) {

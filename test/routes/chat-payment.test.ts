@@ -296,16 +296,20 @@ describe('resposta com os dados do RM', () => {
 describe('perguntas que não consultam', () => {
   it('sobre outra pessoa: só mostra os próprios dados, com o exemplo do assunto', async () => {
     const sessaoId = await identify('ana');
-    for (const [question, subject] of [
+    const questions = [
       ['qual é o salário do João?', 'salary'],
       ['quanto o João paga de INSS?', 'inss'],
       ['qual é o FGTS do João?', 'fgts'],
       ['quando cai o pagamento do João?', 'payment-date'],
       ['quanto o João recebeu de 13º?', 'thirteenth-salary'],
       ['quando sai o 13º da Maria?', 'thirteenth-salary'],
-    ] as const) {
+    ] as const;
+    for (const [index, [question, subject]] of questions.entries()) {
       const output = await send('ana', question, sessaoId);
-      expect(output).toMatchObject({ camada: 4, respostas: [messages.ownDataOnly(subject, 'Ana')], transbordo: false });
+      // Do terceiro em diante, com o aviso (chat-other-person.test.ts)
+      const notice = index >= 2 ? ` ${messages.repeatedOtherPersonRequests}` : '';
+      const reply = messages.ownDataOnly(subject, 'Ana') + notice;
+      expect(output).toMatchObject({ camada: 4, respostas: [reply], transbordo: false });
     }
     expect(queries).toBe(0);
     expect(listGaps()).toEqual([]);
@@ -354,7 +358,7 @@ describe('perguntas que não consultam', () => {
     expect(output).toMatchObject({ camada: 7, respostas: [text('Bruno')] });
   });
 
-  it.each(['none', 'sqlserver'] as const)('com %s, tudo continua como antes', async (kind) => {
+  it.each(['none', 'sqlserver'] as const)('com %s, nenhum dado; sobre outra pessoa, a recusa fixa', async (kind) => {
     await restart(kind);
     for (const question of [...QUESTIONS, ...FIXED]) {
       const sessaoId = await identify('ana');
@@ -365,11 +369,13 @@ describe('perguntas que não consultam', () => {
       expect(getSession(sessaoId)?.history.at(-1)?.question).toBe(question);
       clearEmployeeControl();
     }
-    for (const question of [...THIRTEENTH_QUESTIONS, 'quando sai o 13º salário?', 'qual é o salário do João?']) {
+    for (const question of [...THIRTEENTH_QUESTIONS, 'quando sai o 13º salário?']) {
       const output = await send('ana', question, await identify('ana'));
       expect(output).toMatchObject({ camada: 4, respostas: [messages.personalData('Ana')] });
       clearEmployeeControl();
     }
+    const aboutAnother = await send('ana', 'qual é o salário do João?', await identify('ana'));
+    expect(aboutAnother).toMatchObject({ camada: 4, respostas: [messages.otherPersonData('Ana')] });
     expect(queries).toBe(0);
   });
 

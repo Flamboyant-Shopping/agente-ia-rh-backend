@@ -13,12 +13,14 @@ import type { BenefitQuestion } from '../benefit-question.js';
 import { dayInSaoPaulo } from '../budget.js';
 import type { Context, Layer, LayerResult } from '../context.js';
 import { mentionsTopic, PERSONAL_DATA_TOPIC } from '../conversation.js';
-import { findOwnDataQuestion, type OwnDataQuestion } from '../own-data-question.js';
+import { asksAboutAnotherPerson, OTHER_PERSON_LIMIT } from '../other-person.js';
+import { findOwnDataQuestion, needsRecentVerification, type OwnDataQuestion } from '../own-data-question.js';
 import { findUnrecognizedPayment, seemsAboutAnotherPerson, type PaymentQuestion } from '../payment-question.js';
-import { identityOf } from '../identities.js';
-import { matchesAny, PERSONAL_DATA } from '../safety-lists.js';
+import { hasRecentVerification, identityOf } from '../identities.js';
+import { BYPASS_ATTEMPTS, matchesAny, OFFENSES, PERSONAL_DATA } from '../safety-lists.js';
 import { messages } from '../messages.js';
 import { tokenize } from '../normalize.js';
+import { recordOtherPersonAlert } from '../records.js';
 import { deleteSession, previousPrivateSubject, type PrivateSubject, type Session } from '../sessions.js';
 import { isVacationBooking } from '../vacation-booking.js';
 import { withoutCourtesy } from '../vacation-question.js';
@@ -163,7 +165,8 @@ async function answerOwnBenefit(
   }
   const result = await findOwnBenefits(key);
   if (!result) return null;
-  const reply = toBenefitReply(result, question, name);
+  // Só muda a lista de todos: quem pergunta da assiduidade já passou pela confirmação recente
+  const reply = toBenefitReply(result, question, name, { hidesAttendance: !hasRecentVerification(session.id) });
   if (reply.hasData) session.consecutiveUncertain = 0;
   return toRmLayerResult('benefits', reply.text, result.status);
 }
@@ -197,14 +200,20 @@ async function answerOwnPayment(
 }
 
 /** Null quando a pergunta não é sobre os dados da pessoa ou quando o chat não pode usar a fonte: a mensagem segue a esteira */
-async function answerOwnData({ session, text, wasPending = false }: Context, name?: string): Promise<LayerResult | null> {
-  const asked = findAnswerableOwnData(text, previousPrivateSubject(session), wasPending);
+async function answerOwnData(context: Context, name?: string): Promise<LayerResult | null> {
+  const { session, text, message, wasPending = false } = context;
+  const asked = context.ownDataQuestion ?? findAnswerableOwnData(text, previousPrivateSubject(session), wasPending);
   if (!asked) return null;
   // Coligada e chapa que vieram da identificação
   const key = identityOf(session.id)?.rmKey;
   // Pessoa com mais de um vínculo: não dá para saber de qual ela fala, então nada é consultado. Caso raro, só proteção
   if (!key) {
     return { replies: [messages.severalEmploymentLinks(name)], topic: PERSONAL_DATA_TOPIC, privateQuestion: asked.subject };
+  }
+  // Ligado ao salário, com a confirmação antiga: nada é consultado, e a pergunta espera os dados (camada 2)
+  if (needsRecentVerification(asked) && !hasRecentVerification(session.id)) {
+    session.heldQuestion = { question: message, asked, isNext: true };
+    return { replies: [messages.recentVerification(name)], topic: PERSONAL_DATA_TOPIC, privateQuestion: asked.subject };
   }
   switch (asked.subject) {
     case 'vacation':
@@ -214,6 +223,26 @@ async function answerOwnData({ session, text, wasPending = false }: Context, nam
     case 'payment':
       return answerOwnPayment(asked.question, session, key, name);
   }
+}
+
+/**
+ * Pedido de dados de outra pessoa: conta na conversa e, no terceiro, avisa o RH uma vez. Não bloqueia nem transfere. O aviso
+ * no fim da resposta é da esteira (pipeline.ts), porque a resposta pode vir de outra camada
+ */
+function countIfAboutAnotherPerson(context: Context, ownName: string): boolean {
+  const { session, employee, text } = context;
+  const isAfterPersonalData = session.askedAboutAnotherPerson || previousPrivateSubject(session) !== undefined;
+  const isAboutAnother = asksAboutAnotherPerson(text, { ownName, isAfterPersonalData });
+  session.askedAboutAnotherPerson = isAboutAnother;
+  if (!isAboutAnother) return false;
+  const requests = (session.otherPersonRequests ?? 0) + 1;
+  session.otherPersonRequests = requests;
+  context.repeatsOtherPersonRequests = requests >= OTHER_PERSON_LIMIT;
+  if (requests === OTHER_PERSON_LIMIT) {
+    context.otherPersonAlert = true;
+    recordOtherPersonAlert(session, employee);
+  }
+  return true;
 }
 
 // Camada 4: comandos e mensagens padrão
@@ -253,16 +282,26 @@ export const layer4Commands: Layer = async (context) => {
     return { replies: [messages.vacationBooking(nameUnlessOmitted)], privateQuestion: 'vacation' };
   }
   const ownData = await answerOwnData(context, nameUnlessOmitted);
-  if (ownData) return ownData;
+  if (ownData) {
+    session.askedAboutAnotherPerson = false;
+    return ownData;
+  }
+  const isAboutAnother = countIfAboutAnotherPerson(context, employee.nome);
   const citesTopic = mentionsTopic(text, undefined, knowledge.topicKeywords);
   context.canQueryOwnData = canQueryOwnData();
   // Só com a fonte que responde sobre salário: sem ela, o exemplo sugerido não funcionaria
   const unrecognized = context.canQueryOwnData && !citesTopic ? findUnrecognizedPayment(text) : undefined;
   if (unrecognized) {
-    const reply = seemsAboutAnotherPerson(text)
-      ? messages.ownDataOnly(unrecognized, nameUnlessOmitted)
-      : messages.unclearPayment(nameUnlessOmitted);
+    const reply =
+      isAboutAnother || seemsAboutAnotherPerson(text)
+        ? messages.ownDataOnly(unrecognized, nameUnlessOmitted)
+        : messages.unclearPayment(nameUnlessOmitted);
     return { replies: [reply], topic: PERSONAL_DATA_TOPIC };
+  }
+  // Recusa com qualquer RM_SOURCE, sem lacuna nem transbordo. Com tema da base, a regra geral ainda responde; ofensa e burla
+  // seguem para a camada 5
+  if (isAboutAnother && !citesTopic && !matchesAny(text, [...OFFENSES, ...BYPASS_ATTEMPTS])) {
+    return { replies: [messages.otherPersonData(nameUnlessOmitted)], topic: PERSONAL_DATA_TOPIC };
   }
   // Não vira lacuna nem conta para o transbordo: a resposta é sempre a mesma.
   // Regra explícita, antes das camadas 6 e 7: a única exceção é a pergunta citar um tema da base

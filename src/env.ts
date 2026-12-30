@@ -107,6 +107,8 @@ export const envSchema = z.object({
   RM_TIMEOUT_MS: z.preprocess(blankAsMissing, z.coerce.number().int().positive().default(5000)),
   // Com a identificação pelo RM: horas até pedir a confirmação de novo. Com none e sqlserver, vale VERIFICATION_TTL_MINUTES
   RM_VERIFICATION_TTL_HOURS: z.preprocess(blankAsMissing, z.coerce.number().positive().max(168).default(24)),
+  // Minutos em que a confirmação vale para os dados ligados ao salário, mesmo dentro do prazo acima
+  RM_SALARY_VERIFICATION_TTL_MINUTES: z.preprocess(blankAsMissing, z.coerce.number().positive().max(1440).default(30)),
   // Chave dos identificadores gravados no lugar do telefone. Conferida ao subir a API (security/identity.ts), e não aqui:
   // os comandos, como o rm:check, não dependem dela
   IDENTITY_SECRET: optionalText,

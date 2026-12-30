@@ -109,6 +109,18 @@ describe('resposta de benefícios', () => {
       });
     });
 
+    it('sem a confirmação recente, sai sem a assiduidade, com o mesmo aviso para quem recebe e para quem não recebe', () => {
+      const withoutAttendance = (benefits: RmResult<PayrollBenefits>) =>
+        toBenefitReply(benefits, 'all', 'Ana', { hidesAttendance: true });
+      const howToSee = 'Para ver a assiduidade, pergunte: "recebi assiduidade?"';
+      expect(withoutAttendance(benefitsOf('00101'))).toEqual({
+        text: `Ana, estes benefícios aparecem na sua folha de novembro de 2026:\n- Vale alimentação (mercado): R$ 1.222,00\n- Plano odontológico: R$ 87,65 de desconto\n- Seguro de vida\n${NOTICE}\n${howToSee}${CLOSING}`,
+        hasData: true,
+      });
+      expect(withoutAttendance(benefitsOf('00102')).text).toContain(`${NOTICE}\n${howToSee}${CLOSING}`);
+      expect(withoutAttendance(benefitsOf('00302'))).toEqual({ text: howToSee + CLOSING, hasData: false });
+    });
+
     it('vale transporte só com a entrega ou só com o desconto', () => {
       expect(allOf(changedPayroll({ transportDeduction: null })).text).toContain('- Vale transporte: R$ 387,20 entregues\n');
       expect(allOf(changedPayroll({ transportAllowance: 0 })).text).toContain('- Vale transporte: R$ 173,28 de desconto\n');

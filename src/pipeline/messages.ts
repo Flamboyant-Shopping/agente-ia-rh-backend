@@ -137,6 +137,13 @@ export const messages = {
   // Mais de um vínculo ativo: não dá para saber de qual a pessoa fala
   severalEmploymentLinks: (name?: string) =>
     withName(name, 'encontrei mais de um vínculo no seu cadastro e, por segurança, não mostro esses dados por aqui. Escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas.'),
+  // Dado ligado ao salário com a última confirmação antiga demais (RM_SALARY_VERIFICATION_TTL_MINUTES)
+  recentVerification: (name?: string) =>
+    withName(name, 'para mostrar dados do seu salário, preciso confirmar de novo que é você. Envie a sua data de nascimento e os 3 primeiros dígitos do seu CPF.'),
+  // Pedido de dados de outra pessoa (other-person.ts)
+  otherPersonData: (name?: string) => withName(name, 'por segurança, eu não passo dados de outras pessoas.'),
+  // No fim da resposta, a partir do terceiro pedido na mesma conversa
+  repeatedOtherPersonRequests: 'Pedidos repetidos sobre outras pessoas são avisados à equipe de Pessoas.',
   // As duas seguintes, para quem cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º e não foi reconhecido. Esta,
   // quando não parece ser sobre outra pessoa
   unclearPayment: (name?: string) =>
@@ -223,6 +230,8 @@ export const messages = {
     attendanceSummary: (amount: string) => `- Assiduidade: ${amount}`,
     lifeInsuranceSummary: '- Seguro de vida',
     allNotice: 'O plano de saúde e outros benefícios podem não aparecer aqui.',
+    // Confirmação antiga demais para a assiduidade. Sai também para quem não recebe: o texto não diz se ela existe
+    howToSeeAttendance: 'Para ver a assiduidade, pergunte: "recebi assiduidade?"',
     notInPayroll: (benefits: RequestedBenefits, month: string, name?: string) =>
       withName(name, `não encontrei ${missingNames(benefits)} na sua folha de ${month}.`),
     // A consulta não diferencia "nenhuma folha" de "folha sem nenhum dos benefícios"
