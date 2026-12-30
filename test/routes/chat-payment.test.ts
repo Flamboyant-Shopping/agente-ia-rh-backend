@@ -6,8 +6,7 @@ import { messages } from '../../src/pipeline/messages.js';
 import type { ChatOutput } from '../../src/pipeline/pipeline.js';
 import { clearRecords, listAlerts, listGaps } from '../../src/pipeline/records.js';
 import { clearSessions, getSession, PRIVATE_QUESTIONS } from '../../src/pipeline/sessions.js';
-import type { RmSource, RmSourceKind } from '../../src/rm/rm-source.js';
-import { SimulatedRmSource } from '../../src/rm/simulated-source.js';
+import type { RmSourceKind } from '../../src/rm/rm-source.js';
 import { MemoryStateStorage } from '../../src/storage/memory-storage.js';
 import { confirmacaoCerta } from '../helpers/app.js';
 import { montarGeradorFalso } from '../helpers/fake-chat.js';
@@ -15,6 +14,7 @@ import { MemoryConversationRepository } from '../helpers/memory-conversations.js
 import { MemoryPublishedKnowledge } from '../helpers/memory-published-knowledge.js';
 import { MemoryRecordsRepository } from '../helpers/memory-records.js';
 import { MemoryRetentionRepository } from '../helpers/memory-retention.js';
+import { observedRmSource } from '../helpers/rm-source.js';
 
 // Pagamento e cadastro da própria pessoa pelo POST /api/chat, com a fonte simulada, o banco em memória e o Claude falso.
 // Os textos de cada situação estão em rm-payment-reply.test.ts, e as frases, em payment-question.test.ts
@@ -38,6 +38,8 @@ const THIRTEENTH_QUESTIONS = [
   'quanto vou receber de 13º?',
   'quando sai o meu décimo terceiro?',
   'já caiu a segunda parcela do meu 13º?',
+  'quando sai o 13º?',
+  'quando cai o 13º salário?',
 ];
 const FGTS_BALANCE = 'qual é o saldo do meu FGTS?';
 const ACCOUNT = 'qual é a minha agência e a minha conta?';
@@ -92,28 +94,9 @@ let repository: MemoryConversationRepository;
 let stateStorage: MemoryStateStorage;
 
 async function start(kind: RmSourceKind = 'simulated') {
-  const simulated = new SimulatedRmSource();
-  const rmSource: RmSource = {
-    kind,
-    findVacationPeriods: (key) => {
-      queries += 1;
-      return simulated.findVacationPeriods(key);
-    },
-    findBenefits: (key) => {
-      queries += 1;
-      return simulated.findBenefits(key);
-    },
-    findPayment: (key) => {
-      queries += 1;
-      return simulated.findPayment(key);
-    },
-    findThirteenthSalary: (key) => {
-      queries += 1;
-      return simulated.findThirteenthSalary(key);
-    },
-    checkAccess: () => simulated.checkAccess(),
-    close: async () => {},
-  };
+  const rmSource = observedRmSource(kind, () => {
+    queries += 1;
+  });
   app = await buildApp({
     logger: false,
     gerador,
@@ -255,7 +238,7 @@ describe('resposta com os dados do RM', () => {
     const [reply] = (await send('ana', confirmacaoCerta('ana'), sessaoId)).respostas;
     expect(reply).toContain('Obrigado, Ana! Dados confirmados.\n\nO seu salário no cadastro é de R$ 2.134,50.');
     await close();
-    expect(repository.messagesOf(sessaoId).at(-1)?.text).toBe(`Obrigado, Ana! Dados confirmados. ${STORED}`);
+    expect(repository.messagesOf(sessaoId).at(-1)?.text).toBe(`Obrigado, [NOME]! Dados confirmados. ${STORED}`);
   });
 
   // As mais curtas ("em qual banco eu recebo?") não passam na regra geral da dúvida pendente
@@ -319,7 +302,7 @@ describe('perguntas que não consultam', () => {
       ['qual é o FGTS do João?', 'fgts'],
       ['quando cai o pagamento do João?', 'payment-date'],
       ['quanto o João recebeu de 13º?', 'thirteenth-salary'],
-      ['quando sai o 13º salário?', 'thirteenth-salary'],
+      ['quando sai o 13º da Maria?', 'thirteenth-salary'],
     ] as const) {
       const output = await send('ana', question, sessaoId);
       expect(output).toMatchObject({ camada: 4, respostas: [messages.ownDataOnly(subject, 'Ana')], transbordo: false });
@@ -466,7 +449,12 @@ describe('privacidade', () => {
     const sessaoId = await identify('bruno');
     await send('bruno', VALE, sessaoId);
     for (const question of [SALARY, LAST_PAYMENT, THIRTEENTH, ACCOUNT]) await send('bruno', question, sessaoId);
-    if (isRestarted) await restart();
+    if (isRestarted) {
+      await restart();
+      // A identificação pelo RM se perde no reinício: a pessoa confirma de novo, na mesma conversa
+      await send('bruno', 'oi', sessaoId);
+      expect(await send('bruno', confirmacaoCerta('bruno'), sessaoId)).toMatchObject({ sessaoId, estadoSessao: 'identificado' });
+    }
     await send('bruno', TO_CLAUDE, sessaoId);
     expect(resposta).toHaveBeenCalled();
     await send('bruno', 'perdi meu cartão do vale', sessaoId);

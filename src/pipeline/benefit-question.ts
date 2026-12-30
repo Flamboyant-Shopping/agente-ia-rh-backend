@@ -11,8 +11,11 @@ export type Benefit = Allowance | 'dental' | 'attendance' | 'life-insurance';
 /** Os benefícios perguntados; all: todos os que aparecem na folha */
 export type RequestedBenefits = readonly Benefit[] | 'all';
 
+/** Perguntas respondidas com a folha. life-insurance-amount: o valor ou o desconto do seguro de vida, que nunca é mostrado */
+export type QueriedBenefits = RequestedBenefits | 'life-insurance-amount';
+
 /** which-allowance: a pessoa escreveu só "vale", e o agente pergunta qual */
-export type BenefitQuestion = RequestedBenefits | 'which-allowance';
+export type BenefitQuestion = QueriedBenefits | 'which-allowance';
 
 const ALL_ALLOWANCES: readonly Allowance[] = ['food', 'meal', 'transport'];
 
@@ -23,7 +26,7 @@ const ALLOWANCE_WORDS: [Allowance, RegExp][] = [
 ];
 
 /** Vales citados. O cartão Ticket, sem mais nada, é o do vale alimentação e do vale refeição */
-function namedAllowances(question: string): Allowance[] {
+export function namedAllowances(question: string): Allowance[] {
   const named = ALLOWANCE_WORDS.filter(([, words]) => words.test(question)).map(([allowance]) => allowance);
   return named.length === 0 && /\bticket\b/.test(question) ? ['food', 'meal'] : named;
 }
@@ -102,10 +105,17 @@ const RULES: BenefitRule[] = [
   {
     toQuestion: () => ['life-insurance'],
     name: /\bseguro de vida\b/,
-    // Sem "quanto": o valor do seguro nunca é mostrado
     intent: /\b(tenho|possuo)\b/,
     words: 'um tenho possuo seguro vida empresa pela',
     correctable: ['seguro'],
+  },
+  {
+    toQuestion: () => 'life-insurance-amount',
+    name: /\bseguro de vida\b/,
+    intent: /\b(quanto|valor|descont\w*)\b/,
+    // O salário só aparece como o lugar do desconto: "o desconto do seguro de vida no meu último salário"
+    words: `${AMOUNT_WORDS} seguro vida foi pago paguei desconta descontam descontou descontado descontaram desconto descontos salario pagamento ultimo ultima`,
+    correctable: ['quanto', 'valor', 'seguro', 'salario'],
   },
 ];
 
@@ -118,7 +128,11 @@ const PREPARED_RULES = RULES.map((rule) => ({
 const FIRST_PERSON = /\b(eu|meus?|minhas?|recebo|recebi|ganho|ganhei|(?<!\be )pago|paguei|tenho|possuo)\b/;
 
 /** O texto sem cortesias e com os erros simples corrigidos; undefined se alguma palavra estiver fora da lista */
-function toKnownText(text: string, vocabulary: ReadonlySet<string>, correctable: readonly string[]): string | undefined {
+export function toKnownText(
+  text: string,
+  vocabulary: ReadonlySet<string>,
+  correctable: readonly string[],
+): string | undefined {
   const words = withoutCourtesy(text)
     .split(' ')
     .map((word) => toKnownWord(word, vocabulary, correctable));

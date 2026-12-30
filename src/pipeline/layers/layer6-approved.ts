@@ -7,7 +7,9 @@ import {
   isBenefitsList,
   isCompoundQuestion,
   mentionsTopic,
+  PERSONAL_DATA_TOPIC,
 } from '../conversation.js';
+import { dependsOnMissingProfile } from '../incomplete-profile.js';
 import { messages } from '../messages.js';
 
 // Camada 6: respostas aprovadas, pela similaridade do buscador configurado (TF-IDF ou embeddings, ver rag/retriever.ts).
@@ -15,6 +17,11 @@ export const layer6Approved: Layer = async (context) => {
   const { employee, session, ranking, omitName, text, thresholds } = context;
   const { topicKeywords } = context.knowledge;
   if (!employee.cadastrado) return null;
+  // Sem contrato ou nível definido, a regra certa pode ser outra: nem resposta pronta, nem Claude. Não é lacuna da base e não
+  // conta para o transbordo
+  if (dependsOnMissingProfile(context)) {
+    return { replies: [messages.unknownRule(omitName ? undefined : employee.primeiroNome)], topic: PERSONAL_DATA_TOPIC };
+  }
   // Lista de benefícios (resolvida sem busca) e assunto de Pessoas sem conteúdo na base: nunca resposta pronta
   if (isBenefitsList(text, topicKeywords) || isUncoveredSubject(text, topicKeywords)) return null;
 

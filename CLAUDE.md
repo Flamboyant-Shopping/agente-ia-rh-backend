@@ -65,6 +65,8 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 
 - `src/pipeline/pipeline.ts`: orquestra as 8 camadas (`src/pipeline/layers/`).
 - `src/pipeline/employee-control.ts`: tentativas, bloqueio e mensagens por minuto de cada perfil.
+- `src/pipeline/identification.ts`: quem é a pessoa, pelo RM ou pela lista fictícia. `identities.ts`: quem já confirmou, só em memória. `incomplete-profile.ts`: pergunta que depende de contrato ou nível desconhecido.
+- `src/security/identity.ts` e `own-name.ts`: identificador opaco e nome vindo do RM.
 - `src/storage/`: interface do estado persistido, implementações em arquivo e em memória, `RuntimeState` (carga e gravação) e `StateReconciliation` (conciliação com o banco).
 - `src/pipeline/records.ts`: alertas, lacunas e gasto por chamada, gravados na mesma transação da conversa. `src/database/`: único lugar que acessa o banco.
 - `src/pipeline/conversation.ts`: sinais de continuação, caso específico e temas sem lacuna.
@@ -73,7 +75,7 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 - `src/rag/`: interface `Retriever` com `TfidfRetriever` e `EmbeddingsRetriever` (LangChain, `MemoryVectorStore`, modelo e5 local), índice e embeddings. `RETRIEVER` escolhe o buscador; cada um tem os próprios limiares.
 - `src/pipeline/generator.ts`, `claude-generator.ts`, `system-prompt.ts`: camada 7 (resposta, reescrita e resumo).
 - Testes do Claude usam `test/helpers/fake-chat.ts` (modelo de chat falso no formato do LangChain), nunca a rede.
-- `src/rm/`: consulta ao TOTVS RM: contrato (`rm-source.ts`), SQL (`query-catalog.ts`), conexão (`rm-connection.ts`), fontes (`sqlserver-source.ts` e `simulated-source.ts`), tradução das linhas (`vacation-rows.ts`, `benefit-rows.ts`, `payment-rows.ts` e `thirteenth-rows.ts`), acesso do chat (`chat-source.ts`), respostas (`vacation-reply.ts`, `benefit-reply.ts` e `payment-reply.ts`), log e health (`monitored-source.ts`) e comando `rm:check` (`rm-check.ts`).
+- `src/rm/`: consulta ao TOTVS RM: contrato (`rm-source.ts`), SQL (`query-catalog.ts`), conexão (`rm-connection.ts`), fontes (`sqlserver-source.ts` e `simulated-source.ts`), tradução das linhas (`vacation-rows.ts`, `benefit-rows.ts`, `payment-rows.ts`, `thirteenth-rows.ts` e `identity-rows.ts`), celular (`phone.ts`), contrato e nível (`employee-profile.ts`), acesso do chat (`chat-source.ts`), respostas (`vacation-reply.ts`, `benefit-reply.ts` e `payment-reply.ts`), log e health (`monitored-source.ts`) e comando `rm:check` (`rm-check.ts`).
 - `src/routes/`: rotas HTTP. `src/data/`: base, perfis e temas (validados ao subir).
 
 ## Banco de dados e Docker
@@ -118,26 +120,40 @@ API Fastify + TypeScript da demonstração local de um chatbot de RH para WhatsA
 
 ## TOTVS RM
 
-- Só leitura. Da esteira, só a camada 4 usa `src/rm/`: `test/rm-query-catalog.test.ts` confere quem importa.
-- **O chat só usa a fonte simulada.** A trava fica só em `ownDataAccess` (`chat-source.ts`), usada por `findOwnVacation`, `findOwnBenefits`, `findOwnPayment`, `findOwnThirteenthSalary` e `canQueryOwnData`: com `none` ou `sqlserver`, nenhuma consulta e o comportamento de antes. Não liberar `sqlserver` enquanto o painel não tiver login nem antes da etapa 7.6 (identificação), que precisa tratar desligados e transferidos: a consulta de pagamento não traz a situação da pessoa.
+- Só leitura. Da esteira, só a identificação (`src/pipeline/identification.ts`) e a camada 4 usam `src/rm/`: `test/rm-query-catalog.test.ts` confere quem importa.
+- **O chat só usa a fonte simulada.** A trava fica só em `chatSource` (`chat-source.ts`), por onde passam a identificação, as consultas aos dados e `canQueryOwnData`: com `none` ou `sqlserver`, nenhuma consulta e a identificação pela lista fictícia. Não liberar `sqlserver` enquanto o painel não tiver login.
+- Identificação pelo RM (`src/pipeline/identification.ts` e `identities.ts`):
+  - O perfil escolhido só diz de qual celular a mensagem veio. A coligada e a chapa das consultas vêm da confirmação (`rmKey`), nunca do perfil. Só vínculo ativo; a exceção é o prestador avulso (U com tipo O).
+  - Quem confirmou fica só na memória, por `RM_VERIFICATION_TTL_HOURS` (padrão 24). Depois do prazo ou de um reinício, pede os dados de novo e a conversa continua. Se for outra pessoa no mesmo celular (`personId`), começa outra conversa.
+  - Telefone, chapa, CPF, nascimento e nome vindos do RM nunca vão para banco, arquivo ou log. No lugar do telefone e da pessoa fica o `opaqueId` (HMAC com a `IDENTITY_SECRET`); no lugar do nome, `[NOME]` (`own-name.ts`), que volta como o primeiro nome só no uso. As rotas mostram o id do perfil (`toProfileId`).
+  - `IDENTITY_SECRET`: obrigatória com `simulated`, com pelo menos 32 caracteres, conferida no `buildApp` e não no `env.ts`: o `rm:check` não depende dela. O erro nunca mostra o valor. Trocá-la desliga os registros antigos.
+  - RM fora do ar nunca conta como tentativa errada. Mais de uma pessoa com os mesmos dados: não identifica. Mais de um vínculo: sem `rmKey`, nenhum dado é consultado.
+  - Contrato e nível só saem das listas de `employee-profile.ts`: na dúvida, ficam vazios, e a pergunta que depende deles recebe `messages.unknownRule` (`incomplete-profile.ts`), sem Claude, lacuna nem transbordo. Nunca supor um deles.
+  - A saudação antes da confirmação não diz o nome, com qualquer `RM_SOURCE`.
+  - `rm:check identity` nunca aceita os dados no comando nem mostra nome, chapa, telefone ou CPF.
+- **Pendência da etapa 7.7, não implementada:** os dados com `isSalaryLinked` vão exigir uma confirmação feita há no máximo 30 minutos, mesmo dentro das 24 horas. `Identity.verifiedAt` existe para isso: não tirar.
 - Férias no chat: o reconhecimento (`src/pipeline/vacation-question.ts`) é uma lista fechada de palavras, sem IA. Na dúvida, não consulta. Palavra nova entra com teste nos dois sentidos, e nunca palavra que possa indicar outra pessoa, regra geral ou outro assunto.
 - Pedido para marcar férias (`src/pipeline/vacation-booking.ts`): também é lista fechada, com qualquer `RM_SOURCE`, sem consultar o RM, sem lacuna e sem contar para o transbordo. O texto nunca cita nem confirma a data que a pessoa escreveu. "Quero marcar", sem citar férias, só vale logo depois de uma resposta sobre elas (`PRIVATE_QUESTIONS.vacation` no histórico), nunca depois de benefícios.
 - Benefícios no chat (`src/pipeline/benefit-question.ts`): as mesmas regras das férias, com uma lista fechada por assunto. "Qual o valor do vale?", sem a primeira pessoa, é da base.
 - Nas frases do RM (chat e `rm:check`), nunca só "vale": são três benefícios, vale alimentação (mercado), vale refeição (restaurante) e vale transporte. `test/rm-texts.test.ts` confere. A exceção é a pergunta `whichAllowance`.
 - Quem escreve só "vale" recebe a pergunta "qual vale?", sem consulta ao RM, sem lacuna e sem contar para o transbordo. As respostas curtas ("alimentação", "vt", "os dois") só valem na mensagem seguinte (`findAllowanceChoice`), reconhecida pela marca `which-allowance` no histórico, que volta depois de um reinício. Com `none` ou `sqlserver`, nada disso existe (`canQueryOwnData`). Quem diz qual vale recebe só ele.
 - "Quais são os meus benefícios?" (`all`) mostra tudo o que aparece na folha, sem total: há créditos e descontos misturados. Com `none` ou `sqlserver`, vale a lista de benefícios da camada 7.
-- Benefícios são lidos pelo código do evento, nunca pela descrição, que muda entre empresas. O valor do seguro de vida não sai de `benefit-rows.ts`. Nenhum texto diz que a pessoa não tem direito. A assiduidade tem a marca `isSalaryLinked` para uma trava futura: não tirar.
+- Benefícios são lidos pelo código do evento, nunca pela descrição, que muda entre empresas. O valor do seguro de vida não sai de `benefit-rows.ts`: quem pergunta o valor ou o desconto (`life-insurance-amount`) só fica sabendo se ele consta. Nenhum texto diz que a pessoa não tem direito. A assiduidade tem a marca `isSalaryLinked` para uma trava futura: não tirar.
+- Continuação de uma resposta do RM ("e refeição?", "e o INSS?"): `findOwnDataFollowUp`, em `src/pipeline/own-data-question.ts`. Só na mensagem seguinte a uma resposta de férias, benefícios ou pagamento, com "e" no começo, todas as palavras na lista fechada e um assunto só. Nunca pôr na lista um nome, "quando", "quanto" ou palavra de outro assunto.
+- Dúvidas escritas antes da identificação (`src/pipeline/pending-questions.ts`):
+  - As perguntas do RM são guardadas mesmo com uma palavra só ("meu salário", "vale"): `findAnswerableOwnData`, na camada 4, usada pela camada 2 e por esse arquivo, que nunca importam `src/rm/`.
+  - Depois da confirmação, responde a última que o agente entende e cita as outras só pelo assunto, nunca com um valor. O assunto do RM tem nome fixo (`messages.ownDataTopic`), nunca o da busca: o salário já apareceu como "Plano de Saúde".
+  - As citadas ficam em `offeredQuestions`. "Sim" põe a dúvida no lugar da mensagem, no histórico e no banco. Só vale na mensagem seguinte ou depois da resposta a "qual vale?", e se perde quando os dados são pedidos de novo. No estado, valem as regras de gravação das pendentes.
 - Pagamento e cadastro no chat (`src/pipeline/payment-question.ts`): as mesmas regras, com uma lista fechada por assunto. "E quando eu recebo?" não é reconhecida: pode continuar uma pergunta sobre o vale.
-  - Escrita antes da identificação, a pergunta reconhecida é guardada mesmo com uma palavra só ("meu salário"): `isAnswerableOwnPayment`, na camada 4, usada pela camada 2, que nunca importa `src/rm/`.
   - Salário só com `CODRECEBIMENTO` M, FGTS só com `CODTIPO` N ou R e totais só se a conta fecha (`payment-rows.ts`). Valor ausente nunca vira zero. O tipo de contrato não sai da tradução.
   - 13º (`thirteenth-salary`): consulta própria, com o texto gravado e a marca de pagamento. Só parcelas pagas, do ano mais recente com pagamento: nunca calcular nem estimar a que falta. Parcela sem identificação, repetida ou com conta que não fecha torna o ano inteiro "não consigo mostrar com segurança". O número 13 só é o 13º depois de "de", "do", "o" ou "meu", ou antes de "salário": "dia 13" é uma data.
-  - Agência e conta nunca são consultadas nem mostradas. Coluna nova da `PFUNC` só com pedido: `test/rm-query-catalog.test.ts` confere.
+  - Agência e conta nunca são consultadas nem mostradas. Coluna nova da `PFUNC` ou da `PPESSOA` só com pedido: `test/rm-query-catalog.test.ts` confere.
   - Salário, totais, INSS, Imposto de Renda, FGTS, banco e 13º têm a marca `isSalaryLinked`: não tirar.
-  - Quem cita esses assuntos sem ser reconhecido recebe `messages.ownDataOnly`, sem consulta (`findUnrecognizedPayment`). Regra geral, reclamação, ofensa e pergunta com tema da base seguem a esteira.
+  - Quem cita esses assuntos sem ser reconhecido (`findUnrecognizedPayment`) não consulta: recebe `messages.ownDataOnly` só quando a pergunta parece ser sobre outra pessoa (`seemsAboutAnotherPerson`) e, nos outros casos, `messages.unclearPayment`. Regra geral, reclamação, ofensa e pergunta com tema da base seguem a esteira.
   - `messages.personalDataNotCovered` substitui `personalData` só quando `canQueryOwnData`, nas camadas 4 e 7. A camada 7 lê `context.canQueryOwnData`: nunca importa `src/rm/`.
 - A pergunta de férias, de benefícios ou de pagamento e a resposta nunca vão para o Claude, a memória, a reescrita ou o resumo. A resposta com dados só sai no retorno do `/api/chat`: no histórico e no banco fica o texto `stored` do assunto (`storedReply`), e a pergunta vira a marca do assunto em `PRIVATE_QUESTIONS` (`privateQuestion`). A tabela `messages` guarda a pergunta, mascarada: nunca ler essa tabela para montar a conversa. Assunto novo do RM usa os dois campos, com marca própria.
 - Período não calculado aparece sem número, data nem motivo: pode envolver faltas.
-- SQL do RM só em `query-catalog.ts`, como constante e com parâmetros tipados. Nenhuma função aceita SQL livre. Os SQLs de férias, de benefícios, de pagamento e do 13º foram entregues prontos: não alterar sem pedido. Tabela nova entra em `RM_TABLES` e na conferência de acesso.
+- SQL do RM só em `query-catalog.ts`, como constante e com parâmetros tipados. Nenhuma função aceita SQL livre. Os SQLs de férias, de benefícios, de pagamento, do 13º e da identificação foram entregues prontos: não alterar sem pedido. Tabela nova entra em `RM_TABLES` e na conferência de acesso.
 - Nunca consultar sem a conferência de acesso do pool em uso. Usuário que pode gravar, ou conferência que falha, é `unavailable`. O `rm:check` usa a mesma fonte, sem caminho alternativo.
 - Falha do RM é resultado (`unavailable`), nunca erro lançado. `not-found` é "nenhum período encontrado", e não "a pessoa não existe". Dia não calculado é `null`: nunca trocar por zero.
 - O log só tem assunto, resultado, motivo e duração. O erro do driver nunca sai de `rm-connection.ts`: ele cita o servidor e o usuário. Nenhuma resposta do RM vai para banco, arquivo ou cache.

@@ -22,6 +22,7 @@ import { RetentionJob, setRetentionJob } from './retention/retention-job.js';
 import { createRmSource } from './rm/create-rm-source.js';
 import { MonitoredRmSource, setRmSource } from './rm/monitored-source.js';
 import type { RmSource } from './rm/rm-source.js';
+import { requireIdentitySecret } from './security/identity.js';
 import { healthRoutes } from './routes/health.js';
 import { knowledgeBaseRoutes } from './routes/knowledge-base.js';
 import { chatRoutes } from './routes/chat.js';
@@ -59,6 +60,9 @@ async function waitAtMost(work: Promise<void>, timeoutMs: number) {
 
 // Cria e configura a instância do Fastify
 export async function buildApp(opcoes: OpcoesApp = {}) {
+  // Com a identificação pelo RM, os registros levam um identificador feito com a chave: sem ela, a API não sobe
+  if ((opcoes.rmSource?.kind ?? env.RM_SOURCE) === 'simulated') requireIdentitySecret();
+
   const app = Fastify({
     // Corpo das requisições limitado a 10 KB
     bodyLimit: 10 * 1024,

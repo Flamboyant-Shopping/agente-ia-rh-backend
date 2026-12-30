@@ -110,6 +110,9 @@ services:
       RM_DB_ENCRYPT: ${RM_DB_ENCRYPT:-true}
       RM_DB_TRUST_SERVER_CERTIFICATE: ${RM_DB_TRUST_SERVER_CERTIFICATE:-false}
       RM_TIMEOUT_MS: ${RM_TIMEOUT_MS:-5000}
+      RM_VERIFICATION_TTL_HOURS: ${RM_VERIFICATION_TTL_HOURS:-24}
+      # Obrigatória com simulated: se faltar, chega vazia, a API não sobe e o log diz o nome dela
+      IDENTITY_SECRET: ${IDENTITY_SECRET:-}
     depends_on:
       agente-rh-migrate:
         condition: service_completed_successfully

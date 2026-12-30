@@ -1,4 +1,4 @@
-import type { Employee, RegisteredEmployee } from '../domain/types.js';
+import { isPendingEmployee, type Employee, type RegisteredEmployee } from '../domain/types.js';
 
 // Reconhece os dados da confirmação de identidade (data de nascimento e dígitos do CPF) no texto do colaborador
 
@@ -104,12 +104,14 @@ export interface TextWithoutVerificationData {
 /**
  * Retira do texto a data de nascimento e os dígitos do CPF da pessoa, com as palavras que os apresentam.
  * É esta versão que vai para a busca, a memória, o histórico e o Claude. Sem dados, o texto volta como estava.
+ * Antes da confirmação pelo RM, os dados da pessoa não são conhecidos: sai só a data seguida dos 3 dígitos.
  */
 export function withoutVerificationData(text: string, employee: Employee): TextWithoutVerificationData {
-  if (!employee.cadastrado) return { text, onlyData: false };
+  if (!employee.cadastrado && !isPendingEmployee(employee)) return { text, onlyData: false };
   // Uma letra por caractere acentuado, como nos padrões
   const composed = text.normalize('NFC').replaceAll(REMOVED, ' ');
-  const patterns = [VERIFICATION_PAIR, ...ownDataPatterns(employee, MENTIONS_CPF.test(simplify(text)))];
+  const ownPatterns = employee.cadastrado ? ownDataPatterns(employee, MENTIONS_CPF.test(simplify(text))) : [];
+  const patterns = [VERIFICATION_PAIR, ...ownPatterns];
   const marked = patterns.reduce((current, pattern) => current.replace(pattern, REMOVED), composed);
   if (!marked.includes(REMOVED)) return { text, onlyData: false };
 
@@ -123,11 +125,18 @@ export function withoutVerificationData(text: string, employee: Employee): TextW
   return { text: onlyData ? '' : rest, onlyData };
 }
 
-/** Regra mais rígida, para o que foi escrito enquanto o bot esperava a confirmação: na dúvida, não grava */
+/** Três algarismos seguidos ou separados ("1 2 3", "14 02 92") ou uma data curta ("1/2") */
+const ANY_DATA_LIKE_NUMBER = /\d[\s/.,-]*\d[\s/.,-]*\d|\d\s*[/.-]\s*\d/;
+
+/**
+ * Regra mais rígida, para o que foi escrito enquanto o bot esperava a confirmação: na dúvida, não grava. Sem os dados da
+ * pessoa para comparar (identificação pelo RM), qualquer número parecido com eles basta
+ */
 export function mayBeVerification(text: string, employee: Employee): boolean {
   const simple = simplify(text);
   return (
     hasVerificationData(text, employee) ||
+    (isPendingEmployee(employee) && ANY_DATA_LIKE_NUMBER.test(simple)) ||
     LOOKS_LIKE_VERIFICATION.test(simple) ||
     DAY_AND_MONTH_NAME.test(simple) ||
     MENTIONS_CPF.test(simple)

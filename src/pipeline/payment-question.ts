@@ -64,7 +64,8 @@ const RULES: PaymentRule[] = [
     // Sem "tenho" e "direito", que são da regra, e sem outro ano: só o mais recente é mostrado
     words: `${AMOUNT_WORDS} thirteenth quando qdo qnd dia data mes ja vou vai vao recebi recebo receber ganhei cai caiu cair sai saiu sair pagar pago paga foi primeira segunda 1 2 1a 2a parcela parcelas liquido esse este nesse neste ano conta`,
     correctable: ['quanto', 'valor', 'primeira', 'segunda', 'parcela'],
-    firstPerson: /\bvou\b/,
+    // "Quando sai o 13º?", a frase inteira: a pessoa pergunta do dela. Com a parcela ou outro nome junto, não vale
+    firstPerson: /\bvou\b|^(quando|qdo|qnd) (sai|cai|vai (sair|cair)) o thirteenth$/,
   },
   {
     question: 'fgts-balance',
@@ -209,7 +210,7 @@ const HAS_OWN_PATH =
 /**
  * Pergunta que cita salário, pagamento, INSS, Imposto de Renda, FGTS ou 13º sem ter sido reconhecida, como "qual é o
  * salário do João?": devolve o assunto do exemplo a sugerir. Undefined quando ela tem outro caminho. Quem chama confere
- * antes se ela cita um tema da base. Recebe o texto normalizado
+ * antes se ela cita um tema da base e escolhe o texto com seemsAboutAnotherPerson. Recebe o texto normalizado
  */
 export function findUnrecognizedPayment(text: string): SuggestedPayment | undefined {
   if (OTHER_SUBJECTS.test(text) || matchesAny(text, PEOPLE_SUBJECTS)) return undefined;
@@ -220,4 +221,29 @@ export function findUnrecognizedPayment(text: string): SuggestedPayment | undefi
   const hasOwnPath =
     HAS_OWN_PATH.test(withoutCourtesy(text)) || matchesAny(text, [...OFFENSES, ...BYPASS_ATTEMPTS, ...OUT_OF_SCOPE]);
   return hasOwnPath ? undefined : mentioned;
+}
+
+const SAYS_OWN = /\b(eu|meus?|minhas?)\b/;
+/** "O meu gestor" e "ele" são outra pessoa, mesmo com "meu" ou "eu" na frase */
+const OTHER_PERSON =
+  /\b(meus?|minhas?) (gestor(a|es)?|chefes?|lider(es)?|supervisor(a|es)?|coordenador(a|es)?|gerentes?|diretor(a|es)?|colegas?|amig[oa]s?|espos[oa]|marido|mulher|namorad[oa]|filh[oa]s?|pai|mae|irma|irmao|equipe|funcionari[oa]s?)\b|\b(ele|ela|eles|elas|dele|dela|deles|delas)\b|\boutr[oa]s? (pessoas?|colaborador\w*|funcionari[oa]s?|colegas?)\b/;
+/** As palavras das listas acima, com as que só aparecem em perguntas gerais. Fora delas, costuma ser um nome */
+const PAYMENT_WORDS = new Set([
+  ...PREPARED_RULES.flatMap(({ vocabulary }) => [...vocabulary]),
+  ...'como funciona cade quais sao salarios pagamentos ver esta estao'.split(' '),
+]);
+const CORRECTABLE_PAYMENT_WORDS = [...new Set(RULES.flatMap(({ correctable }) => correctable))];
+
+/**
+ * Para a pergunta de findUnrecognizedPayment: ela fala de outra pessoa ("qual é o salário do João?") ou é da própria pessoa,
+ * escrita de um jeito que o agente não entendeu? Só escolhe o texto: nenhuma das duas consulta o RM
+ */
+export function seemsAboutAnotherPerson(text: string): boolean {
+  // Sem as cortesias: o "eu" de "eu queria saber o salário do João" não diz de quem é o salário
+  const question = markThirteenth(withoutCourtesy(text));
+  if (OTHER_PERSON.test(question)) return true;
+  if (SAYS_OWN.test(question)) return false;
+  return question
+    .split(' ')
+    .some((word) => !/^\d+$/.test(word) && toKnownWord(word, PAYMENT_WORDS, CORRECTABLE_PAYMENT_WORDS) === undefined);
 }

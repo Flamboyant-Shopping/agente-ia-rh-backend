@@ -1,12 +1,13 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { findEmployee } from '../data/loader.js';
 import { HttpError, validateInput } from '../errors.js';
 import { unlockEmployee } from '../pipeline/employee-control.js';
 import { messages } from '../pipeline/messages.js';
 import { EmployeeNotFoundError, processMessage, type ChatOutput } from '../pipeline/pipeline.js';
 import { listAlerts, listGaps } from '../pipeline/records.js';
 import { closeConversation, findOrResumeSession, recordHumanAgentStep } from '../pipeline/conversation-persistence.js';
+import { contactIdOf, toProfileId } from '../pipeline/identification.js';
+import { endHumanAgentService } from '../pipeline/sessions.js';
 
 const chatInput = z.object({
   perfilId: z.string().min(1),
@@ -57,7 +58,8 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
     const start = performance.now();
     try {
       const output = await processMessage(input);
-      const fields = logFields(input.perfilId, output, Math.round(performance.now() - start));
+      // Com a identificação pelo RM, o log tem o identificador opaco do celular
+      const fields = logFields(contactIdOf(input.perfilId) ?? input.perfilId, output, Math.round(performance.now() - start));
       // Com o atendente ativo, a mensagem acima do limite é encaminhada mesmo assim: só fica o aviso no log
       if (output.limiteExcedido) request.log.warn(fields, 'limite por minuto excedido com o atendente ativo');
       else request.log.info(fields, 'mensagem do chat');
@@ -76,8 +78,9 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
   // Só para a demonstração: no produto, quem libera o colaborador bloqueado é o RH
   app.post('/chat/desbloquear', async (request) => {
     const { perfilId } = validateInput(unlockInput, request.body);
-    if (!findEmployee(perfilId)) throw new HttpError(404, `Perfil "${perfilId}" não encontrado.`);
-    return { perfilId, estavaBloqueado: unlockEmployee(perfilId) };
+    const contactId = contactIdOf(perfilId);
+    if (contactId === undefined) throw new HttpError(404, `Perfil "${perfilId}" não encontrado.`);
+    return { perfilId, estavaBloqueado: unlockEmployee(contactId) };
   });
 
   // Só para a demonstração: simula o atendente humano respondendo ou encerrando o transbordo
@@ -95,8 +98,7 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
       return { sessaoId: session.id, estadoSessao: session.state, mensagem: message };
     }
 
-    session.state = 'identificado';
-    session.consecutiveUncertain = 0;
+    endHumanAgentService(session);
     await recordHumanAgentStep(session, 'bot', messages.closedByHumanAgent);
     return {
       sessaoId: session.id,
@@ -105,6 +107,8 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.get('/alertas', async () => listAlerts());
-  app.get('/lacunas', async () => listGaps());
+  // O painel conhece as pessoas pelo id do perfil de demonstração
+  const withProfileId = <T extends { perfilId: string }>(record: T): T => ({ ...record, perfilId: toProfileId(record.perfilId) });
+  app.get('/alertas', async () => listAlerts().map(withProfileId));
+  app.get('/lacunas', async () => listGaps().map(withProfileId));
 };

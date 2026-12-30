@@ -1,7 +1,10 @@
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  PhoneKey,
   RmAccess,
   RmResult,
   RmSource,
@@ -46,6 +49,15 @@ export class MonitoredRmSource implements RmSource {
 
   status(): RmStatus {
     return { source: this.kind, lastQueryOk: this.lastQueryOk };
+  }
+
+  /** O log não tem o celular nem quantos vínculos foram encontrados */
+  findRegistration(phone: PhoneKey): Promise<RmResult<number>> {
+    return this.monitor('registration', () => this.source.findRegistration(phone));
+  }
+
+  findEmploymentLinks(identity: IdentityKey): Promise<RmResult<EmploymentLink[]>> {
+    return this.monitor('identity', () => this.source.findEmploymentLinks(identity));
   }
 
   findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {

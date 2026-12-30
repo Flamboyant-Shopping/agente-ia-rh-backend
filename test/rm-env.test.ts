@@ -14,7 +14,10 @@ const DATABASE = {
 
 describe('variáveis do RM', () => {
   it('sem nada, ou vazias como no .env.example, ficam desligadas e com os padrões', () => {
-    const blank = { RM_SOURCE: '', RM_DB_HOST: ' ', RM_DB_PORT: '', RM_DB_ENCRYPT: '', RM_DB_TRUST_SERVER_CERTIFICATE: '', RM_TIMEOUT_MS: '' };
+    const blank = {
+      RM_SOURCE: '', RM_DB_HOST: ' ', RM_DB_PORT: '', RM_DB_ENCRYPT: '', RM_DB_TRUST_SERVER_CERTIFICATE: '', RM_TIMEOUT_MS: '',
+      RM_VERIFICATION_TTL_HOURS: '', IDENTITY_SECRET: '',
+    };
     for (const input of [{}, blank]) {
       const env = envSchema.parse(input);
       expect(env).toMatchObject({
@@ -23,12 +26,15 @@ describe('variáveis do RM', () => {
         RM_DB_ENCRYPT: true,
         RM_DB_TRUST_SERVER_CERTIFICATE: false,
         RM_TIMEOUT_MS: 5000,
+        RM_VERIFICATION_TTL_HOURS: 24,
       });
       expect(env.RM_DB_HOST).toBeUndefined();
+      expect(env.IDENTITY_SECRET).toBeUndefined();
     }
   });
 
-  it('none e simulated não exigem os dados do banco', () => {
+  // A IDENTITY_SECRET é conferida ao montar a API (chat-identification.test.ts): o rm:check funciona sem ela
+  it('none e simulated não exigem os dados do banco nem a chave da identificação', () => {
     for (const RM_SOURCE of ['none', 'simulated']) expect(envSchema.safeParse({ RM_SOURCE }).success).toBe(true);
   });
 
@@ -47,6 +53,9 @@ describe('variáveis do RM', () => {
     ['RM_DB_ENCRYPT', 'sim'],
     ['RM_DB_TRUST_SERVER_CERTIFICATE', '1'],
     ['RM_TIMEOUT_MS', '-1'],
+    ['RM_VERIFICATION_TTL_HOURS', '0'],
+    ['RM_VERIFICATION_TTL_HOURS', '169'],
+    ['RM_VERIFICATION_TTL_HOURS', 'um dia'],
   ])('%s=%s é inválido', (name, value) => {
     expect(envSchema.safeParse({ [name]: value }).success).toBe(false);
   });

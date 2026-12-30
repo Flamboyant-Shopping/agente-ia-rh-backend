@@ -8,17 +8,20 @@ import {
 } from '../../rm/chat-source.js';
 import { toFixedPaymentReply, toPaymentReply, toThirteenthSalaryReply } from '../../rm/payment-reply.js';
 import { toVacationReply } from '../../rm/vacation-reply.js';
-import { findAllowanceChoice, findOwnBenefitQuestion } from '../benefit-question.js';
+import type { EmployeeKey } from '../../rm/rm-source.js';
+import type { BenefitQuestion } from '../benefit-question.js';
 import { dayInSaoPaulo } from '../budget.js';
 import type { Context, Layer, LayerResult } from '../context.js';
 import { mentionsTopic, PERSONAL_DATA_TOPIC } from '../conversation.js';
-import { findOwnPaymentQuestion, findUnrecognizedPayment } from '../payment-question.js';
+import { findOwnDataQuestion, type OwnDataQuestion } from '../own-data-question.js';
+import { findUnrecognizedPayment, seemsAboutAnotherPerson, type PaymentQuestion } from '../payment-question.js';
+import { identityOf } from '../identities.js';
 import { matchesAny, PERSONAL_DATA } from '../safety-lists.js';
 import { messages } from '../messages.js';
 import { tokenize } from '../normalize.js';
-import { deleteSession, previousPrivateSubject, type PrivateSubject } from '../sessions.js';
+import { deleteSession, previousPrivateSubject, type PrivateSubject, type Session } from '../sessions.js';
 import { isVacationBooking } from '../vacation-booking.js';
-import { isOwnVacationQuestion, withoutCourtesy } from '../vacation-question.js';
+import { withoutCourtesy } from '../vacation-question.js';
 
 const GREETING = /^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite)( tudo bem| tudo bom)?$/;
 // Cortesia, com ou sem saudação antes: "tudo bem?", "bom dia, tudo bem?", "como vai?"
@@ -27,6 +30,9 @@ const COURTESY =
 const THANKS = /^(muito )?(obrigad[oa]|valeu|vlw|brigad[oa])( (mesmo|demais|viu))?$/;
 const HUMAN_REQUEST =
   /\b(atendente|humano|falar com (alguem|uma pessoa|pessoa)|pessoa de verdade|pessoa real)\b/;
+
+/** A camada 2 usa com quem ela não consegue identificar */
+export const isHumanRequest = (text: string): boolean => HUMAN_REQUEST.test(text);
 
 // Condução da conversa: a pessoa avisa que vai perguntar, mas ainda não disse o quê
 const REQUEST_TO_ASK = new RegExp(
@@ -82,6 +88,9 @@ const TALK_OR_CONFUSED =
   /^(((eu )?(quero|queria|gostaria de|preciso) )?falar( agora)?|(eu )?nao (entendo|entendi)( nada)?)$/;
 const isTalkOrConfused = (text: string) => TALK_OR_CONFUSED.test(withoutCourtesy(text));
 
+/** "Não" logo depois de "Quer que eu responda?" */
+const DECLINES_OFFER = /^(agora )?nao( (quero|precisa|agora))*$/;
+
 /** Saudação, agradecimento ou condução da conversa: não é uma dúvida */
 export function isStandardMessage(text: string): boolean {
   return (
@@ -112,13 +121,22 @@ function toRmLayerResult(
 }
 
 /**
- * Férias da própria pessoa, com os dados do RM. Só uma resposta com dados zera a contagem do transbordo; as outras não a
- * mudam. Null quando a pergunta não é essa ou quando o chat não pode usar a fonte (rm/chat-source.ts): a mensagem segue a
- * esteira. As camadas 2 e 3 já pararam quem não se identificou, quem está bloqueado e quem está com o atendente.
+ * A pergunta sobre os próprios dados que esta camada responderia, sem consultar nada. Undefined também quando o chat não pode
+ * usar a fonte (rm/chat-source.ts). As dúvidas escritas antes da identificação usam a mesma regra (camada 2 e
+ * pending-questions.ts): "qual é o meu salário?" é curta demais para a regra geral (hasMeaning)
  */
-async function answerOwnVacation({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
-  if (!isOwnVacationQuestion(text)) return null;
-  const result = await findOwnVacation(employee.id);
+export const findAnswerableOwnData = (
+  text: string,
+  previous: PrivateSubject | undefined,
+  wasPending: boolean,
+): OwnDataQuestion | undefined => (canQueryOwnData() ? findOwnDataQuestion(text, { previous, wasPending }) : undefined);
+
+/**
+ * Férias da própria pessoa, com os dados do RM. Só uma resposta com dados zera a contagem do transbordo; as outras não a
+ * mudam. As camadas 2 e 3 já pararam quem não se identificou, quem está bloqueado e quem está com o atendente.
+ */
+async function answerOwnVacation(session: Session, key: EmployeeKey, name?: string): Promise<LayerResult | null> {
+  const result = await findOwnVacation(key);
   if (!result) return null;
   const reply = toVacationReply(result, name);
   if (reply.hasData) session.consecutiveUncertain = 0;
@@ -130,19 +148,20 @@ async function answerOwnVacation({ employee, session, text }: Context, name?: st
  * "qual vale?", sem consulta, e a mensagem seguinte pode ser só "alimentação". A espera fica na marca do histórico, que
  * volta do banco depois de um reinício
  */
-async function answerOwnBenefit({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
-  const choice = previousPrivateSubject(session) === 'which-allowance' ? findAllowanceChoice(text) : undefined;
-  const question = choice ?? findOwnBenefitQuestion(text);
-  if (!question) return null;
+async function answerOwnBenefit(
+  question: BenefitQuestion,
+  session: Session,
+  key: EmployeeKey,
+  name?: string,
+): Promise<LayerResult | null> {
   if (question === 'which-allowance') {
-    if (!canQueryOwnData(employee.id)) return null;
     return {
       replies: [messages.benefits.whichAllowance(name)],
       topic: PERSONAL_DATA_TOPIC,
       privateQuestion: 'which-allowance',
     };
   }
-  const result = await findOwnBenefits(employee.id);
+  const result = await findOwnBenefits(key);
   if (!result) return null;
   const reply = toBenefitReply(result, question, name);
   if (reply.hasData) session.consecutiveUncertain = 0;
@@ -151,36 +170,51 @@ async function answerOwnBenefit({ employee, session, text }: Context, name?: str
 
 /**
  * Pagamento, 13º e cadastro da própria pessoa, com os dados do RM. As mesmas regras das férias. O saldo do FGTS e a
- * agência ou conta têm texto fixo, sem consulta, mas só quando o chat pode usar a fonte
+ * agência ou conta têm texto fixo, sem consulta
  */
-async function answerOwnPayment({ employee, session, text }: Context, name?: string): Promise<LayerResult | null> {
-  const question = findOwnPaymentQuestion(text);
-  if (!question) return null;
+async function answerOwnPayment(
+  question: PaymentQuestion,
+  session: Session,
+  key: EmployeeKey,
+  name?: string,
+): Promise<LayerResult | null> {
   if (question === 'fgts-balance' || question === 'bank-account') {
-    if (!canQueryOwnData(employee.id)) return null;
     return { replies: [toFixedPaymentReply(question, name)], topic: PERSONAL_DATA_TOPIC, privateQuestion: 'payment' };
   }
   const today = dayInSaoPaulo(new Date());
   if (question === 'thirteenth-salary') {
-    const result = await findOwnThirteenthSalary(employee.id);
+    const result = await findOwnThirteenthSalary(key);
     if (!result) return null;
     const reply = toThirteenthSalaryReply(result, today, name);
     if (reply.hasData) session.consecutiveUncertain = 0;
     return toRmLayerResult('payment', reply.text, result.status);
   }
-  const result = await findOwnPayment(employee.id);
+  const result = await findOwnPayment(key);
   if (!result) return null;
   const reply = toPaymentReply(result, question, today, name);
   if (reply.hasData) session.consecutiveUncertain = 0;
   return toRmLayerResult('payment', reply.text, result.status);
 }
 
-/**
- * Pergunta que esta camada responderia com answerOwnPayment, sem consultar nada. A camada 2 usa para guardar a dúvida
- * escrita antes da identificação: "qual é o meu salário?" é curta demais para a regra geral (hasMeaning)
- */
-export const isAnswerableOwnPayment = ({ employee, text }: Context): boolean =>
-  canQueryOwnData(employee.id) && findOwnPaymentQuestion(text) !== undefined;
+/** Null quando a pergunta não é sobre os dados da pessoa ou quando o chat não pode usar a fonte: a mensagem segue a esteira */
+async function answerOwnData({ session, text, wasPending = false }: Context, name?: string): Promise<LayerResult | null> {
+  const asked = findAnswerableOwnData(text, previousPrivateSubject(session), wasPending);
+  if (!asked) return null;
+  // Coligada e chapa que vieram da identificação
+  const key = identityOf(session.id)?.rmKey;
+  // Pessoa com mais de um vínculo: não dá para saber de qual ela fala, então nada é consultado. Caso raro, só proteção
+  if (!key) {
+    return { replies: [messages.severalEmploymentLinks(name)], topic: PERSONAL_DATA_TOPIC, privateQuestion: asked.subject };
+  }
+  switch (asked.subject) {
+    case 'vacation':
+      return answerOwnVacation(session, key, name);
+    case 'benefits':
+      return answerOwnBenefit(asked.question, session, key, name);
+    case 'payment':
+      return answerOwnPayment(asked.question, session, key, name);
+  }
+}
 
 // Camada 4: comandos e mensagens padrão
 export const layer4Commands: Layer = async (context) => {
@@ -197,11 +231,15 @@ export const layer4Commands: Layer = async (context) => {
     session.state = 'aguardando-confirmacao';
     return { replies: [messages.goodbye(name)] };
   }
+  // O "sim" é tratado antes da esteira (pipeline.ts)
+  if (session.offeredQuestions?.length && DECLINES_OFFER.test(withoutCourtesy(text))) {
+    return { replies: [messages.offerDeclined] };
+  }
   // Cortesia antes da saudação: "oi, tudo bem?" recebe "Tudo ótimo"
   if (isCourtesy(text)) return { replies: [messages.courtesy(name)] };
   if (isGreeting(text)) return { replies: [messages.greeting(name)] };
   if (isThanks(text)) return { replies: [messages.thanks(name)] };
-  if (HUMAN_REQUEST.test(text)) {
+  if (isHumanRequest(text)) {
     session.state = 'com-atendente';
     session.consecutiveUncertain = 0;
     return { replies: [messages.handoff(name)], handoff: true };
@@ -214,17 +252,17 @@ export const layer4Commands: Layer = async (context) => {
   if (isVacationBooking(text, previousPrivateSubject(session) === 'vacation')) {
     return { replies: [messages.vacationBooking(nameUnlessOmitted)], privateQuestion: 'vacation' };
   }
-  const ownData =
-    (await answerOwnVacation(context, nameUnlessOmitted)) ??
-    (await answerOwnBenefit(context, nameUnlessOmitted)) ??
-    (await answerOwnPayment(context, nameUnlessOmitted));
+  const ownData = await answerOwnData(context, nameUnlessOmitted);
   if (ownData) return ownData;
   const citesTopic = mentionsTopic(text, undefined, knowledge.topicKeywords);
-  context.canQueryOwnData = canQueryOwnData(employee.id);
+  context.canQueryOwnData = canQueryOwnData();
   // Só com a fonte que responde sobre salário: sem ela, o exemplo sugerido não funcionaria
   const unrecognized = context.canQueryOwnData && !citesTopic ? findUnrecognizedPayment(text) : undefined;
   if (unrecognized) {
-    return { replies: [messages.ownDataOnly(unrecognized, nameUnlessOmitted)], topic: PERSONAL_DATA_TOPIC };
+    const reply = seemsAboutAnotherPerson(text)
+      ? messages.ownDataOnly(unrecognized, nameUnlessOmitted)
+      : messages.unclearPayment(nameUnlessOmitted);
+    return { replies: [reply], topic: PERSONAL_DATA_TOPIC };
   }
   // Não vira lacuna nem conta para o transbordo: a resposta é sempre a mesma.
   // Regra explícita, antes das camadas 6 e 7: a única exceção é a pergunta citar um tema da base

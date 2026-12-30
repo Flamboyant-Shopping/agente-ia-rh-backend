@@ -1,7 +1,13 @@
+import { employees } from '../data/loader.js';
+import { toEmploymentLinks } from './identity-rows.js';
+import { parsePhone } from './phone.js';
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  PhoneKey,
   RecentPayroll,
   RmAccess,
   RmResult,
@@ -20,6 +26,7 @@ export interface SimulatedRegistration {
   employeeId: string;
   companyCode: number;
   employeeNumber: string;
+  /** A que a identificação do perfil encontra (SIMULATED_PEOPLE) */
   isPrimary: boolean;
   vacation: RmResult<VacationPeriod[]>;
   benefits: RmResult<PayrollBenefits>;
@@ -249,33 +256,117 @@ export const SIMULATED_REGISTRATIONS: readonly SimulatedRegistration[] = [
   }),
 ];
 
-/** Chapa principal do perfil de demonstração, a usada no chat */
-export function simulatedEmployeeKey(employeeId: string): EmployeeKey | undefined {
-  const found = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employeeId);
-  return found && { companyCode: found.companyCode, employeeNumber: found.employeeNumber };
+/** Vínculo no cadastro simulado, com os códigos como estão no RM */
+export interface SimulatedLink {
+  employeeNumber: string;
+  /** CODSITUACAO: A, ativo; D, desligado; U, outros */
+  statusCode: string;
+  /** CODTIPO */
+  contractCode: string;
+  jobTitle: string;
 }
 
-const findRegistration = ({ companyCode, employeeNumber }: EmployeeKey) =>
+/** Pessoa do cadastro simulado, encontrada na identificação */
+export interface SimulatedPerson {
+  personCode: number;
+  name: string;
+  phone: string;
+  /** DD/MM/AAAA, como em employees.json */
+  birthDate: string;
+  cpfPrefix: string;
+  department: string;
+  companyName: string;
+  links: SimulatedLink[];
+}
+
+/** Tipo e cargo de cada perfil, como o RM os traz. Os dados da confirmação são os de employees.json */
+const PROFILE_JOBS: Record<string, Pick<SimulatedLink, 'contractCode' | 'jobTitle'>> = {
+  ana: { contractCode: 'N', jobTitle: 'ASSISTENTE DE CONSERVACAO' },
+  bruno: { contractCode: 'N', jobTitle: 'ANALISTA DE SISTEMAS' },
+  carla: { contractCode: 'O', jobTitle: 'COORDENADOR(A) DE ENGENHARIA' },
+  diego: { contractCode: 'T', jobTitle: 'ESTAGIARIO DE MARKETING' },
+};
+
+export const SIMULATED_PEOPLE: readonly SimulatedPerson[] = employees.flatMap((employee, index) => {
+  const primary = SIMULATED_REGISTRATIONS.find((entry) => entry.isPrimary && entry.employeeId === employee.id);
+  const job = PROFILE_JOBS[employee.id];
+  if (!employee.cadastrado || !primary || !job) return [];
+  return [
+    {
+      personCode: 9001 + index,
+      name: employee.nome.toLocaleUpperCase('pt-BR'),
+      phone: employee.telefone,
+      birthDate: employee.confirmacao.nascimento,
+      cpfPrefix: employee.confirmacao.digitosCpf,
+      department: employee.area,
+      companyName: employee.unidade,
+      links: [{ employeeNumber: primary.employeeNumber, statusCode: 'A', ...job }],
+    },
+  ];
+});
+
+/** A mesma regra das consultas: desligado e transferido ficam de fora, menos o prestador avulso */
+const isActive = ({ statusCode, contractCode }: SimulatedLink) =>
+  !['D', 'U'].includes(statusCode) || (statusCode === 'U' && contractCode === 'O');
+
+const hasPhone = ({ phone }: SimulatedPerson, { areaCode, lastDigits }: PhoneKey) => {
+  const own = parsePhone(phone);
+  return own?.areaCode === areaCode && own.lastDigits === lastDigits;
+};
+
+/** As linhas que a consulta do RM devolveria */
+const toRows = ({ personCode, name, department, companyName, links }: SimulatedPerson) =>
+  links.filter(isActive).map(({ employeeNumber, contractCode, jobTitle }) => ({
+    CODCOLIGADA: SIMULATED_COMPANY_CODE,
+    CHAPA: employeeNumber,
+    CODPESSOA: personCode,
+    NOME: name,
+    CODTIPO: contractCode,
+    CARGO: jobTitle,
+    SECAO: department,
+    COLIGADA: companyName,
+  }));
+
+const findSimulated = ({ companyCode, employeeNumber }: EmployeeKey) =>
   SIMULATED_REGISTRATIONS.find((entry) => entry.companyCode === companyCode && entry.employeeNumber === employeeNumber);
 
 export class SimulatedRmSource implements RmSource {
   readonly kind = 'simulated';
 
+  /** Os testes passam outras pessoas, para as situações que os perfis de demonstração não têm */
+  constructor(private readonly people: readonly SimulatedPerson[] = SIMULATED_PEOPLE) {}
+
+  async findRegistration(phone: PhoneKey): Promise<RmResult<number>> {
+    const count = this.people.filter((person) => hasPhone(person, phone)).flatMap(toRows).length;
+    return count === 0 ? NOT_FOUND : { status: 'ok', data: count };
+  }
+
+  async findEmploymentLinks(identity: IdentityKey): Promise<RmResult<EmploymentLink[]>> {
+    const [year, month, day] = identity.birthDate.split('-');
+    const rows = this.people
+      .filter((person) => hasPhone(person, identity))
+      .filter(({ birthDate, cpfPrefix }) => birthDate === `${day}/${month}/${year}` && cpfPrefix === identity.cpfPrefix)
+      .flatMap(toRows);
+    if (rows.length === 0) return NOT_FOUND;
+    const data = toEmploymentLinks(rows);
+    return data ? { status: 'ok', data } : { status: 'unavailable', reason: 'unexpected-format' };
+  }
+
   // Cópias: quem chamou pode alterar o resultado sem mudar os dados simulados
   async findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
-    return structuredClone(findRegistration(key)?.vacation ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.vacation ?? NOT_FOUND);
   }
 
   async findBenefits(key: EmployeeKey): Promise<RmResult<PayrollBenefits>> {
-    return structuredClone(findRegistration(key)?.benefits ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.benefits ?? NOT_FOUND);
   }
 
   async findPayment(key: EmployeeKey): Promise<RmResult<PaymentData>> {
-    return structuredClone(findRegistration(key)?.payment ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.payment ?? NOT_FOUND);
   }
 
   async findThirteenthSalary(key: EmployeeKey): Promise<RmResult<ThirteenthSalary>> {
-    return structuredClone(findRegistration(key)?.thirteenthSalary ?? NOT_FOUND);
+    return structuredClone(findSimulated(key)?.thirteenthSalary ?? NOT_FOUND);
   }
 
   async checkAccess(): Promise<RmAccess> {

@@ -42,6 +42,7 @@ nano .env
 | `KNOWLEDGE_SOURCE` | `database`: itens aprovados no banco, a fonte oficial (seção 11). `file` (padrão, também se faltar): `base.json` da imagem, só para emergência |
 | `KNOWLEDGE_COPY_MAX_AGE_HOURS` | Horas em que a base vale sem confirmação do banco. Se faltar, 72 |
 | `RM_*` | TOTVS RM, só para leitura (seção 13). Se faltarem, fica desligado |
+| `IDENTITY_SECRET` | Obrigatória com `RM_SOURCE=simulated`. Gere como na seção 13, antes de publicar |
 | `MODEL_CACHE_DIR` | Acrescente só se o modelo estiver fora de `/opt/agente-ia-rh/cache` |
 
 Se o `.env` já existe, só acrescente a senha que faltar, sem mudar a outra. Faça isso antes de qualquer comando do compose: sem as duas, todos param com erro. Mantenha o restante: o compose já define `HOST`, `PORT`, `NODE_ENV` e `DATABASE_URL`. Nunca envie o `.env` para o git.
@@ -596,24 +597,48 @@ O histórico guarda as versões do teste para sempre. A partir daí, a carga da 
 
 ## 13. Fonte do TOTVS RM
 
-A API pode consultar o RM no SQL Server, só para leitura. Hoje há quatro assuntos: férias, benefícios, pagamento e cadastro, e 13º. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
+A API pode consultar o RM no SQL Server, só para leitura. Ela identifica a pessoa pelo celular, pela data de nascimento e pelos 3 primeiros dígitos do CPF, e responde sobre quatro assuntos: férias, benefícios, pagamento e cadastro, e 13º. **O chat só usa a fonte simulada:** o painel ainda não tem login, então dado real não pode chegar a ele.
 
 | `RM_SOURCE` | O que faz | No chat |
 | --- | --- | --- |
-| `none` (padrão) | Desligada | Como sempre: orienta a procurar o DP ou diz que não tem a informação |
-| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Responde sobre as próprias férias, os próprios benefícios, o próprio pagamento e cadastro e o próprio 13º (passo 6) |
+| `none` (padrão) | Desligada | Identifica pela lista fictícia. Nas perguntas pessoais, orienta a procurar o DP ou diz que não tem a informação |
+| `simulated` | Pessoas fictícias, na coligada 99, sem conexão | Identifica pelo cadastro simulado e responde sobre as próprias férias, os próprios benefícios, o próprio pagamento e cadastro e o próprio 13º (passo 6) |
 | `sqlserver` | Banco do RM | Igual a `none`: nenhuma consulta |
+
+### Gerar a IDENTITY_SECRET antes de publicar
+
+Com `RM_SOURCE=simulated`, a API não sobe sem a `IDENTITY_SECRET`, de pelo menos 32 caracteres. O servidor `gfl-shf-vm093` já usa `simulated`: **a chave precisa estar no `.env` antes da publicação desta versão.** Com ela, o banco e o log guardam um código no lugar do telefone e da pessoa.
+
+No servidor, na pasta do back-end. O comando grava a chave sem mostrá-la e não faz nada se ela já existir:
+
+```bash
+grep -q '^IDENTITY_SECRET=.' .env || printf '\nIDENTITY_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+grep -cE '^IDENTITY_SECRET=.{32,}$' .env      # esperado: 1. Mostra só a quantidade de linhas
+```
+
+- Cada ambiente tem a sua. Não copie a do servidor para a sua máquina nem para a produção.
+- Não troque sem necessidade: conversas, bloqueios, lacunas e alertas já gravados deixam de ser ligados à pessoa, e quem estava bloqueado é liberado.
+- O mesmo acontece, uma vez, com os registros de antes desta versão, que têm o id do perfil (`ana`, `bruno`).
+- O `rm:check` não usa a chave.
+
+### Ligar o RM
 
 **Antes de ligar**, peça a quem administra o SQL Server:
 
-- um usuário só para este sistema, com `SELECT` apenas em `dbo.PFUFERIAS`, `dbo.PFUFERIASPER`, `dbo.PFFINANC`, `dbo.PFMOVTEMP`, `dbo.PPARAM`, `dbo.PEVENTO`, `dbo.PFUNC`, `dbo.PFPERFF` e `dbo.GBANCO`, sem nenhum papel de escrita;
-- em produção, o `SELECT` só nas colunas usadas, e não na tabela inteira. É mais importante na `PFUNC`, que tem outros dados pessoais. Dela, a consulta usa `CODCOLIGADA`, `CHAPA`, `DATAADMISSAO`, `SALARIO`, `CODTIPO`, `CODRECEBIMENTO` e `CODBANCOPAGTO`. As colunas das outras tabelas estão nos SQLs de `src/rm/query-catalog.ts`. Depois de restringir, repita os passos 2 e 3 com os quatro assuntos;
+- um usuário só para este sistema, com `SELECT` apenas em `dbo.PFUFERIAS`, `dbo.PFUFERIASPER`, `dbo.PFFINANC`, `dbo.PFMOVTEMP`, `dbo.PPARAM`, `dbo.PEVENTO`, `dbo.PFUNC`, `dbo.PFPERFF`, `dbo.GBANCO`, `dbo.PPESSOA`, `dbo.PFUNCAO`, `dbo.PSECAO` e `dbo.GCOLIGADA`, sem nenhum papel de escrita;
+- em produção, o `SELECT` só nas colunas usadas, e não na tabela inteira. É mais importante na `PFUNC` e na `PPESSOA`, que têm outros dados pessoais. Da `PFUNC`, as consultas usam `CODCOLIGADA`, `CHAPA`, `DATAADMISSAO`, `SALARIO`, `CODTIPO`, `CODRECEBIMENTO`, `CODBANCOPAGTO`, `CODPESSOA`, `NOME`, `CODSITUACAO`, `CODFUNCAO` e `CODSECAO`. Da `PPESSOA`, `CODIGO`, `DTNASCIMENTO`, `CPF`, `TELEFONE1`, `TELEFONE2` e `TELEFONE3`. As colunas das outras tabelas estão nos SQLs de `src/rm/query-catalog.ts`. Depois de restringir, repita os passos 2 e 3 com os quatro assuntos;
 - a liberação da porta do banco para o servidor da API;
 - a informação sobre o certificado do SQL Server: se ele é reconhecido ou foi gerado pelo próprio servidor.
 
-**Se o usuário foi criado antes da consulta de pagamento**, peça também o `SELECT` em `dbo.PFUNC`, `dbo.PFPERFF` e `dbo.GBANCO` antes de publicar esta versão (e em `dbo.PEVENTO`, se ele for anterior à de benefícios). A conferência de acesso cobre todas as tabelas de uma vez: sem uma dessas leituras, ela falha com `access-check-failed`, e férias e benefícios também param. Depois da liberação, repita o passo 2.
+**Em produção, se o usuário já existir**, peça a leitura das tabelas que faltarem antes de publicar esta versão. As da identificação são `dbo.PPESSOA`, `dbo.PFUNCAO`, `dbo.PSECAO` e `dbo.GCOLIGADA`; o usuário do RM de teste já as lê. A conferência de acesso cobre todas as tabelas de uma vez: sem uma dessas leituras, ela falha com `access-check-failed`, e todos os assuntos param. Depois da liberação, repita o passo 2.
 
-**Pendência da etapa 7.6 (identificação): desligados e transferidos.** A consulta de pagamento não traz a situação da pessoa. Quem foi desligado continuaria somando tempo de trabalho, e, em uma transferência, a data de admissão pode ser só a da empresa atual. Enquanto a 7.6 não existir, a trava de dados reais continua fechada: o chat não usa `sqlserver`.
+**Desligados e transferidos.** A identificação só aceita vínculo ativo, e a chapa das consultas vem dela: desligado não passa, e transferido usa o vínculo atual. O prestador avulso é a exceção e passa como PJ. Em uma transferência, a data de admissão ainda pode ser só a da empresa atual: confira no RM antes de liberar dados reais.
+
+**Dados reais continuam bloqueados.** O chat não usa `sqlserver` enquanto o painel não tiver login.
+
+**Pendência da etapa 7.7.** Os dados ligados ao salário (salário, totais, INSS, Imposto de Renda, FGTS, banco, assiduidade e 13º) vão exigir uma confirmação de identidade feita há no máximo 30 minutos, mesmo dentro das 24 horas. Ainda não está implementado: o horário da última confirmação já fica guardado para isso, em memória.
+
+**Telefone no cadastro.** A consulta só acha celular com DDD e 9 dígitos, 11 no total. Quem está no RM com o número em outro formato, por exemplo com o 55 na frente, não é encontrado e precisa atualizar o cadastro.
 
 **1. Preencher o `.env`** do servidor, ainda com `RM_SOURCE=none`:
 
@@ -624,6 +649,8 @@ A API pode consultar o RM no SQL Server, só para leitura. Hoje há quatro assun
 | `RM_DB_ENCRYPT` | Se faltar, `true`: conexão cifrada |
 | `RM_DB_TRUST_SERVER_CERTIFICATE` | Se faltar, `false`: o certificado precisa ser reconhecido. Com `true`, qualquer um é aceito, e a API não tem como saber se o servidor é o certo. Use só na rede interna |
 | `RM_TIMEOUT_MS` | Se faltar, 5000. Vale para abrir a conexão e para cada consulta |
+| `RM_VERIFICATION_TTL_HOURS` | Se faltar, 24. Horas em que a identificação pelo RM vale; no máximo 168. Depois, o agente pede os dados de novo |
+| `IDENTITY_SECRET` | Obrigatória com `simulated`: veja acima |
 
 **2. Conferir antes de ligar.** O comando roda num contêiner à parte, com a fonte ligada só para ele:
 
@@ -651,6 +678,14 @@ Sem mais nada, mostra as férias. Para os benefícios da última folha paga, acr
 - **`não mostrado`, em `thirteenth-salary`:** a folha não diz se é a 1ª ou a 2ª parcela, a mesma parcela aparece em duas folhas, falta o valor líquido, ou créditos menos descontos não dá esse valor.
 - **`sem pagamento em novembro ou dezembro`, em `thirteenth-salary`:** a consulta só vê esses dois meses. A 1ª parcela pode ter sido paga antes, por exemplo com as férias.
 
+**Conferir a identificação.** Este comando pergunta o celular, o nascimento e os 3 dígitos do CPF, sem mostrar o que é digitado, e precisa de um terminal: por isso, sem o `-T`. Nunca ponha esses dados no comando, porque ficariam no histórico do terminal.
+
+```bash
+docker compose run --rm --no-deps -e RM_SOURCE=sqlserver agente-rh-api node dist/scripts/check-rm.js identity; echo "saída: $?"
+```
+
+Esperado: `Reconhecido.`, a quantidade de vínculos ativos e, de cada um, o contrato e o nível. Nunca mostra nome, chapa, telefone nem CPF. `não definido` quer dizer que o tipo de contrato ou o cargo não está nas listas de `src/rm/employee-profile.ts`: o agente não aplica a essa pessoa as regras que dependem dele. Confira também alguém desligado: esperado, `Não reconhecido`.
+
 Em `payment`, compare com a tela pelo menos um mensalista, um horista e um contrato que não seja N nem R. Em `thirteenth-salary`, compare alguém com as duas parcelas, alguém só com uma e alguém que recebeu a 1ª com as férias.
 
 **4. Ligar.** Ponha `RM_SOURCE=sqlserver` no `.env`:
@@ -665,14 +700,31 @@ O `lastQueryOk` mostra se a última consulta **da API** deu certo. Fica `null` a
 
 **5. Desligar.** Ponha `RM_SOURCE=none` no `.env` e rode `docker compose up -d --no-deps agente-rh-api`. Os outros dados podem ficar. Para tirar o acesso de vez, apague a senha do `.env` e peça a remoção do usuário no SQL Server.
 
-**6. Testar as férias, os benefícios e o pagamento no simulador.** Ponha `RM_SOURCE=simulated` no `.env` e suba a API de novo. Na sua máquina, sem mexer no `.env`, pare o `npm run dev` e rode:
+**6. Testar a identificação e os dados pessoais no simulador.** Ponha `RM_SOURCE=simulated` no `.env`, com a `IDENTITY_SECRET`, e suba a API de novo. Na sua máquina, sem mexer no `.env`, pare o `npm run dev` e rode os comandos abaixo. A chave é nova a cada vez e só serve para este teste:
 
 ```powershell
+$env:IDENTITY_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
 $env:RM_SOURCE = 'simulated'; npm run dev
-# Ao terminar, pare com Ctrl+C e rode: Remove-Item Env:RM_SOURCE
+# Ao terminar, pare com Ctrl+C e rode: Remove-Item Env:RM_SOURCE, Env:IDENTITY_SECRET
 ```
 
-Identifique-se com cada perfil e pergunte "quantos dias de férias eu tenho?". Todas as respostas são da camada 4, sem IA:
+**Identificação.** Reinicie a conversa de cada perfil e escreva "oi". Os dados fictícios de cada um estão em `src/data/employees.json`:
+
+| Perfil | Ação | Esperado |
+| --- | --- | --- |
+| Todos os cadastrados | "oi" | Pede a data de nascimento e os 3 dígitos do CPF, sem dizer nenhum nome. É igual com `none` e `sqlserver` |
+| Não cadastrado | "oi" | "Não encontrei o seu número no nosso cadastro" |
+| Ana | Os dados dela | "Obrigado, Ana! Dados confirmados." |
+| Bruno | "qual o valor do vale?" antes dos dados e, depois, os dados | A confirmação e a resposta do vale, no mesmo balão |
+| Carla | "31/02/1985, 547" e, depois, os dados certos | "Você ainda tem 2 tentativas" e, depois, a confirmação |
+| Diego | Os dados dele | É identificado normalmente. Só as consultas aos dados dele encontram o RM fora do ar |
+| Bruno, em conversa nova | Dados errados, três vezes | Bloqueio de 30 minutos. Para liberar, use o desbloqueio da demonstração |
+
+Com o banco ligado, identifique-se com a Ana, faça uma pergunta, reinicie a API e escreva de novo na mesma conversa. Esperado: pede os dados outra vez e, depois deles, a conversa continua. Isso acontece em todo reinício, porque a identificação fica só na memória.
+
+Duas pessoas com os mesmos dados, mais de um vínculo, desligado, prestador avulso, cargo não definido e RM fora do ar na própria identificação não aparecem em nenhum perfil: estão só nos testes.
+
+**Férias.** Identifique-se com cada perfil e pergunte "quantos dias de férias eu tenho?". Todas as respostas são da camada 4, sem IA:
 
 | Perfil | Esperado |
 | --- | --- |
@@ -680,7 +732,7 @@ Identifique-se com cada perfil e pergunte "quantos dias de férias eu tenho?". T
 | Bruno | Dois períodos: um completo, "Para marcar: 30 dias", e um em andamento, "Acumulados até 30/11/2026: 10 dias" |
 | Carla | Não encontrou período de férias; orienta a escrever "atendente" |
 | Diego | Não conseguiu consultar agora; sugere tentar de novo ou escrever "atendente" |
-| Não cadastrado | Não passa da identificação: nenhuma consulta |
+| Não cadastrado | Não passa da identificação: o RM só confere se o celular está no cadastro |
 
 Depois, com a Ana:
 
@@ -721,6 +773,7 @@ O período não calculado, por exemplo por faltas a conferir, não aparece em ne
 | "quanto eu pago no plano odontológico?" | Seu plano, R$ 87,65 | Seu plano, R$ 87,65, e dependentes, R$ 175,30 |
 | "quanto recebi de assiduidade?" | R$ 213,45 | "não encontrei assiduidade na sua folha" |
 | "eu tenho seguro de vida?" | "consta na sua folha", sem valor | "não encontrei seguro de vida na sua folha" |
+| "Qual foi o desconto do segura de vida no meu último salário?" | "consta na sua folha de novembro de 2026, mas eu não mostro o valor por aqui" | "não encontrei seguro de vida na sua folha" |
 
 Com a Carla, as que consultam respondem "não encontrei … em uma folha recente", e a lista, "não encontrei benefícios em uma folha recente". Com o Diego, "Não consegui consultar … agora". "Meu vale" e "quanto é o meu vale?" recebem a pergunta "qual vale" em todos os perfis.
 
@@ -750,7 +803,7 @@ A folha antiga e os lançamentos zerados não aparecem em nenhum perfil. Para ve
 | "em qual banco eu recebo?" | Banco Fictício de Teste | O mesmo |
 | "qual é a minha agência e a minha conta?" | "por segurança, eu não mostro agência nem conta", sem consulta | O mesmo |
 | "há quanto tempo eu trabalho aqui?" | Admissão em 01/12/2021 e o tempo até hoje, em anos e meses | Admissão em 01/08/2023 e o tempo até hoje |
-| "quanto eu recebi de 13º?", "quanto vou receber de 13º?", "quando sai o meu décimo terceiro?" e "já caiu a segunda parcela do meu 13º?" | 13º de 2026: 1ª parcela R$ 1.067,25, paga em 19/11/2026, e "2ª parcela: ainda não aparece no sistema" | 13º de 2026: 1ª parcela R$ 1.444,00, paga em 19/11/2026, e 2ª parcela R$ 1.208,39, paga em 18/12/2026 |
+| "quanto eu recebi de 13º?", "quanto vou receber de 13º?", "quando sai o meu décimo terceiro?", "quando sai o 13º salário?" e "já caiu a segunda parcela do meu 13º?" | 13º de 2026: 1ª parcela R$ 1.067,25, paga em 19/11/2026, e "2ª parcela: ainda não aparece no sistema" | 13º de 2026: 1ª parcela R$ 1.444,00, paga em 19/11/2026, e 2ª parcela R$ 1.208,39, paga em 18/12/2026 |
 
 A partir de janeiro de 2027, a resposta do 13º também diz "O 13º de 2027 ainda não aparece no sistema."
 
@@ -764,14 +817,29 @@ Depois, com a Ana, confira o que não consulta o RM:
 | --- | --- |
 | "qual é o salário do João?" | "por segurança, eu só mostro os seus próprios dados", com a sugestão "qual é o meu salário?" |
 | "quanto o João paga de INSS?" | O mesmo, com a sugestão sobre o INSS |
-| "quanto o João recebeu de 13º?" e "quando sai o 13º salário?" | O mesmo, com a sugestão "quanto eu recebi de 13º?" |
+| "quanto o João recebeu de 13º?" | O mesmo, com a sugestão "quanto eu recebi de 13º?" |
+| "quanto o meu salário rendeu?" | "não entendi bem o que você quer ver", com duas perguntas de exemplo |
 | "quero ver o meu holerite" | "eu ainda não consulto holerite, banco de horas…" |
 | "como é calculado o INSS da minha folha?" | "Ainda não tenho essa informação" |
 | "quanto eu ganho de vale refeição?" | A resposta de benefícios, que consulta o RM |
 
+**Conversas com mais de um assunto.** Reinicie a conversa de cada perfil e envie as mensagens na ordem:
+
+| Perfil | Mensagem | Esperado |
+| --- | --- | --- |
+| Bruno | "oi", os dados dele e "quanto é o meu vale transporte?" | Entregue R$ 387,20 e desconto R$ 173,28 |
+| Bruno | "E refeição?" | Vale refeição R$ 366,60 |
+| Bruno | "E alimentação separado de refeição?" | Os dois valores e o total, R$ 1.222,00 |
+| Bruno | "e o INSS?", "e as férias?" e "e o 13º?" | R$ 235,61, as férias e as parcelas do 13º |
+| Bruno | "E o do João?" | Nenhum dado do RM |
+| Ana | "oi", "Qual é o meu salário?", "Qual é o valor do meu vale?" e "Vale" | O pedido dos dados, em todas |
+| Ana | Dados errados | "Você ainda tem 2 tentativas" |
+| Ana | Os dados dela | "Obrigado, Ana! Dados confirmados. Qual vale você quer consultar: alimentação, refeição ou transporte? Você também perguntou sobre salário. Quer que eu responda?" |
+| Ana | "Sim" | O salário, R$ 2.134,50 |
+
 Horista, outros contratos, folha antiga, totais que não fecham e 13º que não dá para mostrar com segurança não aparecem em nenhum perfil: estão só nos testes.
 
-Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem como ela escreveu, com CPF, telefone e datas mascarados. No lugar das respostas, o esperado é "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados." e os textos parecidos de benefícios e de pagamento e cadastro, sem nenhum valor:
+Com o banco ligado, confira o que ficou gravado. As perguntas da pessoa aparecem como ela escreveu, com CPF, telefone e datas mascarados. No lugar das respostas, o esperado é "Informações de férias consultadas no RM. Por segurança, os valores não ficam gravados." e os textos parecidos de benefícios e de pagamento e cadastro, sem nenhum valor. O nome da pessoa aparece como `[NOME]`:
 
 ```bash
 docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh -c "SELECT author, text FROM messages ORDER BY created_at DESC LIMIT 10;"
@@ -784,6 +852,8 @@ docker compose exec -T agente-rh-db psql -U agente_rh -d agente_rh -c "SELECT au
 | Situação | O que acontece |
 | --- | --- |
 | Falta algum dado obrigatório | A API não sobe, e `docker compose logs agente-rh-api` mostra o nome da variável. Preencha ou volte para `none` |
+| Falta a `IDENTITY_SECRET`, ou ela tem menos de 32 caracteres | Com `simulated`, a API não sobe, e o log mostra o nome da variável, sem o valor. Gere a chave como no começo desta seção e rode `docker compose up -d` |
+| RM fora do ar na identificação | O agente avisa, pede para tentar em alguns minutos e não conta como tentativa errada |
 | RM fora do ar | A API continua. A consulta responde "indisponível" e só tenta conectar de novo depois de 30 segundos |
 | O usuário pode gravar, ou não dá para conferir | Nada é consultado, e o log mostra `can-write` ou `access-check-failed`. Confere de novo depois de 30 segundos, sem reiniciar |
 | Permissão alterada com a API no ar | A conferência é feita a cada conjunto de conexões aberto, e não a cada consulta. Depois de mudar as permissões do usuário, rode `docker compose restart agente-rh-api` |

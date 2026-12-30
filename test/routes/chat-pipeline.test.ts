@@ -43,11 +43,12 @@ describe('camada 2: identificação', () => {
     expect(saida.respostas[0]).toContain('exclusivo para colaboradores');
   });
 
-  it('1ª mensagem do Bruno pede confirmação', async () => {
+  it('1ª mensagem do Bruno pede confirmação, sem dizer o nome', async () => {
     const saida = await enviar('bruno', 'oi');
     expect(saida.camada).toBe(2);
     expect(saida.estadoSessao).toBe('aguardando-confirmacao');
-    expect(saida.respostas[0]).toContain('Bruno');
+    expect(saida.respostas[0]).toContain('preciso confirmar quem é você');
+    expect(saida.respostas[0]).not.toContain('Bruno');
   });
 
   it('confirmação errada 3 vezes bloqueia e gera alerta', async () => {

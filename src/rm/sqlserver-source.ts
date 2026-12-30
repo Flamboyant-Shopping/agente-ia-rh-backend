@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { dayInSaoPaulo } from '../pipeline/budget.js';
 import { toPayrollBenefits } from './benefit-rows.js';
+import { toEmploymentLinks, toRegistrationCount } from './identity-rows.js';
 import { toPaymentData } from './payment-rows.js';
-import { ACCESS_CHECK_ROWS,WRITE_PERMISSIONS, type RmQueryName, type RmQueryValues } from './query-catalog.js';
+import { ACCESS_CHECK_ROWS, WRITE_PERMISSIONS, type RmQueryName, type RmQueryValues } from './query-catalog.js';
 import {
   connectSqlServer,
   RmConnectionError,
@@ -12,8 +13,11 @@ import {
 } from './rm-connection.js';
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  PhoneKey,
   RmAccess,
   RmResult,
   RmSource,
@@ -101,6 +105,16 @@ export class SqlServerRmSource implements RmSource {
     private readonly settings: SqlServerSettings,
     private readonly connect: RmConnectionFactory = connectSqlServer,
   ) {}
+
+  async findRegistration({ areaCode, lastDigits }: PhoneKey): Promise<RmResult<number>> {
+    const result = await this.query('registration', { areaCode, lastDigits }, toRegistrationCount);
+    // A consulta conta: sempre vem uma linha
+    return result.status === 'ok' && result.data === 0 ? { status: 'not-found' } : result;
+  }
+
+  async findEmploymentLinks({ areaCode, lastDigits, birthDate, cpfPrefix }: IdentityKey): Promise<RmResult<EmploymentLink[]>> {
+    return this.query('employmentLinks', { areaCode, lastDigits, birthDate, cpfPrefix }, toEmploymentLinks);
+  }
 
   async findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>> {
     if (!isSearchable(key)) return { status: 'not-found' };

@@ -22,13 +22,17 @@ export interface RegisteredEmployee {
   telefone: string;
   cadastrado: true;
   cargo: string;
-  nivel: Level;
-  contrato: ContractType;
+  /** Ausente quando o cargo do RM não diz o nível: nenhum item restrito por nível vale */
+  nivel?: Level;
+  /** Ausente quando o RM traz outro tipo, ou vínculos com contratos diferentes */
+  contrato?: ContractType;
   area: string;
   unidade: string;
   /** Dados pedidos na identificação; nunca devem sair pela API */
   confirmacao: { nascimento: string; digitosCpf: string };
   ficticio: true;
+  /** Identificado pelo RM: o nome não pode ir para o banco (security/own-name.ts) */
+  isFromRm?: true;
 }
 
 /** Número que não pertence a nenhum colaborador: não tem perfil */
@@ -38,9 +42,13 @@ export interface UnregisteredEmployee {
   telefone: string;
   cadastrado: false;
   ficticio: true;
+  /** Identificação pelo RM ainda não confirmada: pode ser um colaborador, mas os dados dele não são conhecidos */
+  isPending?: true;
 }
 
 export type Employee = RegisteredEmployee | UnregisteredEmployee;
+
+export const isPendingEmployee = (employee: Employee): boolean => !employee.cadastrado && employee.isPending === true;
 
 /** Quem pode receber um item. Campo ausente = todos. */
 export interface Audience {

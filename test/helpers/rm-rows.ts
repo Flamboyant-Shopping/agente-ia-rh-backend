@@ -77,6 +77,22 @@ export const secondInstallmentRow = (changes: Record<string, unknown> = {}) => (
   ...changes,
 });
 
+/** Vínculos com o celular: a única linha da consulta */
+export const registrationRow = (count: unknown = 1) => ({ QTD_VINCULOS: count });
+
+/** Vínculo de uma pessoa fictícia que confirmou os dados */
+export const employmentLinkRow = (changes: Record<string, unknown> = {}) => ({
+  CODCOLIGADA: 99,
+  CHAPA: '00101',
+  CODPESSOA: 9001,
+  NOME: 'PESSOA FICTICIA DE TESTE',
+  CODTIPO: 'N',
+  CARGO: 'ANALISTA DE TESTE',
+  SECAO: 'SECAO FICTICIA',
+  COLIGADA: 'EMPRESA FICTICIA',
+  ...changes,
+});
+
 /** Conferência de acesso com todas as respostas negativas, menos a trocada */
 export const accessRows = (changedIndex?: number, result: unknown = 1) =>
   Array.from({ length: ACCESS_CHECK_ROWS }, (_, index) => ({

@@ -10,3 +10,13 @@ export const sqlDay = z
   .date()
   .refine((value) => value.getTime() % DAY_MS === 0)
   .transform((value) => value.toISOString().slice(0, 10));
+
+/** DD/MM/AAAA para YYYY-MM-DD; undefined fora do formato ou se o dia não existe (31/02) */
+export function isoDay(date: string): string | undefined {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
+  if (!match) return undefined;
+  const [, day, month, year] = match;
+  const iso = `${year}-${month}-${day}`;
+  const time = new Date(`${iso}T00:00:00.000Z`);
+  return !Number.isNaN(time.getTime()) && time.toISOString().startsWith(iso) ? iso : undefined;
+}

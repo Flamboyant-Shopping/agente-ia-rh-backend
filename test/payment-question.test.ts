@@ -5,6 +5,7 @@ import { normalizeText } from '../src/pipeline/normalize.js';
 import {
   findOwnPaymentQuestion,
   findUnrecognizedPayment,
+  seemsAboutAnotherPerson,
   type PaymentQuestion,
   type SuggestedPayment,
 } from '../src/pipeline/payment-question.js';
@@ -70,6 +71,11 @@ describe('pergunta sobre o próprio pagamento e cadastro', () => {
     ['thirteenth-salary', 'qual foi o valor da primeira e da segunda parcela do meu 13º?'],
     ['thirteenth-salary', 'bom dia, queria saber qual é o valor do meu 13º, por favor'],
     ['thirteenth-salary', 'quero ver o meu 13º'],
+    // Sem a primeira pessoa, só a frase inteira
+    ['thirteenth-salary', 'quando sai o 13º?'],
+    ['thirteenth-salary', 'quando cai o 13º?'],
+    ['thirteenth-salary', 'quando sai o 13º salário?'],
+    ['thirteenth-salary', 'bom dia, quando vai cair o décimo terceiro?'],
   ])('%s: "%s", com e sem acento', (question, message) => {
     for (const written of [message, withoutAccents(message)]) {
       expect(questionOf(written)).toBe(question);
@@ -95,7 +101,7 @@ describe('pergunta sobre o próprio pagamento e cadastro', () => {
     'qual é o salário do meu gestor?',
     // Outros assuntos
     // 13º: regra geral, outra pessoa, outro ano, junto com outro assunto e o dia 13
-    'quando sai o 13º salário?',
+    'e quando sai o 13º?',
     'quando cai a segunda parcela do décimo terceiro?',
     'como é calculado o meu 13º?',
     'tenho direito ao 13º?',
@@ -133,7 +139,8 @@ describe('pergunta sobre o próprio pagamento e cadastro', () => {
 
 describe('pergunta que cita o assunto e não foi reconhecida', () => {
   it.each<[SuggestedPayment, string]>([
-    ['thirteenth-salary', 'quando sai o 13º salário?'],
+    ['thirteenth-salary', 'quando sai o 13º da Maria?'],
+    ['thirteenth-salary', 'quando cai a segunda parcela do décimo terceiro?'],
     ['thirteenth-salary', 'quanto o João recebeu de 13º?'],
     ['thirteenth-salary', 'como funciona o décimo terceiro?'],
     ['salary', 'qual é o salário do João?'],
@@ -174,6 +181,34 @@ describe('pergunta que cita o assunto e não foi reconhecida', () => {
   ])('"%s" tem outro caminho', (message) => {
     expect(unrecognizedOf(message)).toBeUndefined();
     expect(unrecognizedOf(withoutAccents(message))).toBeUndefined();
+  });
+
+  it.each([
+    [true, 'qual é o salário do João?'],
+    [true, 'eu queria saber o salário do João'],
+    [true, 'quanto o João recebeu de 13º?'],
+    [true, 'qual é o imposto de renda da Maria?'],
+    [true, 'qual é o salário do meu gestor?'],
+    [true, 'qual é o salário da minha esposa?'],
+    [true, 'quando cai o salário dela?'],
+    [false, 'quanto eu ganho na loja?'],
+    [false, 'quanto o meu salário rendeu?'],
+    [false, 'o que veio a mais no meu pagamento?'],
+    [false, 'quais são os meus descontos?'],
+    [false, 'quando cai o salário?'],
+    [false, 'como funciona o décimo terceiro?'],
+  ])('parece ser sobre outra pessoa (%s): "%s"', (expected, message) => {
+    expect(seemsAboutAnotherPerson(normalizeText(message))).toBe(expected);
+    expect(seemsAboutAnotherPerson(normalizeText(withoutAccents(message)))).toBe(expected);
+  });
+
+  it('as perguntas sugeridas a quem não foi entendido são reconhecidas', () => {
+    const text = messages.unclearPayment('Ana');
+    expect(text).toBe(
+      'Ana, não entendi bem o que você quer ver. Você pode perguntar, por exemplo: "quanto eu recebi no último pagamento?" ou "qual é o meu salário?" Se preferir, escreva "atendente" que eu chamo uma pessoa da equipe de Pessoas para falar com você.',
+    );
+    const suggested = [...text.matchAll(/"([^"]+\?)"/g)].map(([, question]) => questionOf(question));
+    expect(suggested).toEqual(['last-payment', 'salary']);
   });
 
   it('a pergunta sugerida em cada texto é reconhecida, no assunto certo', () => {

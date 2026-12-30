@@ -1,11 +1,16 @@
+import type { ContractType, Level } from '../domain/types.js';
+
 // Contrato da fonte do TOTVS RM, só para leitura. O chat só a usa por chat-source.ts, e o Claude nunca recebe nada dela.
 // Um assunto novo entra com um método em RmSource, uma consulta em query-catalog.ts e a tradução das linhas dele.
 
 /** none: desligada; simulated: pessoas fictícias; sqlserver: banco do RM */
 export type RmSourceKind = 'none' | 'simulated' | 'sqlserver';
 
-/** Assuntos consultados, para o log */
-export type RmSubject = 'vacation' | 'benefits' | 'payment' | 'thirteenth-salary';
+/** Assuntos com os dados da pessoa */
+export type RmDataSubject = 'vacation' | 'benefits' | 'payment' | 'thirteenth-salary';
+
+/** Tudo o que é consultado, para o log. registration: o celular está no cadastro; identity: os dados conferem */
+export type RmSubject = RmDataSubject | 'registration' | 'identity';
 
 /** Motivo da falha, sem nenhum dado: pode ir para o log */
 export type RmUnavailableReason =
@@ -148,6 +153,34 @@ export interface EmployeeKey {
   employeeNumber: string;
 }
 
+/** Celular (phone.ts) */
+export interface PhoneKey {
+  areaCode: string;
+  /** Os 8 últimos dígitos, sem o 9 da frente */
+  lastDigits: string;
+}
+
+/** Celular e dados da confirmação */
+export interface IdentityKey extends PhoneKey {
+  /** YYYY-MM-DD */
+  birthDate: string;
+  /** 3 primeiros dígitos do CPF */
+  cpfPrefix: string;
+}
+
+/** Vínculo ativo de quem confirmou os dados. Fica só em memória: nada daqui vai para banco, log ou API */
+export interface EmploymentLink extends EmployeeKey {
+  /** Código da pessoa: igual em todos os vínculos dela */
+  personCode: string;
+  name: string;
+  /** Null: não definido (employee-profile.ts) */
+  contractType: ContractType | null;
+  level: Level | null;
+  jobTitle: string | null;
+  department: string | null;
+  companyName: string | null;
+}
+
 /** Situação do acesso, para o comando rm:check */
 export type RmAccess =
   | { status: 'read-only'; databaseName: string }
@@ -158,6 +191,10 @@ export type RmAccess =
 
 export interface RmSource {
   readonly kind: RmSourceKind;
+  /** Quantidade de vínculos ativos com o celular. not-found: nenhum */
+  findRegistration(phone: PhoneKey): Promise<RmResult<number>>;
+  /** Vínculos ativos com o celular, o nascimento e os dígitos do CPF. not-found: os dados não conferem */
+  findEmploymentLinks(identity: IdentityKey): Promise<RmResult<EmploymentLink[]>>;
   /** Períodos do mais antigo para o mais novo */
   findVacationPeriods(key: EmployeeKey): Promise<RmResult<VacationPeriod[]>>;
   /** not-found: não há folha, ou a última não tem nenhum dos benefícios consultados. A consulta não diferencia os dois */
@@ -172,6 +209,14 @@ export interface RmSource {
 /** Fonte desligada (RM_SOURCE=none) */
 export class NoRmSource implements RmSource {
   readonly kind = 'none';
+
+  async findRegistration(): Promise<RmResult<number>> {
+    return { status: 'unavailable', reason: 'not-configured' };
+  }
+
+  async findEmploymentLinks(): Promise<RmResult<EmploymentLink[]>> {
+    return { status: 'unavailable', reason: 'not-configured' };
+  }
 
   async findVacationPeriods(): Promise<RmResult<VacationPeriod[]>> {
     return { status: 'unavailable', reason: 'not-configured' };

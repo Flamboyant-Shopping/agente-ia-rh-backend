@@ -1,4 +1,4 @@
-import type { Benefit, RequestedBenefits } from '../pipeline/benefit-question.js';
+import type { Benefit, QueriedBenefits, RequestedBenefits } from '../pipeline/benefit-question.js';
 import { messages } from '../pipeline/messages.js';
 import type { PayrollBenefits, RecentPayroll, RmResult } from './rm-source.js';
 
@@ -130,14 +130,19 @@ function replyTo(payroll: RecentPayroll, benefits: RequestedBenefits, month: str
 /** Sem o nome quando a resposta vai no mesmo balão da confirmação, que já chama a pessoa por ele */
 export function toBenefitReply(
   result: RmResult<PayrollBenefits>,
-  benefits: RequestedBenefits,
+  question: QueriedBenefits,
   name?: string,
 ): BenefitReply {
+  const benefits: RequestedBenefits = question === 'life-insurance-amount' ? ['life-insurance'] : question;
   if (result.status === 'unavailable') return { text: texts.unavailable(benefits), hasData: false };
   const withClosing = (text: string) => `${text}\n\n${texts.closing}`;
   if (result.status === 'not-found') return { text: withClosing(texts.notFound(benefits, name)), hasData: false };
   const { data } = result;
   if (data.payrollStatus === 'stale') return { text: withClosing(texts.stalePayroll), hasData: false };
-  const { text, hasData } = replyTo(data, benefits, formatPayrollMonth(data), name);
+  const month = formatPayrollMonth(data);
+  if (question === 'life-insurance-amount' && data.hasLifeInsurance) {
+    return { text: withClosing(texts.lifeInsuranceAmount(month, name)), hasData: true };
+  }
+  const { text, hasData } = replyTo(data, benefits, month, name);
   return { text: withClosing(text), hasData };
 }

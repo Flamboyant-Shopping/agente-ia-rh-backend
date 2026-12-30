@@ -1,31 +1,35 @@
 import { formatMoney } from './benefit-reply.js';
+import { parsePhone } from './phone.js';
 import type {
   EmployeeKey,
+  EmploymentLink,
+  IdentityKey,
   PaymentData,
   PayrollBenefits,
+  RmDataSubject,
   RmResult,
   RmSource,
-  RmSubject,
   RmUnavailableReason,
   ThirteenthInstallment,
   ThirteenthSalary,
   VacationCalculationStatus,
   VacationPeriod,
 } from './rm-source.js';
+import { isoDay } from './sql-day.js';
 import { formatDate } from './vacation-reply.js';
 
 // Regras do comando rm:check. Usa a mesma fonte da API, com as mesmas travas.
 
 const USAGE =
-  'Uso: rm:check, sem nada, ou rm:check COLIGADA CHAPA [vacation|benefits|payment|thirteenth-salary] (a chapa com os zeros à esquerda; sem o assunto, férias).';
+  'Uso: rm:check, sem nada; rm:check COLIGADA CHAPA [vacation|benefits|payment|thirteenth-salary] (a chapa com os zeros à esquerda; sem o assunto, férias); ou rm:check identity, que pergunta os dados.';
 
-const SUBJECT_TEXT: Record<RmSubject, string> = {
+const SUBJECT_TEXT: Record<RmDataSubject, string> = {
   vacation: 'férias',
   benefits: 'benefícios',
   payment: 'pagamento e cadastro',
   'thirteenth-salary': '13º',
 };
-const isSubject = (value: string): value is RmSubject => Object.keys(SUBJECT_TEXT).includes(value);
+const isSubject = (value: string): value is RmDataSubject => Object.keys(SUBJECT_TEXT).includes(value);
 
 const REASON_TEXT: Record<RmUnavailableReason, string> = {
   'not-configured': 'a fonte do RM está desligada (RM_SOURCE=none).',
@@ -137,7 +141,7 @@ function formatThirteenth({ year, installments }: ThirteenthSalary): string[] {
 }
 
 /** Linhas a mostrar de cada consulta */
-async function queryLines(source: RmSource, key: EmployeeKey, subject: RmSubject): Promise<RmResult<string[]>> {
+async function queryLines(source: RmSource, key: EmployeeKey, subject: RmDataSubject): Promise<RmResult<string[]>> {
   if (subject === 'thirteenth-salary') {
     const result = await source.findThirteenthSalary(key);
     return result.status === 'ok' ? { status: 'ok', data: ['', ...formatThirteenth(result.data)] } : result;
@@ -155,21 +159,77 @@ async function queryLines(source: RmSource, key: EmployeeKey, subject: RmSubject
   return { status: 'ok', data: result.data.flatMap((period) => ['', ...formatPeriod(period)]) };
 }
 
-const NOT_FOUND_TEXT: Record<RmSubject, string> = {
+const NOT_FOUND_TEXT: Record<RmDataSubject, string> = {
   vacation: 'Férias: nenhum período encontrado.',
   benefits: 'Benefícios: nenhum lançamento encontrado. Pode não haver folha paga, ou a última não ter nenhum deles.',
   payment: 'Pagamento e cadastro: nenhum registro encontrado.',
   'thirteenth-salary': '13º: nenhum pagamento encontrado em novembro ou dezembro deste ano ou do anterior.',
 };
 
+/** Pergunta no terminal, sem mostrar o que é digitado */
+export type AskHidden = (question: string) => Promise<string>;
+
+/** Celular, nascimento e dígitos do CPF; ou o que está fora do formato, sem repetir o que foi digitado */
+async function askIdentity(ask: AskHidden): Promise<IdentityKey | string> {
+  const phone = parsePhone(await ask('Celular com DDD: '));
+  if (!phone) return 'Celular em formato inválido.';
+  const birthDate = isoDay((await ask('Data de nascimento (DD/MM/AAAA): ')).trim());
+  if (!birthDate) return 'Data de nascimento em formato inválido.';
+  const cpfPrefix = (await ask('3 primeiros dígitos do CPF: ')).trim();
+  if (!/^\d{3}$/.test(cpfPrefix)) return 'Dígitos do CPF em formato inválido.';
+  return { ...phone, birthDate, cpfPrefix };
+}
+
+/** Sem nome, chapa, celular nem CPF */
+function formatLinks(links: EmploymentLink[]): string[] {
+  if (new Set(links.map(({ personCode }) => personCode)).size > 1) {
+    return ['Não reconhecido: os dados são de mais de uma pessoa, e o chat não identifica nenhuma.'];
+  }
+  return [
+    'Reconhecido.',
+    `Vínculos ativos: ${links.length}`,
+    ...links.map(
+      ({ contractType, level }, index) =>
+        `  Vínculo ${index + 1}: contrato ${contractType ?? 'não definido'}, nível ${level ?? 'não definido'}`,
+    ),
+  ];
+}
+
+/** As mesmas duas consultas da identificação do chat */
+async function checkIdentity(source: RmSource, ask: AskHidden, print: (line: string) => void): Promise<number> {
+  const identity = await askIdentity(ask);
+  if (typeof identity === 'string') {
+    print(identity);
+    return 1;
+  }
+  const registration = await source.findRegistration({ areaCode: identity.areaCode, lastDigits: identity.lastDigits });
+  const result = registration.status === 'ok' ? await source.findEmploymentLinks(identity) : registration;
+  if (result.status === 'unavailable') {
+    print(`FALHA na consulta de identificação: ${REASON_TEXT[result.reason]}`);
+    return 1;
+  }
+  if (result.status === 'not-found') {
+    print(
+      registration.status === 'ok'
+        ? 'Não reconhecido: o celular está no cadastro, mas os outros dados não conferem.'
+        : 'Não reconhecido: nenhum vínculo ativo com este celular.',
+    );
+    return 0;
+  }
+  for (const line of formatLinks(result.data)) print(line);
+  return 0;
+}
+
 interface CheckRequest {
   key: EmployeeKey;
-  subject: RmSubject;
+  subject: RmDataSubject;
 }
 
 /** undefined sem argumentos; 'invalid' fora do formato */
-function parseRequest(args: readonly string[]): CheckRequest | undefined | 'invalid' {
+function parseRequest(args: readonly string[]): CheckRequest | undefined | 'identity' | 'invalid' {
   if (args.length === 0) return undefined;
+  // Só a palavra: os dados no comando ficariam no histórico do terminal
+  if (args[0] === 'identity') return args.length === 1 ? 'identity' : 'invalid';
   const [company = '', employeeNumber = '', subject = 'vacation'] = args;
   if (args.length > 3 || !/^\d{1,9}$/.test(company) || !/^\S{1,16}$/.test(employeeNumber)) return 'invalid';
   if (!isSubject(subject)) return 'invalid';
@@ -181,10 +241,16 @@ export async function runRmCheck(
   args: readonly string[],
   source: RmSource,
   print: (line: string) => void,
+  /** Ausente quando o comando não está em um terminal */
+  ask?: AskHidden,
 ): Promise<number> {
   const request = parseRequest(args);
   if (request === 'invalid') {
     print(USAGE);
+    return 1;
+  }
+  if (request === 'identity' && !ask) {
+    print('rm:check identity pergunta os dados e precisa de um terminal. No servidor, use docker compose exec sem o -T.');
     return 1;
   }
   if (source.kind === 'none') {
@@ -209,6 +275,7 @@ export async function runRmCheck(
     print('Usuário: só lê');
   }
   if (!request) return 0;
+  if (request === 'identity') return ask ? checkIdentity(source, ask, print) : 1;
 
   const { key, subject } = request;
   const result = await queryLines(source, key, subject);

@@ -48,6 +48,11 @@ describe('pergunta sobre os próprios benefícios', () => {
     [['attendance'], 'quanto recebi de assiduidade?'],
     [['life-insurance'], 'eu tenho seguro de vida?'],
     [['life-insurance'], 'tenho seguro de vida?'],
+    // O valor nunca é mostrado, mas a pergunta é reconhecida
+    ['life-insurance-amount', 'quanto eu pago de seguro de vida?'],
+    ['life-insurance-amount', 'qual é o valor do meu seguro de vida?'],
+    ['life-insurance-amount', 'Qual foi o desconto do seguro de vida no meu último salário?'],
+    ['life-insurance-amount', 'Qual foi o desconto do segura de vida no meu último salário?'],
   ])('%j: "%s", com e sem acento', (question, message) => {
     expect(questionOf(message)).toEqual(question);
     expect(questionOf(withoutAccents(message))).toEqual(question);
@@ -91,8 +96,11 @@ describe('pergunta sobre os próprios benefícios', () => {
     'recebeu assiduidade?',
     'meu chefe recebe quanto de vale?',
     'minha esposa tem seguro de vida?',
-    // O valor do seguro nunca é mostrado
-    'quanto eu pago de seguro de vida?',
+    // Seguro de vida: regra geral e outra pessoa
+    'qual é o valor do seguro de vida?',
+    'como funciona o seguro de vida?',
+    'quanto o João paga de seguro de vida?',
+    'qual foi o desconto do seguro de vida do meu colega?',
     // Mista
     'qual o valor do meu vale e do meu vale transporte e do meu salário?',
     // Lista de vales e de benefícios: regra geral, outra pessoa e o singular, que costuma ser o vale

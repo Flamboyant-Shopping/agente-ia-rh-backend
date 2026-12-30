@@ -24,6 +24,8 @@ export interface Context {
   text: string;
   /** A resposta vai no mesmo balão da confirmação, que já chama a pessoa pelo nome */
   omitName: boolean;
+  /** Escrita antes da identificação e só respondida agora: vale a regra mais rígida para gravar, e só "vale" já é uma pergunta */
+  wasPending?: boolean;
   /** Mensagens do perfil no último minuto, contando esta (em qualquer sessão) */
   messagesInLastMinute: number;
   generator: AnswerGenerator;
@@ -69,10 +71,8 @@ export interface LayerResult {
   privateQuestion?: PrivateSubject;
   /** Texto que fica no histórico e no banco no lugar da resposta, que só sai na hora */
   storedReply?: string;
-  /** Pergunta a ser passada de novo pela esteira logo após esta resposta */
-  reprocess?: string;
-  /** Outras dúvidas guardadas antes da confirmação, lembradas depois da resposta da mais recente */
-  otherPendingQuestions?: string[];
+  /** Dúvidas guardadas antes da confirmação: uma volta para a esteira logo após esta resposta, e as outras são lembradas */
+  pendingQuestions?: string[];
 }
 
 export type Layer = (context: Context) => Promise<LayerResult | null>;

@@ -82,6 +82,18 @@ describe('resposta de benefícios', () => {
     expect(reply(employeeNumber, benefits)).toEqual({ text: text + CLOSING, hasData: true });
   });
 
+  it('valor do seguro de vida: consta ou não na folha, sem o valor', () => {
+    const amountOf = (employeeNumber: string) => toBenefitReply(benefitsOf(employeeNumber), 'life-insurance-amount', 'Ana');
+    expect(amountOf('00101')).toEqual({
+      text: `Ana, o seguro de vida consta na sua folha de novembro de 2026, mas eu não mostro o valor por aqui.${CLOSING}`,
+      hasData: true,
+    });
+    // Quem não tem, sem folha e indisponível: os mesmos textos de "eu tenho seguro de vida?"
+    for (const employeeNumber of ['00102', '00103', '00301', '00208']) {
+      expect(amountOf(employeeNumber)).toEqual(reply(employeeNumber, ['life-insurance']));
+    }
+  });
+
   describe('todos os benefícios', () => {
     const NOTICE = 'O plano de saúde e outros benefícios podem não aparecer aqui.';
     const allOf = (benefits: RmResult<PayrollBenefits>) => toBenefitReply(benefits, 'all', 'Ana');

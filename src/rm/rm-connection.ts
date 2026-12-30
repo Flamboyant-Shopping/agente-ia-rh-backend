@@ -1,5 +1,5 @@
 import type { config as MssqlConfig } from 'mssql';
-import { RM_QUERIES, type CatalogQuery, type RmQueryName, type RmQueryValues } from './query-catalog.js';
+import { RM_QUERIES, type CatalogQuery, type ParameterType, type RmQueryName, type RmQueryValues } from './query-catalog.js';
 import type { RmUnavailableReason } from './rm-source.js';
 
 // Único lugar que usa a biblioteca mssql.
@@ -75,6 +75,10 @@ function toMssqlConfig(settings: SqlServerSettings): MssqlConfig {
   };
 }
 
+/** Com useUTC, o dia que o driver envia é o da meia-noite em UTC: não muda com o fuso do servidor */
+const toDriverValue = (type: ParameterType, value: unknown) =>
+  type === 'date' ? new Date(`${String(value)}T00:00:00.000Z`) : value;
+
 /** Abre o pool. Toda falha, aqui e nas consultas, sai como RmConnectionError */
 export const connectSqlServer: RmConnectionFactory = async (settings) => {
   try {
@@ -91,7 +95,8 @@ export const connectSqlServer: RmConnectionFactory = async (settings) => {
           const valueByParameter = values as unknown as Record<string, unknown>;
           const request = pool.request();
           for (const [parameter, type] of Object.entries(query.parameters)) {
-            request.input(parameter, type === 'int' ? sql.Int : sql.VarChar(16), valueByParameter[parameter]);
+            const sqlType = type === 'int' ? sql.Int : type === 'date' ? sql.Date : sql.VarChar(16);
+            request.input(parameter, sqlType, toDriverValue(type, valueByParameter[parameter]));
           }
           const { recordset } = await request.query<unknown>(query.text);
           return [...recordset];
